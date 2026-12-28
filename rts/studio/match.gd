@@ -1,153 +1,552 @@
 # SPDX-License-Identifier: MIT
-# An original test simulation. It never executes guest code or modifies
-# the project's map, type table, or placements.
-extends RefCounted
+# Single, fixed-step simulation for the editor and the desktop player.
+# No Node, wall clock, random state, input polling or renderer in the rules.
+extends "runtime/economy.gd"
 
-const M := preload("res://model.gd")
+var melee := false
+var ai_enabled := true
+var end_by_buildings := false
 var project := {}
-var actors := []
-var credits := [90, 90]
-var winner := -1
-var tick := 0
-var native: Object
-var selected := []
-var terrain := PackedByteArray()
+var last_ping := -1
+var ping_tick := -100
+var zones := {}
+var markers := []
+var generated_start := false
 
-func _init(p: Dictionary) -> void:
-	project = p.duplicate(true)
-	if ClassDB.class_exists("RTSScenario"):
-		native = ClassDB.instantiate("RTSScenario")
-	for t in project.tiles:
-		terrain.append(1 if t in [1,2] else 0)
-	for row in project.units:
-		spawn(row[0], row[1], row[2]+M.W*row[3])
-
-func spawn(kind: int, owner: int, at: int) -> void:
-	actors.append({"type":kind,"team":owner,"cell":at,"hp":project.types[kind].hp,
-		"move":0,"wait":0,"aim":-1,"goal":-1,"target":-1,"flash":0})
-	if owner == 0 and kind != 0:
-		selected.append(actors.size()-1)
-
-static func point(index: int) -> Vector2i:
-	return Vector2i(index % M.W, floori(float(index)/M.W))
-
-func who(at: int) -> int:
-	for i in actors.size():
-		if actors[i].hp>0 and actors[i].cell==at:
-			return i
-	return -1
-
-func command(at: int) -> void:
-	var clicked := who(at)
-	for i in selected:
-		var a: Dictionary = actors[i]
-		if a.hp<=0 or a.team!=0 or a.type==0:
-			continue
-		a.target = clicked if clicked >= 0 and actors[clicked].team == 1 else -1
-		a.goal = at if a.target == -1 else -1
-
-func produce(team: int, kind: int) -> bool:
-	var cost: int = project.types[kind].cost
-	if credits[team] < cost or actors.size() >= 1024:
-		return false
+func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN) -> void:
+	if scenario!=null:
+		load_scenario(scenario,art,clampi(race,0,2))
+	elif draft.is_empty():
+		training(clampi(race,0,2))
+	else:
+		load_project(draft)
 	for a in actors:
-		if a.team != team or a.type != 0 or a.hp <= 0:
+		if a.hp<=0 or a.team>=8 or passive.has(a.team) or a.type>=215:
 			continue
-		for d in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
-			var pos: Vector2i = point(a.cell) + d
-			var cell := pos.x + pos.y*M.W
-			if M.in_bounds(pos) and who(cell)<0 and (kind == 3 or not terrain[cell]):
-				spawn(kind,team,cell)
-				credits[team] -= cost
-				return true
+		participants[a.team]=true
+		if not races.has(a.team) and a.data.race>=0:
+			races[a.team]=a.data.race
+		if a.type in Rules.HATCHERIES:
+			for n in 3:
+				a.larva_tick=LARVA_PERIOD
+				hatch(a)
+		if a.data.worker:
+			auto_mine(a)
+	for team in participants:
+		if team!=player and not allied(team,player):
+			cpu[team]=true
+	if melee or sandbox:
+		end_by_buildings=true
+	recount()
+	reveal()
+	update_zones()
+
+func load_project(p: Dictionary) -> void:
+	project=p.duplicate(true)
+	label=project.name
+	sandbox=true
+	types=Rules.sandbox(project)
+	init_grid(Model.W,Model.H,project.tiles)
+	for row in project.units:
+		var id := spawn(row[0],row[1],row[2]+width*row[3])
+		if id>=0 and row[1]==player:
+			if row[0]==0:
+				start=actors[id].cell
+			elif selected.size()<MAX_GROUP:
+				selected.append(id)
+	for i in tiles.size():
+		if tiles[i]==4 and ground[i]<0:
+			spawn(176,NEUTRAL,i)
+	for team in 2:
+		races[team]=Rules.TERRAN
+		for a in actors:
+			if a.team==team and a.type==0:
+				spawn(7,team,a.cell)
+				break
+	note="Project test   /   Workers mine ore. Q W E train at an outpost."
+
+func training(race: int) -> void:
+	label="Frontier Basin"
+	types=Rules.basic()
+	melee=true
+	var terrain := PackedInt32Array()
+	terrain.resize(44*28)
+	for y in 28:
+		for x in 44:
+			if x in [21,22]:
+				terrain[x+44*y]=3 if y in [6,7,8,19,20,21] else 1
+			elif (x in [14,15,28,29] and y in [12,13,14,15]):
+				terrain[x+44*y]=2
+	init_grid(44,28,terrain,null,true)
+	for team in 2:
+		var sign_x := 1 if team==0 else -1
+		var p := Vector2i(8,18) if team==0 else Vector2i(35,9)
+		for y in range(-3,4):
+			spawn(176,NEUTRAL,cell(p+Vector2i(-6*sign_x,y)))
+		spawn(188,NEUTRAL,cell(p+Vector2i(sign_x,-7*sign_x)))
+		setup_base(team,race if team==0 else (race+1)%3,cell(p))
+	note="Skirmish   /   Build an army and destroy the opposing structures."
+
+func setup_base(team: int,race: int,at: int) -> void:
+	races[team]=race
+	spawn(Rules.BASE[race],team,at)
+	for n in 4:
+		spawn(Rules.WORKER[race],team,at)
+	if race==Rules.ZERG:
+		spawn(42,team,at)
+	if team==player:
+		start=at
+
+func load_scenario(m,art,race: int) -> void:
+	label=m.title
+	types=Rules.from_tables(art) if art!=null else Rules.basic()
+	Rules.overrides(types,m.game_sections)
+	init_grid(m.width,m.height,m.tiles,art)
+	var owners: PackedByteArray=m.game_sections.get("OWNR",PackedByteArray())
+	var factions: PackedByteArray=m.game_sections.get("SIDE",PackedByteArray())
+	var forces: PackedByteArray=m.game_sections.get("FORC",PackedByteArray())
+	var starts := {}
+	var placed := []
+	var humans := []
+	var teams := []
+	for i in 8:
+		if owners.size()==12:
+			if owners[i] in [2,6]:
+				humans.append(i)
+			if owners[i] in [3,7]:
+				passive[i]=owners[i]
+		if forces.size()>=20 and forces[i]<4 and forces[16+forces[i]]&2:
+			sides[i]=forces[i]
+	for i in m.units.size():
+		var row: Array=m.units[i]
+		var at := cell(Vector2i(int(row[0])/32,int(row[1])/32))
+		var k: int=row[2]
+		var team: int=row[3]
+		if at<0 or team>=12:
+			ignored+=1
+			continue
+		if k==Rules.START:
+			if team<8:
+				starts[team]=at
+			continue
+		if not types.has(k):
+			ignored+=1
+			continue
+		if team<8 and not passive.has(team) and k!=101 and (k<191 or k>199) and types[k].race>=0 and team not in teams:
+			teams.append(team)
+		placed.append([i,at,k,team])
+	melee=teams.is_empty() and starts.size()>=2
+	if melee:
+		teams=starts.keys()
+		teams.sort()
+		sides.clear()
+		passive.clear()
+	else:
+		allowed=m.game_sections.get("PUNI",PackedByteArray())
+	if not teams.is_empty():
+		player=teams[0]
+		for i in humans:
+			if i in teams or starts.has(i):
+				player=i
+				break
+	if m.fog.size()==width*height:
+		for i in seen.size():
+			seen[i]=int((m.fog[i]&(1<<player))==0)
+	start=starts.get(player,0)
+	# Place footprints first so ground units can be displaced out of them.
+	var first := -1
+	var links := {}
+	var attached_units := []
+	for building in [true,false]:
+		for record in placed:
+			var k: int=record[2]
+			if types[k].building!=building:
+				continue
+			if k==101:
+				revealers.append([record[3],record[1]])
+				continue
+			if k in [105,202] or (k>=191 and k<=199):
+				markers.append([k,record[1]])
+				continue
+			var pos: int=m.unit_start+36*record[0]
+			var raw: PackedByteArray=m.source
+			var flags := raw.decode_u16(pos+14)
+			var amount := raw.decode_u32(pos+20) if flags&16 else -1
+			var id := spawn(k,record[3],record[1],amount)
+			if id<0:
+				ignored+=1
+				continue
+			var a: Dictionary=actors[id]
+			links[raw.decode_u32(pos)]=id
+			if raw.decode_u16(pos+10)&(1<<10):
+				attached_units.append([id,raw.decode_u32(pos+32)])
+			if a.team==player and (first<0 or a.data.worker):
+				first=a.cell
+			if flags&2:
+				a.hp=maxi(256,a.hp*mini(raw[pos+17],100)/100)
+			if flags&4:
+				a.shield=a.shield*mini(raw[pos+18],100)/100
+			var state := raw.decode_u16(pos+12)&raw.decode_u16(pos+26)
+			a.invulnerable=a.invulnerable or bool(state&16)
+			a.cloak=a.cloak or bool(state&3)
+	for pair in attached_units:
+		var child: Dictionary=actors[pair[0]]
+		var host: int=links.get(pair[1],-1)
+		if live(host) and actors[host].team==child.team and child.type in Rules.ADDON.get(actors[host].type,[]):
+			child.parent=host
+	if melee:
+		for team in teams:
+			var fixed_race: int=factions[team] if factions.size()==12 else 5
+			var chosen: int=fixed_race if fixed_race<3 else (race+posmod(team-player,8))%3
+			setup_base(team,chosen,starts[team])
+		note="Melee   /   Eliminate the opposing buildings."
+	else:
+		if first>=0 and (not starts.has(player) or distance_from_start(first)>14):
+			start=first
+		note="Skirmish only   /   No mission scripts or objectives."
+		# A campaign may normally hand over the human force via a cutscene.
+		# Preserve the human slot, never silently take control of the enemy.
+		if first<0 and starts.has(player):
+			var faction: int=factions[player] if factions.size()==12 and factions[player]<3 else race
+			var rally := nearby(start,false,12)
+			if rally>=0:
+				start=rally
+				generated_start=true
+				for n in 4:
+					spawn(Rules.SOLDIER[faction],player,rally)
+				spawn(Rules.WORKER[faction],player,rally)
+				note="Skirmish   /   Stand-in squad for a scripted start."
+	if ignored:
+		note+="   %d records skipped."%ignored
+	if art==null:
+		note+="   Basic roster and open ground."
+
+func distance_from_start(at: int) -> int:
+	return roundi(point(start).distance_to(point(at)))
+
+func global_train(kind: int,at: int) -> bool:
+	var id := producer(player,kind,at)
+	if produce(player,kind,id,at):
+		ping_tick=tick
+		last_ping=actors[id].cell
+		return true
 	return false
 
-func next_cell(start: int, goal: int, flying: bool) -> int:
-	var mask := terrain.duplicate()
-	if flying:
-		mask.fill(0)
-	if mask[goal]:
-		return -1
+func nearest_builder(team: int,kind: int,at: int) -> int:
+	var best := -1
+	var dist := 2147483647
 	for a in actors:
-		if a.hp > 0 and a.cell != start and a.cell != goal:
-			mask[a.cell] = 1
-	if native != null:
-		var path: PackedInt32Array = native.find_route(mask,M.W,start,goal)
-		return path[1] if path.size()>1 else -1
-	var queue := [start]
-	var pos := 0
-	var first := {start:start}
-	while pos < queue.size():
-		var current := int(queue[pos])
-		pos += 1
-		for d in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
-			var v: Vector2i = point(current) + d
-			var cell := v.x+v.y*M.W
-			if not M.in_bounds(v) or mask[cell] or first.has(cell):
+		if a.hp<=0 or a.team!=team or not a.data.worker or a.hidden or kind not in buildable(a) or a.order in ["construct","build"]:
+			continue
+		var n := point(at).distance_squared_to(point(a.cell))
+		if n<dist:
+			dist=n
+			best=a.id
+	return best
+
+func command(at: int,mode:="context",append:=false) -> void:
+	if not valid(at) or winner>=0:
+		return
+	var id := who(at)
+	var assigned := {}
+	for uid in selected.slice(0,MAX_GROUP):
+		if not live(uid):
+			continue
+		var a: Dictionary=actors[uid]
+		if a.team!=player or a.left or a.hidden or a.type==Rules.LARVA:
+			continue
+		if a.data.building:
+			if not trainable(a).is_empty():
+				a.rally=-1 if mode=="stop" else at
+			continue
+		if mode in ["stop","hold"]:
+			set_order(a,"idle" if mode=="stop" else "hold")
+			continue
+		if id>=0 and mode!="move":
+			var b: Dictionary=actors[id]
+			if enemy(player,b.team):
+				set_order(a,"attack",at,id,append)
 				continue
-			first[cell] = cell if current == start else first[current]
-			if cell == goal:
-				return first[cell]
-			queue.append(cell)
-	return -1
+			if mode=="context":
+				if a.data.worker and harvestable(a,b):
+					set_order(a,"mine",-1,id,append)
+					continue
+				if a.data.worker and a.cargo and b.team==player and b.data.depot:
+					set_order(a,"return",-1,id,append)
+					continue
+				if a.type==7 and b.team==player and b.id!=a.id and b.data.machine and b.data.race==Rules.TERRAN:
+					if b.left>0 or b.hp<b.data.hp*256:
+						set_order(a,"construct" if b.left else "repair",-1,id,append)
+						continue
+		var dest := at
+		if assigned.has(at):
+			var best := 2147483647
+			for i in cells(Rect2i(point(at)-Vector2i(4,4),Vector2i(9,9))):
+				if not assigned.has(i) and free_cell(point(i),a.data.flying,a.id):
+					var dist := point(i).distance_squared_to(point(at))*100+roundi(point(i).distance_to(point(a.cell)))
+					if dist<best:
+						dest=i
+						best=dist
+		assigned[dest]=true
+		set_order(a,"advance" if mode=="attack" else "move",dest,-1,append)
+
+func update_zones() -> void:
+	zones.clear()
+	for a in actors:
+		if a.hp>0 and not a.hidden and a.team<8:
+			var key := point(a.cell)/8
+			if not zones.has(key):
+				zones[key]=[]
+			zones[key].append(a.id)
+
+func detected(team: int,b: Dictionary) -> bool:
+	if not b.cloak:
+		return true
+	if team==player:
+		return detectors[b.cell]!=0
+	for a in actors:
+		if a.hp>0 and a.team==team and a.data.detector and not a.left and not a.disabled and distance(a.cell,b)<=a.data.sight:
+			return true
+	return false
+
+func gun_for(a: Dictionary,b: Dictionary) -> Dictionary:
+	return a.data.air if b.data.flying else a.data.ground
+
+func can_target(a: Dictionary,b: Dictionary) -> bool:
+	return b.hp>0 and not b.hidden and not b.invulnerable and enemy(a.team,b.team) and not gun_for(a,b).is_empty() and detected(a.team,b)
+
+func acquire(a: Dictionary) -> int:
+	var center := point(a.cell)/8
+	var radius := maxi(1,ceili(maxi(a.data.sight,a.data.acquire)/8.0))
+	var best := -1
+	var score := 99999
+	for y in range(center.y-radius,center.y+radius+1):
+		for x in range(center.x-radius,center.x+radius+1):
+			for id in zones.get(Vector2i(x,y),[]):
+				var b: Dictionary=actors[id]
+				if not can_target(a,b):
+					continue
+				var d := gap(a,b)
+				var gun := gun_for(a,b)
+				var reach: int=gun.range if a.order=="hold" or not a.data.speed else maxi(gun.range,a.data.acquire*32)
+				if d>reach or d<gun.min or (a.team==player and not vision[b.cell]):
+					continue
+				if gun_for(b,a).is_empty():
+					d+=512
+				if d<score:
+					best=id
+					score=d
+	return best
+
+func hit(b: Dictionary,amount: int,kind: int) -> void:
+	# HP and shields use 1/256 points. Armor is applied to each hit.
+	if b.hp<=0 or b.invulnerable or amount<=0:
+		return
+	var absorbed := mini(b.shield,amount)
+	b.shield-=absorbed
+	amount-=absorbed
+	if amount<=0:
+		return
+	if kind!=4:
+		amount-=b.data.armor*256
+	if kind==1:
+		amount=amount*[4,2,3,4][clampi(b.data.size,0,3)]/4
+	elif kind==2:
+		amount=amount*[4,4,2,1][clampi(b.data.size,0,3)]/4
+	b.hp=maxi(0,b.hp-maxi(128,amount))
+	if b.hp<=0:
+		remove_actor(b)
+
+func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
+	a.wait=gun.delay
+	a.aim=b.cell
+	a.flash=3
+	for n in gun.hits:
+		if gun.effect in [2,3,24] and gun.radii[2]>0:
+			for c in actors:
+				if c.id==a.id or c.hp<=0 or c.team>=8 or c.data.flying!=b.data.flying or (gun.effect!=2 and not enemy(a.team,c.team)):
+					continue
+				var dist := 0 if c.id==b.id else gap(c,b)
+				if dist<=gun.radii[2]:
+					var scale := 256 if dist<=gun.radii[0] else 128 if dist<=gun.radii[1] else 64
+					hit(c,gun.damage*scale,gun.kind)
+		else:
+			hit(b,gun.damage*256,gun.kind)
+	if a.type in [13,47,50,85] and a.hp>0:
+		remove_actor(a)
+
+func advance(a: Dictionary) -> void:
+	if not valid(a.goal) or a.cell==a.goal or a.stuck>14 or (who(a.goal,false)>=0 and point(a.cell).distance_squared_to(point(a.goal))<=2):
+		if a.move<=0:
+			finish(a)
+	elif a.move<=0 and not walk(a,a.goal) and a.move==0:
+		finish(a)
+
+func fight(a: Dictionary) -> void:
+	if a.order=="move":
+		advance(a)
+		return
+	if a.data.ground.is_empty() and a.data.air.is_empty():
+		if a.order in ["attack","advance"]:
+			advance(a)
+		return
+	if not live(a.target) or not can_target(a,actors[a.target]):
+		if a.order=="attack":
+			finish(a)
+			return
+		a.target=-1
+		if (a.id+tick)%6==0:
+			a.target=acquire(a)
+	if live(a.target):
+		var b: Dictionary=actors[a.target]
+		var weapon := gun_for(a,b)
+		var d := gap(a,b)
+		if a.team==player and not visible(b):
+			a.target=-1
+			if a.order=="attack":
+				a.order="advance"
+		elif d<=weapon.range and d>=weapon.min:
+			if a.wait==0 and a.move==0:
+				shoot(a,b,weapon)
+			return
+		elif a.order=="hold" or not a.data.speed or (a.order!="attack" and d>a.data.sight*32):
+			a.target=-1
+		else:
+			approach(a,b)
+			return
+	if a.order=="advance":
+		advance(a)
+
+func upkeep(a: Dictionary) -> void:
+	var d: Dictionary=a.data
+	if d.shield and not a.left:
+		a.shield=mini(d.shield*256,a.shield+7)
+	if d.regen and not a.left and a.queue.is_empty():
+		a.hp=mini(d.hp*256,a.hp+4)
+	if d.race==Rules.TERRAN and d.building and not a.left and a.hp*3<d.hp*256 and not a.invulnerable:
+		a.hp-=20
+		if a.hp<=0:
+			remove_actor(a)
+			return
+	if d.power and tick%12==1:
+		a.disabled=not field_covers(a.team,a.cell,true)
+	if a.left:
+		construct_tick(a)
+		return
+	if a.disabled:
+		return
+	if a.type in Rules.HATCHERIES:
+		hatch(a)
+	if not a.queue.is_empty():
+		train_tick(a)
+	if a.hp<=0 or a.type==Rules.LARVA:
+		return
+	match a.order:
+		"mine","return": mine_tick(a)
+		"build": start_site(a)
+		"construct","repair": service(a)
+		_: fight(a)
+
+func cpu_site(team: int,base: Dictionary,kind: int) -> void:
+	for p in plans.values():
+		if p.type==kind and distance(base.cell,p)<12:
+			return
+	for a in actors:
+		if a.team==team and a.hp>0 and a.type==kind and a.left:
+			return
+	var worker := nearest_builder(team,kind,base.cell)
+	if worker<0 or credits[team]<types[kind].cost:
+		return
+	for size in range(4,10):
+		for d in DIR+[Vector2i(1,1),Vector2i(-1,-1),Vector2i(-1,1),Vector2i(1,-1)]:
+			var site := cell(point(base.cell)+d*size)
+			if valid(site) and build(worker,kind,site):
+				return
+
+func ai_step(team: int) -> void:
+	var base := {}
+	var objective := -1
+	var workers := 0
+	var troops := []
+	for a in actors:
+		if a.hp<=0:
+			continue
+		if a.team==team:
+			if a.data.depot and not a.left:
+				base=a
+			elif a.data.worker:
+				workers+=1
+				if a.order=="idle":
+					auto_mine(a)
+			elif not a.data.building and a.data.speed and not a.data.ground.is_empty():
+				troops.append(a)
+		elif enemy(team,a.team) and (objective<0 or a.data.depot):
+			objective=a.cell
+	if not base.is_empty():
+		var race: int=races.get(team,1)
+		var house: int=Rules.SUPPLY[race]
+		if capacity[team]-used[team]<=4 or (race==Rules.PROTOSS and not owns(team,house)):
+			if race==Rules.ZERG:
+				for a in actors:
+					if a.team==team and a.hp>0 and not a.queue.is_empty() and a.queue[0].kind==house:
+						return
+				produce(team,house)
+			else:
+				cpu_site(team,base,house)
+		elif workers<6 and base.queue.is_empty() and not sandbox:
+			produce(team,Rules.WORKER[race])
+		elif not sandbox and not owns(team,Rules.BARRACKS[race]):
+			cpu_site(team,base,Rules.BARRACKS[race])
+		else:
+			produce(team,1 if sandbox else Rules.SOLDIER[race])
+	if objective>=0 and (troops.size()>=4 or tick>=HZ*120):
+		for a in troops:
+			if a.order=="idle":
+				set_order(a,"advance",objective)
+
+func check_victory() -> void:
+	if participants.size()<2 or cpu.is_empty():
+		return
+	var friendly := false
+	var hostile := false
+	for a in actors:
+		if a.hp<=0 or a.team not in participants or a.type>=215 or (end_by_buildings and not a.data.building):
+			continue
+		if allied(a.team,player):
+			friendly=true
+		else:
+			hostile=true
+	if not friendly:
+		winner=cpu.keys()[0]
+	elif not hostile:
+		winner=player
 
 func step() -> void:
-	if winner >= 0:
+	if winner>=0:
 		return
-	tick += 1
-	if tick % 10 == 0:
-		for team in 2:
-			credits[team] += 3
-		for a in actors:
-			if a.hp>0 and a.type!=0 and project.tiles[a.cell] == 4:
-				credits[a.team] += 4
-	if tick % 130 == 0:
-		produce(1,1)
+	tick+=1
+	if tick%6==1:
+		reveal()
+		update_zones()
+	if ai_enabled and tick%(HZ*2)==0:
+		var previous := last_error
+		for team in cpu:
+			ai_step(team)
+		last_error=previous
 	for i in actors.size():
-		var a: Dictionary = actors[i]
-		if a.hp <= 0:
+		var a: Dictionary=actors[i]
+		if a.hp<=0 or a.resource or a.team>=8:
 			continue
-		a.wait = maxi(a.wait - 1,0)
-		a.move = maxi(a.move - 1,0)
-		a.flash = maxi(a.flash - 1,0)
-		var stats: Dictionary = project.types[a.type]
-		var enemy := -1
-		var distance := 999999
-		if a.target >= 0 and actors[a.target].hp > 0:
-			enemy = a.target
-			distance = point(a.cell).distance_squared_to(point(actors[enemy].cell))
-		else:
-			a.target = -1
-			for j in actors.size():
-				if actors[j].hp <= 0 or actors[j].team == a.team:
-					continue
-				var d := point(a.cell).distance_squared_to(point(actors[j].cell))
-				if d < distance:
-					distance = d
-					enemy = j
-		var move_to: int = a.goal
-		if enemy >= 0 and distance <= stats.range * stats.range:
-			if a.wait == 0:
-				actors[enemy].hp -= stats.damage
-				a.wait = stats.delay
-				a.aim = actors[enemy].cell
-				a.flash = 2
-			if a.goal == -1:
-				continue
-		elif enemy >= 0 and (a.target >= 0 or (a.team == 1 and tick > 65)):
-			move_to = actors[enemy].cell
-		if a.type == 0 or a.move > 0 or move_to < 0:
+		if passive.has(a.team):
+			if passive[a.team]==3 and vision[a.cell] and tick%12==0:
+				for b in actors:
+					if b.hp>0 and b.team==player and distance(b.cell,a)<=3:
+						a.team=player
+						recount()
+						break
 			continue
-		if move_to == a.cell or (who(move_to)>=0 and point(a.cell).distance_squared_to(point(move_to))<=2):
-			a.goal = -1
-			continue
-		var next := next_cell(a.cell,move_to,a.type==3)
-		if next >= 0 and who(next) < 0:
-			a.cell = next
-		a.move = [0,3,5,2][a.type]
-	var bases := [0,0]
-	for a in actors:
-		if a.type == 0 and a.hp > 0:
-			bases[a.team] += 1
-	if bases[0]==0 or bases[1]==0:
-		winner = 1 if bases[0]==0 else 0
+		a.wait=maxi(0,a.wait-1)
+		a.flash=maxi(0,a.flash-1)
+		a.move=maxi(0,a.move-1)
+		upkeep(a)
+	check_victory()

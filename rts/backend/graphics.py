@@ -148,5 +148,11 @@ def render(fetch, era):
     palette = rgb_palette(tile(4))
     table, floor = terrain(tile(0), tile(1), tile(3))
     rects, shapes = sprite_sheet(fetch)
-    return dict(table=encoded(table), terrain=encoded(indexed_png(WIDTH, floor, palette)),
+    # Keep gameplay tables in the same ephemeral response as the artwork.
+    # VF4 uses the VX4 megatile index. The CV5 build flag belongs to the group.
+    groups = tile(3)
+    play = dict(units=encoded(fetch("00C/001")), motion=encoded(fetch("00C/002")),
+                weapons=encoded(fetch("00C/007")), flags=encoded(tile(2)),
+                groups=encoded(groups[2::52]))
+    return dict(play=play, table=encoded(table), terrain=encoded(indexed_png(WIDTH, floor, palette)),
                 frames=rects, names=unit_labels(fetch("00A/004")), units=encoded(indexed_png(WIDTH, shapes, palette, alpha=True)))

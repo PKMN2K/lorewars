@@ -9,7 +9,9 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var sources := ["project.godot","studio.tscn","studio.gd","atlas.gd","bridge.gd",
-		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","model.gd","scenario.gd"]
+		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","model.gd","scenario.gd",
+		"player.gd","player.tscn","runtime/field.gd","runtime/rules.gd","runtime/economy.gd","runtime/battlefield.gd"]
+	var player := args.size()==2 and args[1]=="--player"
 	if args.size()==2 and args[1]=="--test":
 		sources.append_array(["runner.gd","runner.tscn"])
 	var cache: String = get_script().resource_path.get_base_dir().path_join("empty_classes.cfg")
@@ -18,7 +20,9 @@ func _initialize() -> void:
 		return
 	for path in sources:
 		var file: String = "res://"+path
-		if pack.add_file(file, ProjectSettings.globalize_path(file))!=OK:
+		# Both templates start studio.tscn. For the player the root is a game lobby.
+		var input := "res://player.tscn" if player and path=="studio.tscn" else file
+		if pack.add_file(file, ProjectSettings.globalize_path(input))!=OK:
 			quit(1)
 			return
 	quit(0 if pack.flush()==OK else 1)

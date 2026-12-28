@@ -5,6 +5,7 @@ const ERA := ["Badlands","Space Platform","Installation","Ashworld","Jungle","De
 var terrain: ImageTexture
 var units: ImageTexture
 var frames := {}
+var play := {}
 var labels := PackedStringArray()
 var table := PackedByteArray()
 
@@ -25,6 +26,14 @@ func decode(data: Dictionary) -> bool:
 	labels = PackedStringArray(data.get("names",[]))
 	if labels.size()!=228:
 		return false
+	var game: Dictionary = data.get("play",{})
+	var lengths := {"units":19876, "motion":3135, "weapons":5460, "groups":table.size()/32, "flags":0}
+	for key in lengths:
+		var raw := Marshalls.base64_to_raw(game.get(key,""))
+		if raw.is_empty() or (key=="flags" and raw.size()%32) or (lengths[key] and raw.size()!=lengths[key]):
+			return false
+		play[key] = raw
+	play.table = table
 	for key in data.frames:
 		var v: Array = data.frames[key]
 		var rect := Rect2(v[0],v[1],v[2],v[3])

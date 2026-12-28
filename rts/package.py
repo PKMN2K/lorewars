@@ -68,6 +68,10 @@ def pack(args):
     binary.chmod(0o755)
     subprocess.run([args.godot, "--headless", "--path", RTS / "studio", "--script",
                     RTS / "pack.gd", "--", target / "lorewars.pck"], check=True)
+    player = target / ("StarCraft64X.exe" if windows else "StarCraft64X")
+    shutil.copy2(binary, player)
+    subprocess.run([args.godot, "--headless", "--path", RTS / "studio", "--script",
+                    RTS / "pack.gd", "--", target / "StarCraft64X.pck", "--player"], check=True)
     for name in ["LICENSE.txt", "COPYRIGHT.txt", "AUTHORS.md"]:
         shutil.copyfile(REPO / name, target / name)
     shutil.copyfile(RTS / "chkforge/MappingCoreLib-LICENSE.txt", target / "MappingCoreLib-LICENSE.txt")

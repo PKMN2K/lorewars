@@ -4,7 +4,7 @@ extends Control
 const Atlas := preload("res://atlas.gd")
 const Model := preload("res://model.gd")
 const Scenario := preload("res://scenario.gd")
-const Battle := preload("res://match.gd")
+const Battlefield := preload("res://runtime/battlefield.gd")
 const Bridge := preload("res://bridge.gd")
 const Cart := preload("res://cartridge.gd")
 const Forge := preload("res://forge.gd")
@@ -61,8 +61,9 @@ var available_maps := []
 var rom := ""
 var worker := Thread.new()
 var scanning := false
-var timer := 0.0
-var paused := false
+var battlefield
+var race := 1
+var standalone := false
 var grids := true
 var fields := {}
 var hint_color := MUTED
@@ -299,14 +300,7 @@ func rebuild() -> void:
 	if scanning:
 		queue_redraw()
 		return
-	if sim != null:
-		put_button("Resume" if paused else "Pause",937,18,105,_pause)
-		put_button("Stop test   F5",1054,18,196,toggle_test,true)
-		put_button("Select all   F",25,155,161,select_all,true)
-		for k in range(1,4):
-			put_button(["","Q","W","E"][k]+"   "+str(project.types[k].name).left(11),1063,233+65*(k-1),191,train.bind(k))
-		put_button("Restart",1063,590,191,restart_test)
-	else:
+	if sim==null:
 		put_button("New",220,18,65,func(): confirm(_new_project))
 		put_button("Open",293,18,72,func(): choose("open"))
 		put_button("Game Assets",373,18,106,_assets,true)
@@ -362,7 +356,9 @@ func rebuild() -> void:
 			put_button("−",22,414,44,_zoom.bind(-1))
 			put_button("Fit",73,414,64,_fit)
 			put_button("+",144,414,44,_zoom.bind(1))
-			put_button("Edit in ChkForge",22,505,166,_start_forge,true)
+			put_button("Edit in ChkForge",22,505,166,_start_forge)
+			put_button("Skirmish   F5",22,646,166,toggle_test,true)
+			put_button(["Zerg","Terran","Protoss"][race]+"   ›",1062,653,185,cycle_race)
 			put_button("Show copy",22,546,166,_reveal_forge).disabled = forge.working_file.is_empty()
 			put_button("Reload edits",22,587,166,_reload_forge).disabled = forge.working_file.is_empty()
 			put_button("Previous",1062,202,89,cycle_unit.bind(-1))
@@ -602,6 +598,8 @@ func load_file(path: String) -> void:
 		if open_scenario(file.get_buffer(file.get_length()),path.get_file(),""):
 			clear_source()
 			rebuild()
+			if standalone:
+				toggle_test()
 		return
 	if path.get_extension().to_lower() != "lorewars":
 		report("Choose a .lorewars or .chk file.",RED)
@@ -611,6 +609,8 @@ func load_file(path: String) -> void:
 		report("Invalid project. The active draft is unchanged.",RED)
 		return
 	reset_project(p,path)
+	if standalone:
+		toggle_test()
 
 func _load_patch(path: String) -> void:
 	var file := FileAccess.open(path,FileAccess.READ)
@@ -710,7 +710,9 @@ func finish_scan(result: Dictionary) -> void:
 			art = atlas
 			grids = false
 			rebuild()
-			report("Right-click to sample terrain, drag to paint, or choose a tile from the palette.",BRAND)
+			report("Right-click to sample terrain. F5 runs a skirmish. Race selection applies to open starting slots.",BRAND)
+			if standalone:
+				toggle_test()
 
 func display_map(item: Dictionary) -> String:
 	return item.title if not item.title.is_empty() else "Map "+item.id
@@ -729,63 +731,51 @@ func _open_member() -> void:
 		return
 	confirm(start_scan.bind(catalog_rom,available_maps[selection[0]].id))
 
-func restart_test() -> void:
-	sim = Battle.new(project)
-	paused = false
-	timer = 0.0
+func cycle_race() -> void:
+	race=(race+1)%3
 	rebuild()
-	report("Drag-select vehicles and right-click to move or attack. Destroy the red outpost.",BRAND)
+	report("Race selection applies to open starting slots.",BRAND)
 
-func toggle_test() -> void:
-	if map!=null:
-		report("This map is a cartridge scenario. Native mission playback is not connected.",GOLD)
+func begin_match(draft: Dictionary,scenario,atlas) -> void:
+	if sim!=null or scanning:
 		return
-	if sim != null:
-		sim = null
-		dragging = false
-		rebuild()
-		report("Playtest stopped. Your map and stats are unchanged.",BRAND)
-		return
-	var teams := [false,false]
-	for unit in project.units:
-		if unit[0]==0:
-			teams[unit[1]]=true
-	if not (teams[0] and teams[1]):
-		report("Place an outpost for each team first.",RED)
-		return
-	restart_test()
-
-func _pause() -> void:
-	paused = not paused
-	rebuild()
-
-func train(k: int) -> void:
-	if paused or sim.winner>=0:
-		return
-	if sim.produce(0,k):
-		report("Deployed "+project.types[k].name+".",BRAND)
-	else:
-		report("Check your ore balance and leave an empty tile beside the outpost.",GOLD)
-
-func select_all() -> void:
-	sim.selected.clear()
-	for i in sim.actors.size():
-		var a = sim.actors[i]
-		if a.hp>0 and a.team==0 and a.type!=0:
-			sim.selected.append(i)
+	dragging=false
+	drag_camera=false
+	controls.hide()
+	battlefield=Battlefield.new()
+	add_child(battlefield)
+	battlefield.restarted.connect(_sync_match)
+	battlefield.departed.connect(_end_match)
+	battlefield.open(draft,scenario,atlas,race,standalone)
 	queue_redraw()
 
-func _process(delta: float) -> void:
+func _sync_match() -> void:
+	sim=battlefield.sim
+
+func _end_match() -> void:
+	sim=null
+	battlefield=null
+	controls.show()
+	rebuild()
+	report("Skirmish ended. Your map and statistics are unchanged.",BRAND)
+
+func toggle_test() -> void:
+	if sim!=null:
+		battlefield.leave()
+		return
+	if map==null:
+		var teams := [false,false]
+		for unit in project.units:
+			if unit[0]==0:
+				teams[unit[1]]=true
+		if not (teams[0] and teams[1]):
+			report("Place an outpost for each team first.",RED)
+			return
+	begin_match(project if map==null else {},map,art)
+
+func _process(_delta: float) -> void:
 	if scanning and not worker.is_alive():
 		finish_scan(worker.wait_to_finish())
-	if sim != null and not paused and sim.winner<0:
-		timer += minf(delta,0.25)
-		while timer >= 0.10:
-			timer -= 0.10
-			sim.step()
-			if sim.winner>=0:
-				report("Blue wins. Press F5 to return to the editor." if sim.winner==0 else "Red wins. Press F5 to edit or restart the test.",GOLD)
-			queue_redraw()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
@@ -793,13 +783,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_F5:
 		toggle_test()
 	elif sim!=null:
-		match event.keycode:
-			KEY_SPACE: _pause()
-			KEY_F: select_all()
-			KEY_Q: train(1)
-			KEY_W: train(2)
-			KEY_E: train(3)
-			KEY_ESCAPE: toggle_test()
+		return
 	elif event.ctrl_pressed or event.meta_pressed:
 		match event.keycode:
 			KEY_Z: history(event.shift_pressed)
@@ -822,14 +806,14 @@ func cursor_cell(pos: Vector2) -> Vector2i:
 	return offset+rel
 
 func _gui_input(event: InputEvent) -> void:
-	if scanning or not event is InputEventMouse:
+	if sim!=null or scanning or not event is InputEventMouse:
 		return
 	hover = cursor_cell(event.position)
 	if event is InputEventMouseMotion:
 		if drag_camera:
 			offset = pan_base - Vector2i((event.position-pan_from)/float(cell_size))
 			clamp_offset()
-		elif dragging and sim==null and inside(hover):
+		elif dragging and inside(hover):
 			if map==null:
 				Model.paint(project,hover,brush,brush_side,event.button_mask & MOUSE_BUTTON_MASK_RIGHT != 0)
 			elif layer=="Terrain":
@@ -844,11 +828,8 @@ func _gui_input(event: InputEvent) -> void:
 			drag_camera = false
 		if dragging and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			dragging = false
-			if sim!=null:
-				_select_box(hover if inside(hover) else drag_from)
-			else:
-				record(stroke)
-				stroke = {}
+			record(stroke)
+			stroke = {}
 		queue_redraw()
 		return
 	if map!=null and GRID.has_point(event.position):
@@ -863,13 +844,7 @@ func _gui_input(event: InputEvent) -> void:
 	if not inside(hover) or event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 		return
 	var right: bool = event.button_index==MOUSE_BUTTON_RIGHT
-	if sim!=null:
-		if right:
-			sim.command(hover.x+hover.y*Model.W)
-		else:
-			dragging = true
-			drag_from = hover
-	elif map!=null:
+	if map!=null:
 		if layer=="Terrain" and right:
 			terrain_id = map.tiles[hover.y*map.width+hover.x]
 			fields.tile.value = terrain_id
@@ -901,16 +876,6 @@ func _gui_input(event: InputEvent) -> void:
 		dragging = true
 		Model.paint(project,hover,brush,brush_side,right)
 	queue_redraw()
-
-func _select_box(to: Vector2i) -> void:
-	var a := drag_from.min(to)
-	var b := drag_from.max(to)
-	sim.selected.clear()
-	for i in sim.actors.size():
-		var u = sim.actors[i]
-		var p := Battle.point(u.cell)
-		if u.hp>0 and u.team==0 and u.type>0 and p.x>=a.x and p.x<=b.x and p.y>=a.y and p.y<=b.y:
-			sim.selected.append(i)
 
 func paint_special(cell: Vector2i) -> void:
 	if layer=="Fog" and not map.fog.is_empty():
@@ -994,6 +959,8 @@ func poly(origin: Vector2, vertices: Array, color: Color, factor := 1.0) -> void
 	draw_colored_polygon(points,color)
 
 func _draw() -> void:
+	if sim!=null:
+		return
 	box(0,0,1280,760,INSET)
 	box(0,0,1280,70,PANEL)
 	box(0,70,1280,1,LINE)
@@ -1007,14 +974,10 @@ func _draw() -> void:
 	var name_text := str(project.name) if map==null else str(map.title)
 	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,417)
 	var mode := "STANDALONE   /   32 × 22"
-	if sim!=null:
-		mode = "STANDALONE   /   PLAYTEST"
-	elif map!=null:
+	if map!=null:
 		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]
 	txt(mode,675,110,13,BRAND,351)
-	if sim!=null:
-		_draw_test_tools()
-	elif map==null:
+	if map==null:
 		_draw_standalone_tools()
 	else:
 		_draw_map_tools()
@@ -1048,28 +1011,6 @@ func _draw_standalone_tools() -> void:
 	txt("Delay in 0.1 s ticks",1063,546,13,MUTED)
 	txt("F5    Test or return",1063,680,14,GOLD)
 
-func _draw_test_tools() -> void:
-	txt("COMMAND",22,115,13,MUTED)
-	txt("%d selected" % sim.selected.size(),23,223,17,BLUE)
-	txt("Right-click",22,285,16,WHITE)
-	txt("Move or focus fire",22,307,14,MUTED)
-	txt("Drag",22,358,16,WHITE)
-	txt("Select vehicles",22,380,14,MUTED)
-	txt("Hold ore tiles",22,431,16,GOLD)
-	txt("Earn extra income",22,453,14,MUTED)
-	txt("Space",22,504,16,WHITE)
-	txt("Pause or resume",22,526,14,MUTED)
-	txt("OUTPOST",1063,115,13,MUTED)
-	txt("%d ore" % sim.credits[0],1063,162,28,GOLD)
-	txt("Train a vehicle",1063,201,15,WHITE)
-	for i in 3:
-		txt("%d ore" % project.types[i+1].cost,1064,285+i*65,13,MUTED)
-	txt("Elapsed   %d s" % (sim.tick/10),1063,492,16,WHITE)
-	if sim.winner>=0:
-		txt("Blue wins" if sim.winner==0 else "Red wins",1063,536,22,BRAND if sim.winner==0 else RED)
-	elif paused:
-		txt("Paused",1063,536,22,GOLD)
-
 func _draw_map_tools() -> void:
 	txt("MAP LAYERS",22,115,13,MUTED)
 	txt({"Terrain":"Tile ID","Units":"Pick a unit on the map","Fog":"Player number","Locations":"Location number"}[layer],22,323,14,WHITE)
@@ -1080,8 +1021,7 @@ func _draw_map_tools() -> void:
 	else:
 		txt("Zoom",22,396,14,MUTED)
 	txt("Middle-drag to pan",22,473,13,MUTED)
-	txt("Private working copy",22,654,13,MUTED)
-	txt("ChkForge needs PC data",22,674,13,GOLD)
+	txt("Skirmish uses map edits",22,697,13,MUTED)
 	txt("UNIT PROPERTIES",1063,115,13,MUTED)
 	txt("No units" if unit_idx<0 else "Record %d of %d" % [unit_idx+1,map.units.size()],1063,166,18,WHITE)
 	if unit_idx>=0:
@@ -1093,11 +1033,9 @@ func _draw_map_tools() -> void:
 		txt("Owner IDs run from 0 to 11.",1063,562,13,MUTED)
 	txt("Tileset %d   ·   %d locations" % [map.tileset,map.locations.size()],1063,612,13,MUTED)
 	if art!=null:
-		txt(Atlas.ERA[map.tileset],1063,644,16,BRAND)
-		txt("Game Assets   /   Unlocked" if not session_key.is_empty() else "StarCraft 64   /   Local ROM",1063,666,13,MUTED)
+		txt(Atlas.ERA[map.tileset]+"   /   Open slots",1063,642,13,BRAND,190)
 	else:
-		txt("Tile colors show IDs.",1063,644,14,GOLD)
-		txt("Open Game Assets for art.",1063,666,13,MUTED)
+		txt("Basic roster   /   No tile data",1063,642,13,GOLD)
 
 func tile_icon(t: int, center: Vector2, r: int) -> void:
 	box(center.x-r,center.y-r,r*2,r*2,FIELD[t])
@@ -1227,25 +1165,8 @@ func _draw_board() -> void:
 					txt(str(u[2]),c.x-6,c.y+4,10,INSET)
 			if i==unit_idx and layer=="Units":
 				draw_arc(c,r+4,0,TAU,20,WHITE,2)
-	elif sim==null:
+	else:
 		for a in project.units:
 			token(start+(Vector2(a[2],a[3])+Vector2(0.5,0.5))*side,a[0],a[1],1.0)
-	else:
-		for i in sim.actors.size():
-			var a = sim.actors[i]
-			if a.hp<=0:
-				continue
-			var c := start+Vector2(Battle.point(a.cell))*side+Vector2(12.5,12.5)
-			if i in sim.selected:
-				draw_arc(c,14,0,TAU,24,BRAND,2)
-			token(c,a.type,a.team,0.92)
-			box(c.x-10,c.y-15,20,3,INSET)
-			box(c.x-10,c.y-15,20.0*a.hp/project.types[a.type].hp,3,BRAND if a.team==0 else RED)
-			if a.flash>0:
-				draw_line(c,start+(Vector2(Battle.point(a.aim))+Vector2(0.5,0.5))*side,GOLD,2)
 	if inside(hover):
 		draw_rect(Rect2(start+Vector2(hover-offset)*side,Vector2.ONE*side),WHITE,false,1.5)
-		if dragging and sim!=null:
-			var a := drag_from.min(hover)
-			var b := drag_from.max(hover)
-			draw_rect(Rect2(start+Vector2(a)*side,Vector2(b-a+Vector2i.ONE)*side),BRAND,false,2)

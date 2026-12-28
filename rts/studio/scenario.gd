@@ -26,6 +26,7 @@ var original_tiles := PackedInt32Array()
 var original_units := []
 var title := ""
 var member := ""
+var game_sections := {}
 
 static func fingerprint(data: PackedByteArray) -> String:
 	var ctx := HashingContext.new()
@@ -36,6 +37,7 @@ static func fingerprint(data: PackedByteArray) -> String:
 func load_data(data: PackedByteArray, display_name: String, entry := "") -> String:
 	if data.is_empty() or data.size() > MAX_FILE:
 		return "Map exceeds the 8 MiB limit or is empty."
+	var play := {}
 	var offsets := {}
 	var lengths := {}
 	var pos := 0
@@ -54,6 +56,8 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 				return "Layered sections are unsupported."
 			offsets[tag] = pos
 			lengths[tag] = size
+		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","TRIG"]:
+			play[tag] = data.slice(pos,pos+size) if tag!="TRIG" else size
 		pos += size
 	if lengths.get("DIM ") != 4 or lengths.get("ERA ",2) != 2 or lengths.get("VER ",2) != 2:
 		return "Missing dimensions or invalid map version."
@@ -73,6 +77,7 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 		native = reader.decode_chk(data)
 		if native.has("error"):
 			return native.error
+	game_sections = play
 	width = w
 	height = h
 	source = data.duplicate()

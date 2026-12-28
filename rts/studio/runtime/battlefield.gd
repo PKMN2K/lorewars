@@ -1,0 +1,567 @@
+# SPDX-License-Identifier: MIT
+# Thin desktop controller. Both entry points use this exact clock and command surface.
+extends Control
+
+signal departed
+signal restarted
+const Battle := preload("res://match.gd")
+const Rules := preload("res://runtime/rules.gd")
+const FIELD := Rect2(0,60,1280,502)
+const MINI := Rect2(21,584,192,150)
+const INK := Color("0a141d")
+const PANEL := Color("152533")
+const EDGE := Color("365063")
+const FG := Color("e9f3fc")
+const SUB := Color("9cb4c5")
+const GOLD := Color("ffcc77")
+const CYAN := Color("6be5c1")
+const BLUE := Color("77caff")
+const RED := Color("ff8569")
+const TERRAIN := [Color("425e50"),Color("234767"),Color("595e63"),Color("927b55"),Color("425e50")]
+var sim
+var source := {}
+var scenario
+var art
+var race := 1
+var standalone := false
+var offset := Vector2i.ZERO
+var scale_px := 32
+var clock := 0.0
+var speed := 1
+var paused := false
+var active := true
+var dragging := false
+var panning := false
+var anchor := Vector2.ZERO
+var pan_start := Vector2i.ZERO
+var cursor := Vector2(-1,-1)
+var buttons := []
+var mode := ""
+var master := false
+var page := 0
+var build_kind := -1
+var worker := -1
+var focus := -1
+var inspected := -1
+var message := ""
+var expires := 0
+var mark_at := -1
+var mark_age := 0.0
+var camera_fraction := Vector2.ZERO
+
+func open(p: Dictionary,m,atlas,choice: int,game: bool) -> void:
+	source=p.duplicate(true)
+	scenario=m
+	art=atlas
+	race=choice
+	standalone=game
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	restart()
+
+func restart() -> void:
+	sim=Battle.new(source,scenario,art,race)
+	clock=0.0
+	paused=false
+	dragging=false
+	panning=false
+	master=false
+	mode=""
+	build_kind=-1
+	page=0
+	focus=-1
+	inspected=-1
+	mark_at=-1
+	message=""
+	scale_px=28 if sim.sandbox else 32
+	center(sim.start)
+	if sim.selected.is_empty():
+		for a in sim.actors:
+			if a.team==sim.player and a.data.depot and sim.visible(a):
+				sim.selected=[a.id]
+				break
+	restarted.emit()
+	queue_redraw()
+
+func leave() -> void:
+	active=false
+	mouse_filter=Control.MOUSE_FILTER_IGNORE
+	departed.emit()
+	queue_free()
+
+func view_size() -> Vector2i:
+	return Vector2i(ceili(FIELD.size.x/scale_px),ceili(FIELD.size.y/scale_px))
+
+func center(at: int) -> void:
+	offset=sim.point(at)-view_size()/2
+	clamp_view()
+
+func clamp_view() -> void:
+	var limit := Vector2i(sim.width,sim.height)-view_size()
+	offset=offset.clamp(Vector2i.ZERO,limit.max(Vector2i.ZERO))+limit.min(Vector2i.ZERO)/2
+
+func tile(pos: Vector2) -> Vector2i:
+	return Vector2i(((pos-FIELD.position)/scale_px).floor())+offset
+
+func cell_at(pos: Vector2) -> int:
+	return sim.cell(tile(pos)) if FIELD.has_point(pos) else -1
+
+func pos_at(at: int) -> Vector2:
+	return FIELD.position+(Vector2(sim.point(at)-offset)+Vector2(0.5,0.5))*scale_px
+
+func rect_at(kind: int,at: int) -> Rect2:
+	var box: Rect2i=sim.footprint(kind,at)
+	return Rect2(FIELD.position+Vector2(box.position-offset)*scale_px,Vector2(box.size)*scale_px)
+
+func mini_rect() -> Rect2:
+	var size := Vector2(sim.width,sim.height)
+	size*=minf(MINI.size.x/size.x,MINI.size.y/size.y)
+	return Rect2(MINI.get_center()-size/2,size)
+
+func mini_pos(at: int) -> Vector2:
+	var r := mini_rect()
+	return r.position+(Vector2(sim.point(at))+Vector2(0.5,0.5))*r.size/Vector2(sim.width,sim.height)
+
+func tell(text: String) -> void:
+	message=text
+	expires=Time.get_ticks_msec()+3000
+
+func _process(dt: float) -> void:
+	if not active or sim==null:
+		return
+	if not paused and sim.winner<0:
+		clock+=minf(dt,0.25)*speed
+		while clock>=1.0/Battle.HZ:
+			sim.step()
+			clock-=1.0/Battle.HZ
+	if not panning:
+		camera_fraction+=Input.get_vector("ui_left","ui_right","ui_up","ui_down")*dt*22
+		offset+=Vector2i(camera_fraction)
+		camera_fraction-=Vector2(Vector2i(camera_fraction))
+		clamp_view()
+	mark_age=maxf(0,mark_age-dt)
+	queue_redraw()
+
+func lead() -> int:
+	return sim.selected[0] if not sim.selected.is_empty() and sim.live(sim.selected[0]) else -1
+
+func action(op: String,arg:=-1) -> void:
+	match op:
+		"leave": leave()
+		"restart": restart()
+		"pause": paused=not paused
+		"speed": speed=1 if speed==4 else speed*2
+		"master":
+			master=not master
+			page=0
+			mode=""
+		"next": page=arg
+		"home": center(sim.start)
+		"move","attack","hold","stop":
+			if op in ["hold","stop"]:
+				sim.command(sim.start,op)
+				mode=""
+			else:
+				mode=op
+		"build":
+			build_kind=arg
+			worker=-1 if master else lead()
+			mode="build"
+		"train","convert","cancel":
+			if sim.winner>=0:
+				return
+			sim.last_error=""
+			var ok := false
+			if op=="cancel":
+				ok=sim.cancel(lead())
+			elif op=="convert":
+				ok=sim.convert(lead(),arg)
+			elif master or (sim.sandbox and (lead()<0 or sim.actors[lead()].type!=0)):
+				ok=sim.global_train(arg,sim.cell(offset+view_size()/2))
+			else:
+				ok=sim.produce(sim.player,arg,lead())
+			if not ok:
+				tell(sim.last_error if sim.last_error!="" else "Order unavailable.")
+			else:
+				tell("Order canceled." if op=="cancel" else sim.types[arg].name+" queued.")
+	queue_redraw()
+
+func send_at(at: int,append: bool) -> void:
+	if at<0 or sim.winner>=0:
+		return
+	if mode=="build":
+		var id: int=worker if worker>=0 else sim.nearest_builder(sim.player,build_kind,at)
+		if not sim.build(id,build_kind,at):
+			tell(sim.last_error)
+			return
+		tell("Worker dispatched.")
+	else:
+		sim.command(at,mode if mode!="" else "context",append)
+	mark_at=at
+	mark_age=0.48
+	mode=""
+
+func _input(e: InputEvent) -> void:
+	if not active or sim==null or not is_visible_in_tree():
+		return
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_ESCAPE:
+				if mode!="" or master:
+					mode=""
+					master=false
+				else:
+					action("pause")
+			KEY_F5:
+				if not standalone:
+					leave()
+			KEY_SPACE: action("pause")
+			KEY_A: action("attack")
+			KEY_M: action("move")
+			KEY_H: action("hold")
+			KEY_S: action("stop")
+			KEY_B: action("master")
+			KEY_C: action("cancel")
+			KEY_HOME: center(sim.start)
+			KEY_F: sim.select_box(Rect2i(offset,view_size()))
+			KEY_Q,KEY_W,KEY_E:
+				if sim.sandbox:
+					var k: int={KEY_Q:1,KEY_W:2,KEY_E:3}[e.keycode]
+					if not sim.global_train(k,sim.start):
+						tell(sim.last_error)
+			_:
+				if e.keycode>=KEY_1 and e.keycode<=KEY_4:
+					sim.control_group(e.keycode-KEY_1,e.ctrl_pressed)
+		get_viewport().set_input_as_handled()
+		return
+	if not e is InputEventMouse:
+		return
+	cursor=e.position
+	if e is InputEventMouseMotion:
+		if panning:
+			offset=pan_start-Vector2i((cursor-anchor)/scale_px)
+			clamp_view()
+		return
+	if not e is InputEventMouseButton:
+		return
+	get_viewport().set_input_as_handled()
+	if not e.pressed:
+		if e.button_index==MOUSE_BUTTON_MIDDLE:
+			panning=false
+		if e.button_index==MOUSE_BUTTON_LEFT and dragging:
+			dragging=false
+			var end := tile(cursor.clamp(FIELD.position,FIELD.end-Vector2.ONE))
+			var from := tile(anchor)
+			var id: int=sim.who(cell_at(anchor))
+			if from==end and id>=0:
+				var a: Dictionary=sim.actors[id]
+				focus=id
+				if a.team==sim.player:
+					if not e.shift_pressed:
+						sim.selected.clear()
+					if id not in sim.selected and sim.selected.size()<Battle.MAX_GROUP:
+						sim.selected.append(id)
+				else:
+					sim.selected.clear()
+			else:
+				focus=-1
+				sim.select_box(Rect2i(from.min(end),(from-end).abs()+Vector2i.ONE),-1,e.shift_pressed)
+			page=0
+			master=false
+		return
+	if e.button_index==MOUSE_BUTTON_LEFT:
+		for b in buttons:
+			if b[0].has_point(cursor):
+				action(b[1],b[2])
+				return
+	var mini := mini_rect()
+	if mini.has_point(cursor):
+		var loc := Vector2i((cursor-mini.position)/mini.size*Vector2(sim.width,sim.height))
+		if e.button_index==MOUSE_BUTTON_LEFT:
+			center(sim.cell(loc))
+		elif e.button_index==MOUSE_BUTTON_RIGHT:
+			send_at(sim.cell(loc),e.shift_pressed)
+		return
+	if not FIELD.has_point(cursor):
+		return
+	var at := cell_at(cursor)
+	match e.button_index:
+		MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN:
+			var pivot := tile(cursor)
+			scale_px=clampi(scale_px+(4 if e.button_index==MOUSE_BUTTON_WHEEL_UP else -4),16,52)
+			offset+=pivot-tile(cursor)
+			clamp_view()
+		MOUSE_BUTTON_MIDDLE:
+			panning=true
+			anchor=cursor
+			pan_start=offset
+		MOUSE_BUTTON_RIGHT:
+			if mode=="build":
+				mode=""
+			else:
+				send_at(at,e.shift_pressed)
+		MOUSE_BUTTON_LEFT:
+			if mode!="":
+				send_at(at,e.shift_pressed)
+			elif e.double_click and sim.who(at)>=0:
+				sim.select_box(Rect2i(offset,view_size()),sim.actors[sim.who(at)].type)
+			else:
+				anchor=cursor
+				dragging=true
+
+func text_at(value: String,x: float,y: float,size:=15,color:=FG,w:=360) -> void:
+	draw_string(ThemeDB.fallback_font,Vector2(x,y),value,HORIZONTAL_ALIGNMENT_LEFT,w,size,color)
+
+func box(x: float,y: float,w: float,h: float,color: Color) -> void:
+	draw_rect(Rect2(x,y,w,h),color)
+
+func button(r: Rect2,title: String,op: String,arg:=-1,highlight:=false,hint:="") -> void:
+	buttons.append([r,op,arg])
+	var over := r.has_point(cursor)
+	draw_rect(r,CYAN if highlight else EDGE.lightened(0.15) if over else Color("233b4d"))
+	draw_rect(r,FG if over else CYAN if highlight else EDGE,false,1)
+	text_at(title,r.position.x+9,r.position.y+(19 if hint!="" else r.size.y*0.5+5),14,INK if highlight else FG,int(r.size.x)-16)
+	if hint!="":
+		text_at(hint,r.position.x+9,r.position.y+36,12,GOLD,int(r.size.x)-16)
+
+func _draw() -> void:
+	if sim==null:
+		return
+	buttons.clear()
+	box(0,0,1280,760,INK)
+	draw_terrain()
+	for marker in sim.markers:
+		if sim.seen[marker[1]] and art!=null and art.frames.has(marker[0]):
+			var frame: Rect2=art.frames[marker[0]]
+			var size := frame.size*scale_px/16.0
+			draw_texture_rect_region(art.units,Rect2(pos_at(marker[1])-size/2,size),frame)
+	for air in [false,true]:
+		for a in sim.actors:
+			if a.data.flying==air and sim.visible(a):
+				draw_actor(a)
+	for plan in sim.plans.values():
+		if sim.vision[plan.cell]:
+			draw_rect(rect_at(plan.type,plan.cell),GOLD,false,2)
+	if mode=="build" and cell_at(cursor)>=0:
+		var at := cell_at(cursor)
+		if build_kind in Rules.GAS and sim.live(sim.ground[at]):
+			at=sim.actors[sim.ground[at]].cell
+		var color := CYAN if sim.site_error(sim.player,build_kind,at)=="" else RED
+		draw_rect(rect_at(build_kind,at),Color(color,0.32))
+		draw_rect(rect_at(build_kind,at),color,false,2)
+	if dragging:
+		draw_rect(Rect2(anchor,cursor-anchor).abs(),CYAN,false,1.5)
+	if mark_age>0:
+		draw_arc(pos_at(mark_at),6+mark_age*25,0,TAU,24,CYAN,2)
+	if sim.winner>=0 or paused:
+		box(468,267,344,80,INK)
+		text_at("PAUSED" if sim.winner<0 else "VICTORY" if sim.winner==sim.player else "DEFEAT",503,313,26,CYAN)
+	draw_head()
+	draw_panel()
+
+func draw_terrain() -> void:
+	var region := Rect2i(offset,view_size()).intersection(Rect2i(0,0,sim.width,sim.height))
+	for y in range(region.position.y,region.end.y):
+		for x in range(region.position.x,region.end.x):
+			var i: int=y*sim.width+x
+			var p := FIELD.position+Vector2(Vector2i(x,y)-offset)*scale_px
+			var r := Rect2(p,Vector2.ONE*scale_px)
+			var id: int=sim.tiles[i]
+			if not sim.seen[i]:
+				draw_rect(r,Color("101f2b") if (x+y)%2 else Color("10202c"))
+				continue
+			var src: Rect2=art.tile(id) if art!=null else Rect2()
+			if src.has_area():
+				draw_texture_rect_region(art.terrain,r,src)
+			else:
+				var shade := float((x*17+y*37+x*y*3)%17)/245.0
+				var col: Color=TERRAIN[id] if id>=0 and id<5 else TERRAIN[0]
+				draw_rect(r,col.darkened(shade))
+				if id==1 or id==3:
+					for n in 3:
+						var q := p+Vector2(0.12,n*0.3+0.16)*scale_px
+						draw_line(q,q+Vector2(scale_px*0.75,0),Color(FG,0.13),2)
+				elif (x*7+y*13)%5==0:
+					draw_line(p+Vector2(5,11),p+Vector2(8,6),Color(FG,0.14),1.5)
+			if not sim.vision[i]:
+				draw_rect(r,Color(INK,0.65))
+
+func draw_actor(a: Dictionary) -> void:
+	var bounds := rect_at(a.type,a.cell)
+	var c := bounds.get_center()
+	if a.move>0 and a.travel>0 and a.prev!=a.cell:
+		c+=Vector2(sim.point(a.prev)-sim.point(a.cell))*scale_px*clampf((a.move-clock*Battle.HZ)/a.travel,0,1)
+	if not FIELD.grow(110).has_point(c):
+		return
+	var color := BLUE if a.team==sim.player else CYAN if sim.allied(sim.player,a.team) else RED if sim.enemy(sim.player,a.team) else GOLD
+	var s := float(scale_px)
+	var id: int=36 if a.type==35 and not a.queue.is_empty() else a.type
+	var selected: bool=a.id in sim.selected or (lead()<0 and a.id==focus)
+	if a.data.flying:
+		draw_circle(c+Vector2(2,9),s*0.34,Color(INK,0.42))
+	if not a.resource:
+		draw_arc(c,maxf(s*0.43,bounds.size.x*0.48),0,TAU,32,CYAN if selected else color,3 if selected else 1.5)
+	if art!=null and art.frames.has(id):
+		var src: Rect2=art.frames[id]
+		var size := src.size*s/16.0
+		var tint := Color(1,1,1,0.6) if a.left else Color.WHITE
+		draw_texture_rect_region(art.units,Rect2((c-size/2).round(),size),src,tint)
+	elif a.resource:
+		if a.type==188:
+			for i in 3:
+				draw_circle(c+Vector2(i-1,(i%2)*0.5)*s*0.74,s*0.55,Color("214641"))
+				draw_circle(c+Vector2(i-1,(i%2)*0.5)*s*0.74,s*0.32,CYAN)
+		else:
+			for i in 3:
+				var tip := c+Vector2(i-1,(i%2)*0.35)*s*0.38
+				draw_colored_polygon([tip+Vector2(0,-0.52)*s,tip+Vector2(0.25,0.23)*s,tip+Vector2(-0.25,0.33)*s],BLUE.lightened(i*0.16))
+	elif a.data.building:
+		draw_rect(bounds.grow(-3),INK)
+		draw_rect(bounds.grow(-6),color.darkened(0.58))
+		draw_rect(bounds.grow(-5),color,false,2)
+		for x in [-1,1]:
+			for y in [-1,1]:
+				draw_circle(c+Vector2(x,y)*bounds.size*0.32,s*0.12,color)
+		if bounds.size.x>45:
+			text_at(a.data.name,c.x-bounds.size.x/2+9,c.y+4,12,FG,int(bounds.size.x)-16)
+		else:
+			draw_circle(c,s*0.2,FG)
+	else:
+		draw_circle(c,s*0.38,INK)
+		if a.data.flying:
+			draw_colored_polygon([c+Vector2(0,-0.49)*s,c+Vector2(0.44,0.36)*s,c+Vector2(0,0.15)*s,c+Vector2(-0.44,0.36)*s],color)
+		elif a.data.worker:
+			draw_rect(Rect2(c-Vector2.ONE*s*0.25,Vector2.ONE*s*0.5),color)
+			draw_line(c+Vector2(-0.32,0.12)*s,c+Vector2(0.32,0.12)*s,INK,3)
+		else:
+			draw_circle(c,s*0.29,color)
+			draw_circle(c+Vector2(2,-1),s*0.15,INK)
+	if a.cargo:
+		draw_circle(c+Vector2(9,-9),4,CYAN if a.is_gas else BLUE)
+	if a.flash>0 and a.aim>=0:
+		draw_line(c,pos_at(a.aim),GOLD,2)
+	if selected or a.left or (not a.resource and a.hp<a.data.hp*256):
+		var x := c.x-s*0.46
+		var y := c.y-bounds.size.y/2-5
+		box(x-1,y-1,s*0.92+2,6,INK)
+		box(x,y,s*0.92*minf(1.0,float(a.hp)/(a.data.hp*256)),3,CYAN if a.team==sim.player else color)
+		if a.shield>0:
+			box(x,y-4,s*0.92*a.shield/maxi(1,a.data.shield*256),3,BLUE)
+		if a.rally>=0:
+			draw_line(c,pos_at(a.rally),Color(GOLD,0.7),1.5)
+			draw_circle(pos_at(a.rally),4,GOLD)
+
+func draw_head() -> void:
+	box(0,0,1280,60,PANEL)
+	box(0,59,1280,1,EDGE)
+	text_at("64X" if standalone else "F5",20,39,23,CYAN)
+	text_at(sim.label,82,36,18,FG,236)
+	var p: int=sim.player
+	var sec: int=sim.tick/Battle.HZ
+	for item in [[320,"MINERALS",sim.credits[p],BLUE],[450,"VESPENE",sim.gas[p],CYAN],
+		[570,"SUPPLY","%s / %s"%[str(sim.used[p]/2)+(".5" if sim.used[p]%2 else ""),str(sim.capacity[p]/2)],GOLD],
+		[707,"ELAPSED","%02d:%02d"%[sec/60,sec%60],FG]]:
+		text_at(item[1],item[0],21,11,SUB)
+		text_at(str(item[2]),item[0],45,19,item[3],136)
+	button(Rect2(818,12,69,36),str(speed)+"×","speed")
+	button(Rect2(895,12,106,36),"Resume" if paused else "Pause","pause")
+	button(Rect2(1009,12,100,36),"Restart","restart")
+	button(Rect2(1117,12,143,36),"Main menu" if standalone else "End test   F5","leave",-1,true)
+
+func draw_minimap() -> void:
+	draw_rect(MINI,INK)
+	var r := mini_rect()
+	draw_rect(r,Color("253948"))
+	for a in sim.actors:
+		if not sim.visible(a):
+			continue
+		var col := CYAN if a.team==sim.player else BLUE if a.resource else RED if sim.enemy(sim.player,a.team) else GOLD
+		var size := 4 if a.data.building else 2
+		draw_rect(Rect2(mini_pos(a.cell)-Vector2.ONE*size*0.5,Vector2.ONE*size),col)
+	var ratio := r.size/Vector2(sim.width,sim.height)
+	var bounds := Rect2(r.position+Vector2(offset)*ratio,Vector2(view_size())*ratio)
+	draw_rect(bounds.intersection(r),FG,false,1.5)
+	if sim.tick-sim.ping_tick<48 and sim.last_ping>=0:
+		draw_arc(mini_pos(sim.last_ping),10,0,TAU,24,GOLD,2)
+
+func draw_panel() -> void:
+	box(0,562,1280,198,PANEL)
+	box(0,562,1280,2,EDGE)
+	draw_minimap()
+	var title := "Select a unit"
+	var details := "Drag a box or double-click a unit."
+	var line := "Right-click to move, attack or harvest."
+	var id := lead()
+	if id<0 and sim.live(focus) and sim.visible(sim.actors[focus]):
+		id=focus
+	if id>=0:
+		var a: Dictionary=sim.actors[id]
+		title=a.data.name if sim.selected.size()<2 else "%d units selected"%sim.selected.size()
+		details="%d / %d HP   ·   Armor %d"%[ceili(a.hp/256.0),a.data.hp,a.data.armor]
+		if a.data.shield:
+			details+="   ·   %d shields"%ceili(a.shield/256.0)
+		line="Unpowered" if a.disabled else str(a.order).capitalize()
+		if a.resource or a.type in Rules.GAS:
+			line="%d remaining"%a.stock
+		if a.left:
+			var target: Dictionary=sim.types[a.morph] if a.morph>=0 else a.data
+			line="%s    %d%%"%[target.name,100-a.left*100/target.time]
+		elif not a.queue.is_empty():
+			var q: Dictionary=a.queue[0]
+			line="%s    %d%%    ·    %d queued"%[sim.types[q.kind].name,100-q.left*100/sim.types[q.kind].time,a.queue.size()]
+		elif a.data.building and not sim.trainable(a).is_empty() and not a.disabled:
+			line="Right-click a rally point."
+		if a.resource:
+			details="Resource deposit"
+	text_at(title,239,602,20,FG,350)
+	text_at(details,239,628,14,SUB,360)
+	text_at(line,239,654,15,CYAN,367)
+	button(Rect2(239,668,110,32),"Master   B","master",-1,master)
+	button(Rect2(357,668,110,32),"Base","home")
+	button(Rect2(475,668,110,32),"Cancel   C","cancel")
+	text_at("A  Attack    M  Move    H  Hold    S  Stop",239,725,13,SUB,370)
+	text_at("Shift  Waypoints     Ctrl + 1–4  Groups",239,745,13,SUB,370)
+	if inspected!=lead():
+		inspected=lead()
+		page=0
+	var list := actions()
+	var pages := maxi(1,ceili(list.size()/12.0))
+	page=clampi(page,0,pages-1)
+	for i in mini(12,list.size()-page*12):
+		var item: Array=list[i+page*12]
+		button(Rect2(614+(i%4)*162,579+(i/4)*50,154,45),item[0],item[1],item[2],item[1]==mode,item[3])
+	if pages>1:
+		button(Rect2(1100,731,154,24),"More   %d / %d"%[page+1,pages],"next",(page+1)%pages)
+	var info: String=sim.note
+	if mode!="":
+		info="Choose a site for "+sim.types[build_kind].name if mode=="build" else "Choose a destination for "+mode
+	if expires>Time.get_ticks_msec():
+		info=message
+	text_at(info,614,747,13,GOLD if mode!="" or expires>Time.get_ticks_msec() else SUB,472 if pages>1 else 644)
+
+func actions() -> Array:
+	var options := []
+	var unique := {}
+	var id := lead()
+	if id>=0 and not master and not sim.actors[id].data.building and sim.actors[id].type!=35:
+		options=[["Move   M","move",-1,""],["Attack   A","attack",-1,""],["Hold   H","hold",-1,""],["Stop   S","stop",-1,""]]
+	for a in sim.actors if master else ([sim.actors[id]] if id>=0 else []):
+		if a.team!=sim.player or a.hp<=0 or a.left or a.disabled:
+			continue
+		var sets := {"train":sim.trainable(a),"build":sim.buildable(a)}
+		if not master and not sim.sandbox:
+			sets.convert=Rules.MORPH.get(a.type,[])+Rules.ADDON.get(a.type,[])
+		for op in sets:
+			for kind in sets[op]:
+				if not sim.types.has(kind) or unique.has(kind):
+					continue
+				unique[kind]=true
+				var t: Dictionary=sim.types[kind]
+				var hint := "%d M"%t.cost
+				if t.gas:
+					hint+="   %d G"%t.gas
+				hint+="   ·   "+str(ceili(t.time/24.0))+" s"
+				options.append([t.name,op,kind,hint])
+	if options.is_empty():
+		options.append(["Master build   B","master",-1,"All producers"])
+	return options
