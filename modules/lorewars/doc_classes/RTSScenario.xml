@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RTSScenario" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads scenario geometry and routes units on an explicit collision grid.
+	</brief_description>
+	<description>
+		Use raw CHK bytes for inspection. Use the optional OpenSnowstorm helper to open packed maps or advance a live game.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="decode_chk" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Returns width, height, version, tileset, row-major tiles and placements. Each placement contains pixel x, pixel y, type ID and owner. On failure returns an error string in [code]error[/code].
+			</description>
+		</method>
+		<method name="find_route" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="blocked" type="PackedByteArray" />
+			<param index="1" name="width" type="int" />
+			<param index="2" name="from_index" type="int" />
+			<param index="3" name="to_index" type="int" />
+			<description>
+				Returns a shortest four-way route including both ends, or an empty array. Use a row-major byte mask with zero for open ground and nonzero for obstacles. Both dimensions must be between 1 and 256.
+			</description>
+		</method>
+	</methods>
+</class>

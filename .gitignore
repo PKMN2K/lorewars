@@ -396,3 +396,20 @@ $RECYCLE.BIN/
 *.msp
 *.lnk
 *.generated.props
+
+# lorewars local data, editor cache and builds
+/rts/local/
+/rts/studio/.godot/
+/rts/studio/*.uid
+*.lorewars
+*.lwpatch
+*.rom
+*.z64
+*.n64
+*.v64
+*.mpq
+*.MPQ
+*.scm
+*.scx
+*.chk
+*.rep
