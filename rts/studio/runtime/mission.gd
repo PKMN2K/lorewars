@@ -28,6 +28,7 @@ func matches(sim,c: Dictionary) -> bool:
 	if team<0:
 		team=sim.player
 	match c.op:
+		"balance": return compare(sim.balance(team,c.resource),c.cmp,c.amount)
 		"minerals": return compare(sim.credits[team],c.cmp,c.amount)
 		"gas": return compare(sim.gas[team],c.cmp,c.amount)
 		"elapsed": return compare(sim.tick/sim.HZ,c.cmp,c.seconds)
@@ -90,6 +91,7 @@ func execute(sim,a: Dictionary) -> void:
 				objectives[a.slot].complete=true
 		"message": notify_player(sim,a.text,a.duration)
 		"switch": switches[a.slot]=a.state
+		"grant": sim.grant(team,a.resource,a.amount)
 		"give":
 			sim.credits[team]=mini(1000000000,sim.credits[team]+a.minerals)
 			sim.gas[team]=mini(1000000000,sim.gas[team]+a.gas)

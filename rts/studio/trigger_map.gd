@@ -7,6 +7,7 @@ const GOLD := Color("ffce7c")
 var dims := Vector2i.ONE
 var terrain: ImageTexture
 var dots := []
+var resources := []
 var step := {}
 var target_mode := false
 
@@ -14,6 +15,7 @@ func setup(doc: Dictionary,scenario) -> void:
 	mouse_default_cursor_shape=Control.CURSOR_CROSS
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	dots.clear()
+	resources=preload("res://harvest_defs.gd").extra(doc)
 	terrain=null
 	if scenario==null:
 		dims=Vector2i(32,22)
@@ -54,6 +56,11 @@ func _draw() -> void:
 		for y in range(8,dims.y,8):
 			draw_line(r.position+Vector2(0,tile*y),r.position+Vector2(r.size.x,tile*y),Color("2f495a"))
 	var origin := r.position+Vector2.ONE*tile*0.5
+	for item in resources:
+		for xy in item.nodes:
+			var at := origin+Vector2(xy[0],xy[1])*tile
+			draw_circle(at,maxf(2,tile*0.43),Color("14232c"))
+			draw_circle(at,maxf(1.5,tile*0.32),Color(preload("res://harvest_defs.gd").COLORS[item.tint]))
 	for d in dots:
 		var c := origin+Vector2(d[1])*tile
 		draw_circle(c,maxf(1.6,tile*0.36),Color("84ccff") if d[0]==0 else Color("ff8977") if d[0]==1 else Color("c2d2dc"))

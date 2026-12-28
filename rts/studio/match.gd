@@ -60,6 +60,7 @@ func load_project(p: Dictionary) -> void:
 	abilities=Model.Catalog.index(project.get("abilities",[]))
 	init_grid(Model.W,Model.H,project.tiles)
 	configure_factions(project)
+	configure_resources(project)
 	for row in project.units:
 		var kind := faction_site(row[1],0) if row[0]==0 else int(row[0])
 		var id := spawn(kind,row[1],row[2]+width*row[3])
@@ -73,6 +74,8 @@ func load_project(p: Dictionary) -> void:
 			spawn(176,NEUTRAL,i)
 		elif tiles[i]==5 and ground[i]<0:
 			spawn(Rules.GEYSER,NEUTRAL,i)
+	if start_error=="":
+		start_error=place_deposits()
 	deploy_factions({})
 	for team in 2:
 		if profiles.has(team):
@@ -137,6 +140,7 @@ func load_scenario(m,art,race: int) -> void:
 	index_production(m.objects.types)
 	init_grid(m.width,m.height,m.tiles,art)
 	configure_factions(m.objects)
+	configure_resources(m.objects)
 	var owners: PackedByteArray=m.game_sections.get("OWNR",PackedByteArray())
 	var factions: PackedByteArray=m.game_sections.get("SIDE",PackedByteArray())
 	var forces: PackedByteArray=m.game_sections.get("FORC",PackedByteArray())
@@ -254,6 +258,8 @@ func load_scenario(m,art,race: int) -> void:
 				ignored+=1
 			elif first<0 and row[1]==player:
 				first=actors[id].cell
+	if start_error=="":
+		start_error=place_deposits()
 	deploy_factions(starts)
 	if not melee:
 		if not profiles.has(player) and first>=0 and (not starts.has(player) or distance_from_start(first)>14):
@@ -512,6 +518,9 @@ func cpu_site(team: int,base: Dictionary,kind: int) -> bool:
 	return false
 
 func cpu_gas(team: int,base: Dictionary) -> void:
+	var rule := gathering(team,Harvest.GAS)
+	if rule.load==0 or rule.auto==0:
+		return
 	for id in plans:
 		if plans[id].type==options(team).refinery and actors[id].team==team:
 			return
@@ -526,7 +535,7 @@ func cpu_gas(team: int,base: Dictionary) -> void:
 					if b.hp>0 and b.team==team and b.mine==a.id:
 						return
 				for b in actors:
-					if b.hp>0 and b.team==team and b.data.worker and b.order in ["idle","mine"]:
+					if b.hp>0 and b.team==team and b.data.worker and b.order in ["idle","mine"] and harvestable(b,a):
 						set_order(b,"mine",-1,a.id)
 						break
 			return

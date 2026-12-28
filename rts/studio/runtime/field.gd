@@ -35,6 +35,9 @@ var sides := {}
 var passive := {}
 var participants := {}
 var cpu := {}
+const Harvest := preload("res://harvest_defs.gd")
+var deposits := {}
+var deposit_defaults := Harvest.DEFAULT
 var credits := PackedInt32Array()
 var gas := PackedInt32Array()
 var used := PackedInt32Array()
@@ -157,13 +160,20 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		if at<0:
 			return -1
 	var id := actors.size()
-	var resource := kind in Rules.MINERALS or kind==Rules.GEYSER
+	var resource := kind in Rules.MINERALS or kind==Rules.GEYSER or deposits.has(kind)
 	if resource:
 		team=NEUTRAL
 	if amount<0:
-		amount=1500 if kind in Rules.MINERALS else 5000 if kind==Rules.GEYSER or kind in Rules.GAS or t.get("refinery",false) else 0
+		if deposits.has(kind):
+			amount=deposits[kind].stock
+		elif kind in Rules.MINERALS:
+			amount=deposit_defaults.ore
+		elif kind==Rules.GEYSER or kind in Rules.GAS or t.get("refinery",false):
+			amount=deposit_defaults.gas
+		else:
+			amount=0
 	var a := {"id":id,"type":kind,"team":team,"cell":at,"data":t,"hp":t.hp*256,"shield":t.shield*256,
-		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"is_gas":false,"mine":-1,
+		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"cargo_id":0,"is_gas":false,"mine":-1,
 		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
 		"path_version":-1,"move":0,"travel":0,"prev":at,"wait":0,"progress":0,"aim":-1,"flash":0,
 		"energy":t.get("energy_start",0),"energy_fraction":0,"cooldowns":{},"buffs":{},

@@ -22,6 +22,7 @@ var scenario := false
 var kinds := {}
 var mobile := {}
 var tech := {}
+var resources := {}
 var current := -1
 var group := "actions"
 var index := -1
@@ -187,6 +188,7 @@ func open_draft(source: Dictionary,map=null) -> void:
 	board.setup(doc,map)
 	kinds=Defs.choices(doc,scenario,false)
 	mobile=Defs.choices(doc,scenario,true)
+	resources=preload("res://harvest_defs.gd").names(doc)
 	tech.clear()
 	for u in doc.upgrades:
 		tech[u.id]=u.name
@@ -196,7 +198,7 @@ func open_draft(source: Dictionary,map=null) -> void:
 	popup_centered()
 
 func entry(op: String) -> Dictionary:
-	var values := {"team":-1 if scenario else 0,"cmp":0,"count":1,"seconds":10,"level":1,
+	var values := {"resource":0,"team":-1 if scenario else 0,"cmp":0,"count":1,"seconds":10,"level":1,
 		"duration":5,"slot":1,"text":"New objective" if op=="objective" else "New message",
 		"x":board.dims.x/2,"y":board.dims.y/2,"radius":2,"advance":0,
 		"tx":board.dims.x/4,"ty":board.dims.y/2,"state":1,"amount":100,"minerals":50,"gas":0,
@@ -362,6 +364,8 @@ func summary(a: Dictionary) -> String:
 			var what: String=kinds.get(a.kind,"?")
 			var extra := " near %d, %d"%[a.x,a.y] if a.op=="area" else " lost" if a.op=="lost" else ""
 			return "%s · %s%s %s %d"%[team,what,extra,cmp,a.count]
+		"balance": return "%s · %s %s %d"%[team,resources[a.resource],cmp,a.amount]
+		"grant": return "%s · +%d %s"%[team,a.amount,resources[a.resource]]
 		"minerals","gas": return "%s · %s %s %d"%[team,name_,cmp,a.amount]
 		"upgrade": return "%s · %s %s %d"%[team,tech.get(a.tech,"?"),cmp,a.level]
 		"elapsed": return "Time %s %d s"%[cmp,a.seconds]
@@ -437,7 +441,7 @@ func inspect_step(key: String,n: int) -> void:
 	button(order,"Up",move_step.bind(-1)).disabled=n==0
 	button(order,"Down",move_step.bind(1)).disabled=n==rows.size()-1
 	button(order,"Remove",delete_step)
-	var menus := {"team":teams(),"kind":mobile if a.op=="spawn" else kinds,"tech":tech,
+	var menus := {"resource":resources,"team":teams(),"kind":mobile if a.op=="spawn" else kinds,"tech":tech,
 		"cmp":numbered(Defs.COMPARISONS),"state":{0:"Off",1:"On"},"advance":{0:"No order",1:"Attack-move"}}
 	for field in Defs.FIELDS[a.op]:
 		if field in ["x","y","tx","ty"]: continue

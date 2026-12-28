@@ -8,12 +8,13 @@ const MAX_ROWS := 8
 const MAX_SPAWNS := 512
 const EVENTS := {"start":"Map starts","after":"At elapsed time","every":"Every interval",
 	"when":"First time conditions pass","edge":"Each time conditions become true"}
-const CONDITIONS := {"units":"Unit count","area":"Units in area","lost":"Units lost","minerals":"Minerals",
+const CONDITIONS := {"balance":"Resource balance","units":"Unit count","area":"Units in area","lost":"Units lost","minerals":"Minerals",
 	"gas":"Gas","elapsed":"Elapsed seconds","upgrade":"Research level","flag":"Switch state"}
-const ACTIONS := {"objective":"Set objective","complete":"Complete objective","message":"Show message",
+const ACTIONS := {"grant":"Grant resource","objective":"Set objective","complete":"Complete objective","message":"Show message",
 	"give":"Give resources","spawn":"Reinforcements","ping":"Minimap ping","switch":"Set switch",
 	"win":"Victory","lose":"Defeat"}
 const FIELDS := {
+	"balance":["team","resource","cmp","amount"],"grant":["team","resource","amount"],
 	"units":["team","kind","cmp","count"],"area":["team","kind","cmp","count","radius","x","y"],
 	"lost":["team","kind","cmp","count"],"minerals":["team","cmp","amount"],"gas":["team","cmp","amount"],
 	"elapsed":["cmp","seconds"],"upgrade":["team","tech","cmp","level"],"flag":["slot","state"],
@@ -25,7 +26,7 @@ const GROUPS := {-1:"Any unit or building",-2:"Mobile units",-3:"Buildings",-4:"
 const LIMITS := {"cmp":[0,2],"amount":[0,999999],"minerals":[0,99999],"gas":[0,99999],
 	"radius":[0,32],"seconds":[0,86400],"duration":[1,60],"state":[0,1],"advance":[0,1],
 	"level":[0,20]}
-const NAMES := {"team":"Owner","kind":"Unit type","tech":"Upgrade","cmp":"Comparison","seconds":"Seconds",
+const NAMES := {"resource":"Resource","team":"Owner","kind":"Unit type","tech":"Upgrade","cmp":"Comparison","seconds":"Seconds",
 	"duration":"Seconds on screen","slot":"Slot","count":"Count","amount":"Amount","level":"Level",
 	"radius":"Radius in tiles","x":"X","y":"Y","tx":"Target X","ty":"Target Y","advance":"Orders",
 	"state":"State","minerals":"Minerals","gas":"Gas","text":"Text"}
@@ -61,7 +62,7 @@ static func choices(doc: Dictionary,scenario: bool,mobile: bool) -> Dictionary:
 static func uses(doc: Dictionary,id: int) -> bool:
 	for r in doc.get("mission",{}).get("rules",[]):
 		for row in r.conditions+r.actions:
-			if row.get("kind")==id or row.get("tech")==id:
+			if row.get("kind")==id or row.get("tech")==id or row.get("resource",-1)==id and id>=65536:
 				return true
 	return false
 
@@ -86,7 +87,7 @@ static func read_row(raw: Variant,ops: Dictionary,refs: Dictionary,dims: Vector2
 			if not valid_text(v,96):
 				return {}
 			row.text=v
-		elif key in ["kind","tech"]:
+		elif key in ["kind","tech","resource"]:
 			var ids: Dictionary=refs.mobile if raw.op=="spawn" else refs[key]
 			if not number(v,-4,2147483646) or not ids.has(int(v)):
 				return {}
@@ -103,7 +104,7 @@ static func validate(raw: Variant,doc: Dictionary,dims: Vector2i,scenario: bool)
 		return {}
 	if raw.rules.is_empty() or raw.rules.size()>MAX_RULES:
 		return {}
-	var refs := {"kind":choices(doc,scenario,false),"mobile":choices(doc,scenario,true),"tech":{}}
+	var refs := {"resource":preload("res://harvest_defs.gd").names(doc),"kind":choices(doc,scenario,false),"mobile":choices(doc,scenario,true),"tech":{}}
 	for tech in doc.upgrades:
 		refs.tech[tech.id]=true
 	var clean := {"scripted":raw.scripted,"rules":[]}

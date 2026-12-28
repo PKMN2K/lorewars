@@ -50,6 +50,7 @@ if __name__ == "__main__":
     run(args.binary, "check_abilities.gd", [ROOT / "examples/Stormwatch.lorewars"])
     run(args.binary, "check_factions.gd", [ROOT / "examples/Highwater.lorewars"])
     run(args.binary, "check_vesper.gd", [ROOT / "examples/Vesper.lorewars"])
+    run(args.binary, "check_harvesting.gd", [ROOT / "examples/Amber-Ford.lorewars"])
     run(args.binary, "check_export.gd", [ROOT / "examples/Highwater.lorewars", ROOT / "examples/Stormwatch.lorewars"])
     run(args.binary, "check_triggers.gd", [ROOT / "examples/Last-Crossing.lorewars"])
     run(args.binary, "check_campaign.gd", [ROOT / "examples/Vesper-Signal.lwcampaign"])

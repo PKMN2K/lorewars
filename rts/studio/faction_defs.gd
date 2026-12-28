@@ -75,7 +75,9 @@ static func problem(doc: Dictionary) -> String:
 		if title=="" or names.has(title):
 			return "Each race needs a different name."
 		names[title]=true
-		var issue := Extensions.problem(f,db,index(doc.weapons))
+		var issue := preload("res://harvest_defs.gd").price_problem(f)
+		if issue=="":
+			issue=Extensions.problem(f,db,index(doc.weapons))
 		if issue=="":
 			issue=tree_problem(f,db,tech,spells)
 		if issue!="":

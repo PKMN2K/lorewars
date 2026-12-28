@@ -11,7 +11,7 @@ func _initialize() -> void:
 	var sources := ["project.godot","studio.tscn","studio.gd","atlas.gd","bridge.gd",
 		"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd","standalone/campaign_dialog.gd","standalone/export_dialog.gd","standalone/exporter.gd",
 		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","catalog.gd","object_dialog.gd","object_templates.gd","project_features.gd","trigger_defs.gd","trigger_dialog.gd","trigger_map.gd","runtime/mission.gd","model.gd","scenario.gd","retail.gd","retail_units.gd",
-		"race_extensions.gd","faction_defs.gd","faction_kit.gd","faction_picker.gd","faction_dialog.gd",
+		"harvest_defs.gd","race_extensions.gd","faction_defs.gd","faction_kit.gd","faction_picker.gd","faction_dialog.gd",
 		"ability_defs.gd","effect_list.gd","runtime/abilities.gd","runtime/factions.gd","sprites.gd","sprite_dialog.gd","sprite_preview.gd",
 		"player.gd","player.tscn","runtime/field.gd","runtime/rules.gd","runtime/economy.gd","runtime/research.gd","runtime/battlefield.gd"]
 	var player := args.size()==2 and args[1]=="--player"

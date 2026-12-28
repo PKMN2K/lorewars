@@ -229,6 +229,9 @@ func preview() -> void:
 			2: draw_polyline(PackedVector2Array([c+Vector2(-5,3),c+Vector2(0,-4),c+Vector2(5,3)]),Color("849395"),2)
 			3: draw_line(c-Vector2(1,8),c+Vector2(1,8),Color("bc9768"),2)
 			4,5: draw_circle(c,4,BLUE if t==4 else Color("71e7a2"))
+	for resource in Model.Catalog.Harvest.extra(project):
+		for xy in resource.nodes:
+			draw_circle(BOARD.position+(Vector2(xy[0],xy[1])+Vector2.ONE*0.5)*19,6,Color(Model.Catalog.Harvest.COLORS[resource.tint]))
 	for row in project.units:
 		var side: int=row[1]
 		var color := BLUE if side==0 else RED

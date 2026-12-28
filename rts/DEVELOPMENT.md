@@ -234,3 +234,15 @@ For a packaged Linux editor, use an existing empty output directory. The Windows
 ./lorewars --headless -- --export-campaign linux auto "$PWD/output" "$PWD/Vesper-Signal.lwcampaign"
 ./output/Vesper-Signal --headless -- --verify-game --ticks=1440
 ```
+
+## Harvesting
+
+Project schema 9 and patch version 11 store shared deposit quantities and custom resource definitions in `economy`. The optional `economy.standard` entry controls unassigned teams. Each custom race owns its own `harvest` overrides. An omitted rule uses the defaults in `studio/harvest_defs.gd`. The new F12 operations `balance` and `grant` also require these versions when targeting minerals or gas.
+
+Minerals and gas use IDs 0 and 1 in resource fields. Custom resources use the same ID allocator as F6 objects. Deposits use tile coordinates. The simulation charges additional costs when an order is accepted and applies its cancellation refund percentage to each resource. Only deliveries at a depot increase team balances from harvesting.
+
+Run the editor, simulation, validation and campaign packaging checks from the rts directory with Godot 4.8. The native runner includes the same suite.
+
+```sh
+godot --headless --path studio --script "$PWD/tests/check_harvesting.gd" -- "$PWD/examples/Amber-Ford.lorewars"
+```

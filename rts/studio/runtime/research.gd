@@ -48,6 +48,8 @@ func research(team: int,id: int,source:=-1) -> bool:
 	var q := research_quote(team,id)
 	if credits[team]<q.cost or gas[team]<q.gas:
 		return fail("Requires %d minerals and %d gas."%[q.cost,q.gas])
+	if not pay_extra(team,id):
+		return false
 	credits[team]-=q.cost
 	gas[team]-=q.gas
 	lab.research=q
@@ -57,6 +59,7 @@ func cancel(id: int) -> bool:
 	if not live(id) or actors[id].research.is_empty():
 		return super.cancel(id)
 	var a: Dictionary=actors[id]
+	refund_extra(a.team,a.research.id,100)
 	credits[a.team]+=a.research.cost
 	gas[a.team]+=a.research.gas
 	a.research={}

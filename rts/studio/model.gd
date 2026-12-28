@@ -59,7 +59,9 @@ static func integer(n: Variant, lo: int, hi: int) -> bool:
 # Rebuild from allowed fields. Do not carry executable paths or arbitrary
 # user-provided keys from imported files into exported projects.
 static func validate(p: Variant) -> Dictionary:
-	if not p is Dictionary or not integer(p.get("schema"),1,8) or not p.get("name") is String:
+	if not p is Dictionary or not integer(p.get("schema"),1,9) or not p.get("name") is String:
+		return {}
+	if p.schema<9 and p.has("economy"):
 		return {}
 	if p.schema==4 and p.has("races"):
 		p=Catalog.Extensions.migrate(p)
@@ -86,7 +88,7 @@ static func validate(p: Variant) -> Dictionary:
 			for key in KEYS+["name"]:
 				result.types[i][key]=p.types[i].get(key)
 	var catalog := Catalog.read_types(result,false) if p.schema==1 else Catalog.read_types(p,false,mini(3,int(p.schema)))
-	if catalog.is_empty() or (p.schema==8)!=Catalog.Extensions.enabled(catalog):
+	if catalog.is_empty() or (p.schema<9 and (p.schema==8)!=Catalog.Extensions.enabled(catalog)):
 		return {}
 	result.merge(catalog,true)
 	if p.has("mission"):
@@ -94,6 +96,8 @@ static func validate(p: Variant) -> Dictionary:
 		if mission.is_empty():
 			return {}
 		result.mission=mission
+	if (p.schema==9)!=Catalog.Harvest.enabled(result):
+		return {}
 	preload("res://project_features.gd").refresh(result)
 	result.name = p.name
 	result.source = p.get("source","")
@@ -137,6 +141,12 @@ static func paint(p: Dictionary, cell: Vector2i, brush: int, player: int, erase 
 		return false
 	var index := cell.y * W + cell.x
 	var existing := actor_index(p,cell)
+	var deposit := Catalog.Harvest.node_at(p,cell)
+	if not deposit.is_empty():
+		if erase or brush==0:
+			deposit.nodes.erase([cell.x,cell.y])
+			return true
+		return false
 	if erase:
 		if existing >= 0:
 			p.units.remove_at(existing)

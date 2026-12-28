@@ -614,7 +614,7 @@ func draw_actor(a: Dictionary) -> void:
 		else:
 			for i in 3:
 				var tip := c+Vector2(i-1,(i%2)*0.35)*s*0.38
-				draw_colored_polygon([tip+Vector2(0,-0.52)*s,tip+Vector2(0.25,0.23)*s,tip+Vector2(-0.25,0.33)*s],BLUE.lightened(i*0.16))
+				draw_colored_polygon([tip+Vector2(0,-0.52)*s,tip+Vector2(0.25,0.23)*s,tip+Vector2(-0.25,0.33)*s],deposit_color(a.type).lightened(i*0.16))
 	elif a.data.building:
 		draw_rect(bounds.grow(-3),INK)
 		draw_rect(bounds.grow(-6),color.darkened(0.58))
@@ -648,7 +648,7 @@ func draw_actor(a: Dictionary) -> void:
 			if not sprites.draw(self,sprites.get_clip(buff.id,"buff"),c,s,sim.tick,a.facing,Color.WHITE,false,FIELD):
 				draw_arc(c,s*0.58,0,TAU,32,RED if buff.op in [7,8] else GOLD,2)
 	if a.cargo:
-		draw_circle(c+Vector2(9,-9),4,CYAN if a.is_gas else BLUE)
+		draw_circle(c+Vector2(9,-9),4,deposit_color(a.cargo_id))
 	if a.flash>0 and a.aim>=0 and not sprites.bindings.has(a.weapon_fx):
 		draw_line(c,pos_at(a.aim),GOLD,2)
 	if selected or a.left or (not a.resource and a.hp<a.data.hp*256):
@@ -664,6 +664,18 @@ func draw_actor(a: Dictionary) -> void:
 			draw_line(c,pos_at(a.rally),Color(GOLD,0.7),1.5)
 			draw_circle(pos_at(a.rally),4,GOLD)
 
+func deposit_color(id: int) -> Color:
+	if sim.deposits.has(id):
+		return Color(Battle.Harvest.COLORS[sim.deposits[id].tint])
+	return CYAN if id==1 else BLUE
+
+func cost_line(team: int,id: int,base: String) -> String:
+	var due: Dictionary=sim.extra_price(team,id)
+	var line := base
+	for rid in due:
+		line+="  %d %s"%[due[rid],sim.deposits[rid].name]
+	return line
+
 func draw_head() -> void:
 	box(0,0,1280,60,PANEL)
 	box(0,59,1280,1,EDGE)
@@ -671,7 +683,17 @@ func draw_head() -> void:
 		text_at(game_title.left(3).to_upper(),16,39,21,CYAN,61)
 	else:
 		text_at("64X" if standalone else "F5",20,39,23,CYAN)
-	if sim.profiles.has(sim.player):
+	if not sim.deposits.is_empty():
+		var i := 0
+		for rid in sim.deposits:
+			var x := 72+(i%2)*123
+			var y := 22+(i/2)*23
+			var tag: String=sim.deposits[rid].name
+			draw_circle(Vector2(x,y-4),4,deposit_color(rid))
+			text_at(tag,x+8,y,12,deposit_color(rid),64)
+			text_at(str(sim.balance(sim.player,rid)),x+73,y,12,FG,46)
+			i+=1
+	elif sim.profiles.has(sim.player):
 		text_at(sim.profiles[sim.player].name,82,26,17,CYAN,230)
 		text_at(sim.label,82,46,13,SUB,230)
 	else:
@@ -695,7 +717,7 @@ func draw_minimap() -> void:
 	for a in sim.actors:
 		if not sim.visible(a):
 			continue
-		var col := CYAN if a.team==sim.player else BLUE if a.resource else RED if sim.enemy(sim.player,a.team) else GOLD
+		var col := CYAN if a.team==sim.player else deposit_color(a.type) if a.resource else RED if sim.enemy(sim.player,a.team) else GOLD
 		var size := 4 if a.data.building else 2
 		draw_rect(Rect2(mini_pos(a.cell)-Vector2.ONE*size*0.5,Vector2.ONE*size),col)
 	var ratio := r.size/Vector2(sim.width,sim.height)
@@ -736,6 +758,9 @@ func draw_panel() -> void:
 			line="Right-click a rally point."
 		if a.resource:
 			details="Resource deposit"
+			if sim.deposits.has(a.type):
+				var rule: Dictionary=sim.gathering(sim.player,a.type)
+				details="%d per trip    ·    %.2f s gathering"%[rule.load,rule.ticks/24.0]
 		elif not a.left and a.research.is_empty() and a.queue.is_empty() and a.data.has("id") and not a.disabled:
 			for key in ["ground","air"]:
 				var gun: Dictionary=a.data[key]
@@ -777,6 +802,15 @@ func draw_panel() -> void:
 	if mode=="cast":
 		var spell: Dictionary=sim.abilities[cast_id]
 		info="%s   ·   %s, %s   ·   Range %d   ·   Esc or right-click to cancel"%[spell.name,Skills.AIMS[spell.aim],Skills.LAYERS[spell.layer],spell.reach]
+	if mode=="" and not sim.deposits.is_empty():
+		for b in buttons:
+			if b[0].has_point(cursor) and b[1] in ["train","build","research"]:
+				var due: Dictionary=sim.extra_price(sim.player,b[2])
+				if not due.is_empty():
+					var parts := PackedStringArray()
+					for rid in due:
+						parts.append("%s %d / %d"%[sim.deposits[rid].name,sim.balance(sim.player,rid),due[rid]])
+					info="Held / cost    ·    "+"    ·    ".join(parts)
 	if expires>Time.get_ticks_msec():
 		info=message
 	text_at(info,614,747,13,GOLD if mode!="" or expires>Time.get_ticks_msec() else SUB,472 if pages>1 else 644)
@@ -822,6 +856,8 @@ func actions() -> Array:
 			if q.gas:
 				price+="  %d G"%q.gas
 			var hint := "Research   "+price+"   %d s"%ceili(q.time/24.0)
+			if not sim.extra_price(a.team,tech).is_empty():
+				hint=cost_line(a.team,tech,price)
 			if u.after>=0 and sim.level(a.team,u.after)<sim.upgrades[u.after].levels:
 				hint="Finish "+sim.upgrades[u.after].name
 			elif u.requires>=0 and not sim.owns(a.team,sim.faction_site(a.team,u.requires)):
@@ -839,9 +875,12 @@ func actions() -> Array:
 				var hint := "%d M"%t.cost
 				if t.gas:
 					hint+="   %d G"%t.gas
-				hint+="   ·   "+str(ceili(t.time/24.0))+" s"
+				if sim.extra_price(a.team,kind).is_empty():
+					hint+="   ·   "+str(ceili(t.time/24.0))+" s"
+				else:
+					hint=cost_line(a.team,kind,hint)
 				var unlock: int=sim.required_tech(a.team,kind)
-				if unlock>=0 and sim.level(a.team,unlock)==0:
+				if unlock>=0 and sim.level(a.team,unlock)<sim.upgrades_required(a.team,unlock):
 					hint="Needs "+sim.upgrades[unlock].name
 				elif t.get("requires",-1)>=0 and kind!=sim.profiles.get(a.team,{}).get("worker",-1):
 					var need: int=sim.faction_site(a.team,t.requires)

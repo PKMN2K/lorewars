@@ -10,7 +10,17 @@ const Model := preload("res://model.gd")
 const ACCENT := Color("6fe3c1")
 const DIM := Color("afc6d6")
 const GOLD := Color("ffcd86")
-const PAGES := ["Starting force","Roster","Technology","Team defaults","Construction"]
+const PAGES := ["Starting force","Roster","Technology","Team defaults","Construction","Harvesting"]
+const Harvest := Catalog.Harvest
+var standard := {}
+var resource_id := 0
+var cost_id := -1
+var map_source
+var placement := ConfirmationDialog.new()
+var board := preload("res://trigger_map.gd").new()
+var pending := {}
+var placement_note := Label.new()
+var removal := ConfirmationDialog.new()
 var draft := {}
 var selected := {}
 var db := {}
@@ -85,6 +95,7 @@ func _ready() -> void:
 	list.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	list.item_selected.connect(select_race)
 	nav.add_child(list)
+	button(nav,"Map default workers",edit_standard)
 	button(nav,"+ New from objects",create_race.bind(false))
 	button(nav,"+ Starter kit",create_race.bind(true)).tooltip_text="Create five F6 definitions, an upgrade and a race."
 	button(nav,"+ Vesper",add_vesper)
@@ -122,14 +133,40 @@ func _ready() -> void:
 	scroll.add_child(details)
 	status=line(panel,"",GOLD)
 	status.custom_minimum_size.y=24
+	add_child(removal)
+	removal.confirmed.connect(remove_resource)
+	add_child(placement)
+	placement.ok_button_text="Keep placements"
+	placement.confirmed.connect(keep_nodes)
+	var layout := VBoxContainer.new()
+	placement.add_child(layout)
+	line(layout,"Left-click to place on open ground. Right-click to erase. Other resources and unit positions are marked.",ACCENT)
+	board.custom_minimum_size=Vector2(850,486)
+	board.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	board.picked.connect(paint_node)
+	layout.add_child(board)
+	layout.add_child(placement_note)
 
-func open_draft(doc: Dictionary,board: Vector2i) -> void:
+func open_draft(doc: Dictionary,size_tiles: Vector2i,source=null) -> void:
+	resource_id=0
+	cost_id=-1
+	map_source=source
+	standard=doc.get("economy",{}).get("standard",Harvest.standard(not doc.has("schema"))).duplicate(true)
 	draft=doc.duplicate(true)
 	scenario=not doc.has("schema")
-	dimensions=board
+	dimensions=size_tiles
 	page=0
 	refresh(0)
 	popup_centered(Vector2i(1110,662))
+
+func edit_standard() -> void:
+	list.deselect_all()
+	selected={}
+	name_field.text="Map default"
+	name_field.editable=false
+	clone_button.disabled=true
+	remove_button.disabled=true
+	switch_page(5)
 
 func refresh(index: int) -> void:
 	db=Catalog.index(draft.types)
@@ -242,10 +279,12 @@ func render() -> void:
 	picker=null
 	scroll.scroll_vertical=0
 	for i in tabs.size():
-		tabs[i].disabled=selected.is_empty()
+		tabs[i].disabled=selected.is_empty() and i!=5
 		tabs[i].set_pressed_no_signal(i==page)
 	search.visible=not selected.is_empty() and page in [1,2]
-	if selected.is_empty():
+	if page==5:
+		harvesting_page()
+	elif selected.is_empty():
 		line(details,"Build your first playable race",ACCENT)
 		line(details,"New from objects links existing F6 definitions to a roster and technology tree.")
 		line(details,"Starter kit creates a Citadel, Tinker, Pikeman, Foundry, Warden and Tempering upgrade.")
@@ -266,6 +305,12 @@ func render() -> void:
 	summary()
 
 func summary() -> void:
+	sync_standard()
+	if selected.is_empty() and page==5:
+		totals.text="Teams without an assigned custom race"
+		var warning := resource_problem()
+		status.text=warning if warning!="" else "Map defaults apply to all teams using the original worker rules."
+		return
 	if selected.is_empty():
 		totals.text=""
 		status.text="Removing a race keeps its F6 objects. Cancel discards all draft changes."
@@ -275,7 +320,9 @@ func summary() -> void:
 		troops+=m[1]
 	totals.text="%d objects    ·    %d upgrades    ·    %d workers + %d troops"%[selected.members.size(),selected.research.size(),selected.workers,troops]
 	preload("res://project_features.gd").refresh(draft)
-	var issue := Factions.problem(draft)
+	var issue := resource_problem()
+	if issue=="":
+		issue=Factions.problem(draft)
 	status.text=issue if issue!="" else "Ready to apply. F6 edits shared stats and producers. F8 edits artwork. F9 edits abilities."
 	status.add_theme_color_override("font_color",GOLD if issue!="" else ACCENT)
 	status.tooltip_text=status.text
@@ -461,7 +508,9 @@ func toggle_research(enabled: bool,id: int) -> void:
 
 func apply_draft() -> void:
 	preload("res://project_features.gd").refresh(draft)
-	var issue := Factions.problem(draft)
+	var issue := resource_problem()
+	if issue=="":
+		issue=Factions.problem(draft)
 	if issue!="":
 		status.text=issue
 		return
@@ -542,4 +591,248 @@ func link_producers() -> void:
 			t.producer=selected.hq
 		elif t.role>=2:
 			t.producer=7
+	render()
+
+func sync_standard() -> void:
+	if standard!=Harvest.standard(scenario):
+		economy().standard=standard
+	elif draft.has("economy"):
+		draft.economy.erase("standard")
+		if draft.economy==Harvest.DEFAULT:
+			draft.erase("economy")
+	preload("res://project_features.gd").refresh(draft)
+
+func harvest_owner() -> Dictionary:
+	return standard if selected.is_empty() else selected
+
+func edit_start(value: int,key: String) -> void:
+	harvest_owner()[key]=value
+	summary()
+
+func resource_problem() -> String:
+	var taken := ["ore","mineral","minerals","gas","vespene","vespene gas"]
+	for r in Harvest.extra(draft):
+		if r.name.strip_edges()=="" or r.name.to_lower() in taken:
+			return "Give every resource a unique name."
+		taken.append(r.name.to_lower())
+	return ""
+
+func economy() -> Dictionary:
+	if not draft.has("economy"):
+		draft.economy=Harvest.DEFAULT.duplicate(true)
+	return draft.economy
+
+func choose_resource(id: int) -> void:
+	resource_id=id
+	cost_id=-1
+	render()
+
+func new_resource() -> void:
+	if Harvest.extra(draft).size()>=Harvest.MAX_EXTRA or draft.next_id>Catalog.LAST:
+		status.text="This map has no remaining resource slots."
+		return
+	var id: int=draft.next_id
+	draft.next_id+=1
+	var items: Array=economy().extra
+	var names := Harvest.names(draft).values().map(func(v): return v.to_lower())
+	var label := "Crystal"
+	var i := 1
+	while label.to_lower() in names:
+		i+=1
+		label="Crystal "+str(i)
+	items.append({"id":id,"name":label,"stock":1000,"tint":items.size(),"nodes":[]})
+	choose_resource(id)
+	inputs.resource_name.grab_focus()
+	inputs.resource_name.select_all()
+
+func confirm_removal() -> void:
+	if Catalog.Triggers.uses(draft,resource_id):
+		status.text="Remove references to this resource in F12 first."
+		return
+	removal.dialog_text="Remove %s, its deposits, costs and gathering rules for every race?"%Harvest.names(draft)[resource_id]
+	removal.popup_centered()
+
+func remove_resource() -> void:
+	if resource_id<2 or Catalog.Triggers.uses(draft,resource_id):
+		return
+	for f in draft.get("factions",[])+[standard]:
+		if f.has("harvest"):
+			f.harvest=f.harvest.filter(func(row): return row.id!=resource_id)
+			if f.harvest.is_empty():
+				f.erase("harvest")
+	var data := economy()
+	data.extra.erase(Catalog.find(data.extra,resource_id))
+	if data==Harvest.DEFAULT:
+		draft.erase("economy")
+	choose_resource(0)
+
+func rename_resource(value: String) -> void:
+	var item := Catalog.find(Harvest.extra(draft),resource_id)
+	item.name=value.strip_edges()
+	inputs.resource.set_item_text(inputs.resource.selected,item.name)
+	summary()
+
+func store_rule(rule: Dictionary) -> void:
+	var rules: Array=harvest_owner().get_or_add("harvest",[])
+	var old := Catalog.find(rules,resource_id)
+	if not old.is_empty():
+		rules.erase(old)
+	if rule!=Harvest.defaults(resource_id):
+		rules.append(rule)
+	if rules.is_empty():
+		harvest_owner().erase("harvest")
+	summary()
+
+func edit_harvest(value: int,key: String) -> void:
+	var rule := Harvest.lookup(harvest_owner(),resource_id).duplicate(true)
+	rule[key]=value
+	store_rule(rule)
+
+func reset_harvest() -> void:
+	var rule := Harvest.lookup(harvest_owner(),resource_id).duplicate(true)
+	var restored := Harvest.defaults(resource_id)
+	restored.costs=rule.costs
+	restored.start=rule.start
+	store_rule(restored)
+	render()
+
+func edit_stock(value: int) -> void:
+	if resource_id>=2:
+		Catalog.find(economy().extra,resource_id).stock=value
+	else:
+		economy()["ore" if resource_id==0 else "gas"]=value
+	if draft.economy==Harvest.DEFAULT:
+		draft.erase("economy")
+	summary()
+
+func set_cost(value: int) -> void:
+	var rule := Harvest.lookup(harvest_owner(),resource_id).duplicate(true)
+	rule.costs=rule.costs.filter(func(pair): return pair[0]!=cost_id)
+	if value>0:
+		rule.costs.append([cost_id,value])
+	store_rule(rule)
+
+func current_cost() -> int:
+	for pair in Harvest.lookup(harvest_owner(),resource_id).costs:
+		if pair[0]==cost_id:
+			return pair[1]
+	return 0
+
+func select_cost(id: int) -> void:
+	cost_id=id
+	inputs.price.set_value_no_signal(current_cost())
+
+func harvesting_page() -> void:
+	var names := Harvest.names(draft)
+	if not names.has(resource_id):
+		resource_id=0
+	var rule := Harvest.lookup(harvest_owner(),resource_id)
+	var data: Dictionary=draft.get("economy",Harvest.DEFAULT)
+	var bar := row(details)
+	inputs.resource=menu(bar,names,resource_id,choose_resource,200)
+	button(bar,"+ Add resource",new_resource).disabled=data.extra.size()>=Harvest.MAX_EXTRA
+	button(bar,"Remove",confirm_removal).disabled=resource_id<2
+	button(bar,"Reset gathering",reset_harvest)
+	line(details,"MAP SETTINGS    /    Shared by all teams",ACCENT)
+	var h := row(details)
+	var stock: int=data.ore if resource_id==0 else data.gas
+	if resource_id>=2:
+		var r := Catalog.find(data.extra,resource_id)
+		stock=r.stock
+		var title_edit := LineEdit.new()
+		title_edit.text=r.name
+		title_edit.max_length=16
+		title_edit.custom_minimum_size.x=162
+		title_edit.text_changed.connect(rename_resource)
+		h.add_child(title_edit)
+		inputs.resource_name=title_edit
+		var palette := {}
+		for i in Harvest.COLORS.size():
+			palette[i]=Harvest.COLOR_NAMES[i]
+		inputs.tint=menu(h,palette,r.tint,func(i): r.tint=i,112)
+		button(h,"Place deposits (%d)"%r.nodes.size(),place_nodes)
+	line(h,"Per deposit",DIM,90)
+	inputs.stock=number(h,stock,1,999999,edit_stock)
+	if resource_id<2:
+		line(h,"Explicit CHK quantities take priority." if scenario else "Use the Ore or Gas brush to place deposits.")
+	var owner := harvest_owner()
+	var label: String=owner.get("name","Map default")
+	line(details,"GATHERING    /    "+label,ACCENT)
+	var labels := {"load":"Units per trip","ticks":"Ticks per trip","auto":"Auto workers","tail":"Depleted gas","start":"Starting stock"}
+	for keys in [["load","ticks"],["auto","tail" if resource_id==1 else "start"]]:
+		h=row(details)
+		for k in keys:
+			line(h,labels[k],DIM,132)
+			if k=="start" and resource_id<2:
+				inputs.start=number(h,owner.minerals,0,99999,edit_start.bind("minerals"))
+			else:
+				inputs[k]=number(h,rule[k],1 if k=="ticks" else 0,Harvest.LIMITS[k],edit_harvest.bind(k))
+	if resource_id==1:
+		h=row(details)
+		line(h,"Starting stock",DIM,132)
+		inputs.start=number(h,owner.gas,0,99999,edit_start.bind("gas"))
+	line(details,"24 ticks = 1 second of gathering. Travel is extra. Set units per trip to 0 to disable harvesting.")
+	line(details,"Auto workers limits automatic assignments per deposit. Set 0 for manual orders only.")
+	if resource_id==1:
+		line(details,"Gas needs a completed refinery. Depleted gas is the yield per trip once the geyser runs dry.")
+	if resource_id<2:
+		return
+	line(details,"ADDITIONAL COSTS    /    "+label,ACCENT)
+	var targets := {}
+	for id in db:
+		if selected.is_empty() or not Factions.member(selected,id).is_empty():
+			targets[id]="%s   #%d"%[db[id].name,id]
+	for id in tech:
+		if selected.is_empty() or id in selected.research:
+			targets[id]="Research   "+tech[id].name
+	for pair in rule.costs:
+		if not targets.has(pair[0]):
+			targets[pair[0]]="Removed from roster   #"+str(pair[0])
+	if targets.is_empty():
+		line(details,"Add F6 objects to assign extra costs.")
+		return
+	if not targets.has(cost_id):
+		cost_id=targets.keys()[0]
+	h=row(details)
+	inputs.target=menu(h,targets,cost_id,select_cost,300)
+	line(h,"Cost per order",DIM,128)
+	inputs.price=number(h,current_cost(),0,99999,set_cost)
+	line(details,"Costs apply alongside F6 minerals and gas. Use 0 to remove the selected cost.")
+
+func place_nodes() -> void:
+	pending=draft.duplicate(true)
+	var r := Catalog.find(Harvest.extra(pending),resource_id)
+	placement.title="Place deposits   /   "+r.name
+	board.setup(pending,map_source)
+	board.step={"advance":1}
+	board.queue_redraw()
+	placement_note.text="%d deposits"%r.nodes.size()
+	placement.popup_centered()
+
+func paint_node(p: Vector2i,erase: bool) -> void:
+	var r := Catalog.find(Harvest.extra(pending),resource_id)
+	var xy := [p.x,p.y]
+	if erase:
+		r.nodes.erase(xy)
+	else:
+		for dot in board.dots:
+			if dot[1]==p:
+				placement_note.text="Choose an unoccupied tile."
+				return
+		if (not scenario and pending.tiles[p.x+p.y*dimensions.x]!=0) or not Harvest.node_at(pending,p).is_empty():
+			placement_note.text="Choose a free field tile."
+			return
+		var count := 0
+		for item in Harvest.extra(pending):
+			count+=item.nodes.size()
+		if count>=Harvest.MAX_NODES:
+			placement_note.text="The map already has %d custom deposits."%count
+			return
+		r.nodes.append(xy)
+	placement_note.text="%d deposits    /    Last tile (%d, %d)"%[r.nodes.size(),p.x,p.y]
+	board.queue_redraw()
+
+func keep_nodes() -> void:
+	var r := Catalog.find(Harvest.extra(pending),resource_id)
+	Catalog.find(Harvest.extra(draft),resource_id).nodes=r.nodes.duplicate(true)
 	render()

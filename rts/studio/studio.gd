@@ -529,7 +529,7 @@ func edit_factions() -> void:
 	if map==null:
 		faction_dialog.open_draft(project,Vector2i(Model.W,Model.H))
 	else:
-		faction_dialog.open_draft(map.objects,Vector2i(map.width,map.height))
+		faction_dialog.open_draft(map.objects,Vector2i(map.width,map.height),map)
 
 func apply_factions(data: Dictionary) -> void:
 	var before := snapshot()
@@ -577,6 +577,9 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 		report("Select a map unit or open the Object Editor to add a type.")
 
 func place_overlay(at: Vector2i,erase: bool) -> void:
+	if not Catalog.Harvest.node_at(map.objects,at).is_empty():
+		report("Move the resource in F10 before placing a unit here.",GOLD)
+		return
 	var before := snapshot()
 	var rows: Array=map.objects.units
 	var found := rows.find_custom(func(a): return a[2]==at.x and a[3]==at.y)
@@ -1655,6 +1658,16 @@ func _draw_board() -> void:
 							var base := c+Vector2(z*6-6,3 if z!=1 else -2)
 							poly(base,[[-4,2],[-1,-8],[4,-3],[3,4],[0,7]],GOLD)
 							poly(base,[[0,7],[0,-6],[4,-3],[3,4]],Color("bf8443"))
+	for resource in Catalog.Harvest.extra(project if map==null else map.objects):
+		for xy in resource.nodes:
+			var rel := Vector2i(xy[0],xy[1])-offset
+			if not Rect2i(Vector2i.ZERO,vis).has_point(rel):
+				continue
+			var at := start+(Vector2(rel)+Vector2.ONE*0.5)*side
+			draw_circle(at,side*0.44,INSET)
+			draw_circle(at,side*0.34,Color(Catalog.Harvest.COLORS[resource.tint]))
+			if side>=18:
+				txt(resource.name.left(1).to_upper(),at.x-4,at.y+4,12,INSET)
 	if grids and cell_size>=6:
 		for i in vis.x+1:
 			draw_line(start+Vector2(i*side,0),start+Vector2(i*side,vis.y*side),Color(0.02,0.08,0.11,0.2))

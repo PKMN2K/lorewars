@@ -2,6 +2,7 @@
 # Project IDs never occupy a CHK UNIT field, even when a map uses unknown IDs.
 extends RefCounted
 
+const Harvest := preload("res://harvest_defs.gd")
 const Extensions := preload("res://race_extensions.gd")
 const Triggers := preload("res://trigger_defs.gd")
 const Factions := preload("res://faction_defs.gd")
@@ -52,7 +53,7 @@ static func quote(u: Dictionary,n: int) -> Dictionary:
 		"time":u.time+n*u.time_step,"left":u.time+n*u.time_step}
 
 static func has_content(doc: Dictionary) -> bool:
-	return doc.has("mission") or doc.has("factions") or doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
+	return doc.has("economy") or doc.has("mission") or doc.has("factions") or doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
 
 static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 	var building := role>=2
@@ -194,6 +195,16 @@ static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 			return {}
 		db[id]=t
 		result.types.append(t)
+	if doc.has("economy"):
+		if version!=3:
+			return {}
+		result.economy=Harvest.read_economy(doc.economy,used,result.next_id)
+		if result.economy.is_empty():
+			return {}
+		if doc.economy.has("standard"):
+			result.economy.standard=Harvest.read_standard(doc.economy.standard,result)
+			if result.economy.standard.is_empty():
+				return {}
 	if doc.has("assignments")!=doc.has("factions"):
 		return {}
 	if doc.has("factions") and (version!=3 or not read_factions(doc,result,used,scenario)):
@@ -259,6 +270,10 @@ static func read_factions(doc: Dictionary,result: Dictionary,used: Dictionary,sc
 		if row.members.size()>Factions.MAX_MEMBERS or row.research.size()>Factions.MAX_MEMBERS:
 			return false
 		used[f.id]=true
+		if row.has("harvest"):
+			f.harvest=Harvest.read_rules(row.harvest,result)
+			if f.harvest.is_empty():
+				return false
 		if row.has("rules"):
 			f.rules=Extensions.read(row.rules)
 			if f.rules.is_empty():
@@ -291,6 +306,11 @@ static func read_positions(doc: Dictionary,result: Dictionary,width: int,height:
 			return false
 		seen[at]=true
 		result.units.append([int(a[0]),int(a[1]),int(a[2]),int(a[3])])
+	for r in Harvest.extra(result):
+		for xy in r.nodes:
+			var at: int=xy[0]+xy[1]*width
+			if xy[0]>=width or xy[1]>=height or seen.has(at) or (result.has("tiles") and result.tiles[at]!=0):
+				return false
 	return true
 
 static func overlay(doc: Variant,width: int,height: int,version:=3) -> Dictionary:
@@ -313,6 +333,10 @@ static func find(rows: Array,id: int) -> Dictionary:
 	return {}
 
 static func in_use(doc: Dictionary,id: int) -> bool:
+	for rule in doc.get("economy",{}).get("standard",{}).get("harvest",[]):
+		for pair in rule.costs:
+			if pair[0]==id:
+				return true
 	if Triggers.uses(doc,id):
 		return true
 	for f in doc.get("factions",[]):

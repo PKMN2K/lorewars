@@ -178,10 +178,12 @@ func changes() -> Dictionary:
 		delta.version=9
 	if Catalog.Extensions.enabled(objects):
 		delta.version=10
+	if Catalog.Harvest.enabled(objects):
+		delta.version=11
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or not M.integer(doc.get("version"),1,10) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,11) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
 	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > original_units.size():
 		return false
@@ -192,7 +194,9 @@ func apply_changes(doc: Variant) -> bool:
 		doc.objects=Catalog.Extensions.migrate(doc.objects)
 		doc.version=10
 	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height,mini(3,int(doc.version)))
-	if next_objects.is_empty() or (doc.version==10)!=Catalog.Extensions.enabled(next_objects) or (doc.version<10 and (doc.version==9)!=next_objects.has("mission")):
+	if next_objects.is_empty() or (doc.version==11)!=Catalog.Harvest.enabled(next_objects):
+		return false
+	if (doc.version<11 and (doc.version==10)!=Catalog.Extensions.enabled(next_objects)) or (doc.version<10 and (doc.version==9)!=next_objects.has("mission")):
 		return false
 	if doc.version<9 and (doc.version==8)!=next_objects.has("factions"):
 		return false

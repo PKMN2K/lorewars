@@ -178,7 +178,23 @@ In **F10** choose **+ Vesper** or open **Vesper.lorewars**. Place a 40-mineral L
 
 **Construction** sets builder behavior, power or creep, the supply limit, gas and supply roles, the first CPU attacker and final-level research gates. Choose roles from the roster. **Link roster producers** edits shared F6 records in this draft. **Duplicate** keeps shared definitions. **Copy with F6 objects** creates separate custom definitions, weapons, upgrades, equipped spells and clip assignments. Built-in objects and sheet images stay shared.
 
-Enhanced races use project schema 8 and patch version 10. Opening an earlier Vesper review file converts its version 4 race data in memory. Save a new copy to keep it. Starting minerals are per race. Ore nodes hold 1,500 minerals, harvested eight at a time after 80 mining ticks plus travel. F12 triggers can grant minerals or test balances.
+Enhanced races without harvesting changes use project schema 8 and patch version 10. Opening an earlier Vesper review file converts its version 4 race data in memory. Save a new copy to keep it.
+
+### Harvesting and custom resources
+
+Open **F10** and select a race, then **Harvesting**. Choose **Map default workers** to edit teams that use the original worker rules, even if the map has no custom races.
+
+- **Per deposit** sets the supply shared by all teams. Minerals default to 1,500 and gas to 5,000. Explicit quantities on imported CHK deposits take priority.
+- **Starting stock**, **Units per trip**, **Ticks per trip** and **Auto workers** apply to the selected race or the map default. Set units to zero to disable gathering, or auto workers to zero to require manual orders. The automatic limit applies per deposit.
+- Workers collect eight minerals in 80 ticks or eight gas in 37 ticks by default. There are 24 ticks per second at normal speed, plus travel time. Gas needs a finished refinery. **Depleted gas** defaults to two per trip. Set it to zero to make geysers finite.
+
+To add a resource, choose **+ Add resource**, name it, pick a color and set its supply. Choose **Place deposits**, left-click open ground to add deposits and right-click to erase. Select **Keep placements**. A map supports four custom resources and up to 512 custom deposits in total.
+
+Under **Additional costs**, choose a unit, building or research item and set **Cost per order**. This charge is added to its F6 mineral and gas costs. Set it to zero to remove it. Choose **Apply races** and save. Use **F12 → Resource balance** to check a balance or **Grant resource** to award stock. Remove any F12 references before deleting a resource.
+
+Open **Amber-Ford.lorewars** and press **F5** to try it. Banking 20 Amber earns a one-time bonus of 10. A Warden costs three Amber and Refraction costs six, in addition to their normal prices.
+
+Harvesting changes and the new resource triggers use project schema 9 or patch version 11. Save imported map edits as a desktop `.lwpatch`. Custom resources stay in the patch and are also supported in standalone desktop campaigns. They do not change the original CHK or the N64 game.
 
 ## Ability Editor
 
@@ -267,7 +283,7 @@ Map templates are read-only starting points. **Duplicate** copies basic stats in
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read earlier project and patch versions. Missions use project schema 7 or patch version 9. Without missions, custom races use project schema 6 or patch version 8, with optional abilities and artwork. Without races, abilities use project schema 5 or patch version 7. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. Use F10 for race references and F12 for trigger references before deleting a linked definition.
+Both applications read earlier project and patch versions. Missions without enhanced race or resource features use project schema 7 or patch version 9. Without missions, custom races use project schema 6 or patch version 8, with optional abilities and artwork. Without races, abilities use project schema 5 or patch version 7. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. Use F10 for race references and F12 for trigger references before deleting a linked definition.
 
 ## ChkForge
 

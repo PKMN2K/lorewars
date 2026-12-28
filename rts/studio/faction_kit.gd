@@ -121,5 +121,8 @@ static func independent(doc: Dictionary,src: Dictionary,title: String) -> Dictio
 			m[i]=remap.get(m[i],m[i])
 	for i in f.research.size():
 		f.research[i]=remap[f.research[i]]
+	for rule in f.get("harvest",[]):
+		for pair in rule.costs:
+			pair[0]=remap.get(pair[0],pair[0])
 	doc.factions.append(f)
 	return f

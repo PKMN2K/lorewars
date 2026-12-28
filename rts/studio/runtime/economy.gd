@@ -10,6 +10,83 @@ var building_menu := {}
 const Factions := preload("res://faction_defs.gd")
 var profiles := {}
 var levels := {}
+var harvest_rules := {}
+var base_rules := {0:Harvest.defaults(0),1:Harvest.defaults(1)}
+var balances := {}
+var prices := {}
+
+func configure_resources(doc: Dictionary) -> void:
+	deposit_defaults=doc.get("economy",Harvest.DEFAULT)
+	for resource in deposit_defaults.extra:
+		deposits[resource.id]=resource
+		base_rules[resource.id]=Harvest.defaults(resource.id)
+		var data := Rules.unit(resource.name,-1,1,0,0,1,0,0)
+		data.building=true
+		data.invulnerable=true
+		data.speed=0
+		types[resource.id]=data
+	for team in 8:
+		balances[team]={}
+		prices[team]={}
+		harvest_rules[team]=base_rules.duplicate()
+		var owner: Dictionary=profiles.get(team,deposit_defaults.get("standard",{}))
+		if not profiles.has(team) and not owner.is_empty():
+			credits[team]=owner.minerals
+			gas[team]=owner.gas
+		for rule in owner.get("harvest",[]):
+			harvest_rules[team][rule.id]=rule
+			if rule.id>=2:
+				balances[team][rule.id]=rule.start
+				for pair in rule.costs:
+					prices[team].get_or_add(pair[0],{})[rule.id]=pair[1]
+
+func place_deposits() -> String:
+	for r in deposits.values():
+		for p in r.nodes:
+			var at := cell(Vector2i(p[0],p[1]))
+			if not free_cell(point(at)) or spawn(r.id,NEUTRAL,at)<0:
+				return "%s at (%d, %d) needs an open tile."%[r.name,p[0],p[1]]
+	return ""
+
+func resource_id(node: Dictionary) -> int:
+	if deposits.has(node.type):
+		return node.type
+	return Harvest.GAS if gas_site(node.team,node.type) else Harvest.MINERAL
+
+func gathering(team: int,id: int) -> Dictionary:
+	return harvest_rules.get(team,base_rules)[id]
+
+func balance(team: int,id: int) -> int:
+	if id==Harvest.MINERAL:
+		return credits[team]
+	if id==Harvest.GAS:
+		return gas[team]
+	return balances.get(team,{}).get(id,0)
+
+func grant(team: int,id: int,amount: int) -> void:
+	if id==Harvest.MINERAL:
+		credits[team]=mini(1000000000,credits[team]+amount)
+	elif id==Harvest.GAS:
+		gas[team]=mini(1000000000,gas[team]+amount)
+	else:
+		balances[team][id]=mini(1000000000,balance(team,id)+amount)
+
+func extra_price(team: int,kind: int) -> Dictionary:
+	return prices.get(team,{}).get(kind,{})
+
+func pay_extra(team: int,kind: int) -> bool:
+	var due := extra_price(team,kind)
+	for id in due:
+		if balance(team,id)<due[id]:
+			return fail("Requires %d %s."%[due[id],deposits[id].name])
+	for id in due:
+		balances[team][id]-=due[id]
+	return true
+
+func refund_extra(team: int,kind: int,percent: int) -> void:
+	var due := extra_price(team,kind)
+	for id in due:
+		grant(team,id,due[id]*percent/100)
 
 func options(team: int) -> Dictionary:
 	return profiles[team].rules if profiles.has(team) else Factions.Extensions.DEFAULTS
@@ -89,6 +166,8 @@ func finish(a: Dictionary) -> void:
 		a.target=next[2]
 		if a.order=="mine":
 			a.mine=a.target
+			if a.cargo>0:
+				a.order="return"
 
 func recount() -> void:
 	used.fill(0)
@@ -149,11 +228,14 @@ func pay(team: int,kind: int,supply:=0) -> bool:
 		return fail("More gas required.")
 	if supply>0 and used[team]+supply>capacity[team]:
 		return fail("Build more supply first.")
+	if not pay_extra(team,kind):
+		return false
 	credits[team]-=d.cost
 	gas[team]-=d.gas
 	return true
 
 func refund(team: int,kind: int,percent: int) -> void:
+	refund_extra(team,kind,percent)
 	credits[team]+=types[kind].cost*percent/100
 	gas[team]+=types[kind].gas*percent/100
 
@@ -275,7 +357,12 @@ func train_tick(a: Dictionary) -> void:
 	recount()
 
 func harvestable(a: Dictionary,b: Dictionary) -> bool:
-	return b.hp>0 and ((b.type in Rules.MINERALS and b.stock>0) or (gas_site(b.team,b.type) and b.team==a.team and b.left==0))
+	if b.hp<=0:
+		return false
+	if not (b.type in Rules.MINERALS or deposits.has(b.type) or (gas_site(b.team,b.type) and b.team==a.team and b.left==0)):
+		return false
+	var rule := gathering(a.team,resource_id(b))
+	return rule.load>0 and (b.stock>0 or rule.tail>0)
 
 func auto_mine(a: Dictionary) -> void:
 	var best := -1
@@ -299,11 +386,14 @@ func auto_mine(a: Dictionary) -> void:
 			if not accessible:
 				continue
 		var load_count: int=loads.get(b.id,0)
+		var rid := resource_id(b)
+		if load_count>=gathering(a.team,rid).auto:
+			continue
 		var weight := dist+load_count*9
-		if gas_site(b.team,b.type):
-			if load_count>=3:
-				continue
+		if rid==Harvest.GAS:
 			weight=dist+load_count*3-4
+		elif rid>=2 and not load_count and not prices.get(a.team,{}).is_empty():
+			weight-=4
 		if weight<score:
 			best=b.id
 			score=weight
@@ -323,10 +413,7 @@ func mine_tick(a: Dictionary) -> void:
 		if depot<0:
 			finish(a)
 		elif approach(a,actors[depot]):
-			if a.is_gas:
-				gas[a.team]+=a.cargo
-			else:
-				credits[a.team]+=a.cargo
+			grant(a.team,a.cargo_id,a.cargo)
 			a.cargo=0
 			if not a.orders.is_empty():
 				finish(a)
@@ -345,15 +432,17 @@ func mine_tick(a: Dictionary) -> void:
 	if not approach(a,node) or (node.miner>=0 and node.miner!=a.id):
 		return
 	node.miner=a.id
-	a.is_gas=gas_site(node.team,node.type)
+	a.cargo_id=resource_id(node)
+	var rule := gathering(a.team,a.cargo_id)
+	a.is_gas=a.cargo_id==Harvest.GAS
 	a.hidden=a.is_gas
 	a.progress+=1
-	if a.progress<(37 if a.is_gas else 80):
+	if a.progress<rule.ticks:
 		return
 	a.hidden=false
 	a.progress=0
 	node.miner=-1
-	a.cargo=2 if a.is_gas and node.stock==0 else mini(8,node.stock)
+	a.cargo=rule.tail if node.stock==0 else mini(rule.load,node.stock)
 	node.stock-=mini(a.cargo,node.stock)
 	a.order="return"
 	if not a.is_gas and node.stock==0:
