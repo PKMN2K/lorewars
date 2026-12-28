@@ -28,7 +28,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 
 The programs share a fixed-step simulation with terrain-aware ground movement, flight, fog, targeting, armor and shield damage, resource trips, construction, training and a basic computer opponent. The local reader supplies the cartridge's terrain flags, unit and weapon columns and static sprite frames. Neither program executes cartridge code. Skirmishes on open-start maps end when the opposing buildings are destroyed. Scenario skirmishes use elimination where there are opposing forces.
 
-**Campaign limits.** The runtime reads placed units, owner slots and map overrides. It does not run original mission scripts, narrative events, victory triggers or scripted reinforcements. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
+**Campaign limits.** The runtime reads placed units, owner slots and map overrides. It runs [custom desktop missions](#trigger-editor). Original campaign scripts, including their events, victory checks and reinforcements, remain unsupported. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
 
 **Accuracy limits.** Tile-level movement, instant weapon hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research and abilities. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
 
@@ -48,7 +48,7 @@ The programs share a fixed-step simulation with terrain-aware ground movement, f
 
 **Save patch** writes a new `.lwpatch` file containing just the changes and the original map identity. Reopen that map and choose **Load patch**. **Save CHK copy** writes a separate, unencrypted raw scenario. Use a new name for every copy. Ctrl+Z and Ctrl+Y undo and redo edits. The editor leaves the ROM and ZIPs unchanged.
 
-The map view uses the cartridge's static terrain and primary unit frames. Owner rings appear on the Units layer. Some multi-part units need additional overlays. The editor preserves existing triggers, strings and other unsupported data. Desktop playtesting omits campaign triggers. The editor cannot author triggers, remove original unit records or open SCM/SCX archives.
+The map view uses the cartridge's static terrain and primary unit frames. Owner rings appear on the Units layer. Some multi-part units need additional overlays. The editor preserves existing triggers, strings and other unsupported data. Desktop playtesting uses the separate F12 rules. The editor cannot rewrite original campaign triggers, remove original unit records or open SCM/SCX archives.
 
 ## Retail Units
 
@@ -87,6 +87,35 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
+## Trigger Editor
+
+Open **Last-Crossing.lorewars** and press **F12**. Choose **Briefing** to read the two opening objectives. Select **Secure the southern bridge**, then its area condition to see the yellow marker. Choose an attack and select its reinforcement action to inspect the arrival point and attack destination. Press **Apply triggers** and **F5** to test your edits.
+
+**Try the mission.** Hold the Outpost for one minute. Select the blue group, press **A** and click the southern crossing near tile (14, 15). Reaching it brings six Kestrels and unlocks supply drops every ten seconds. Three enemy waves arrive at 8, 24 and 41 seconds. Press **O** to collapse or reopen the objective list. **Restart** resets the mission. StarCraft 64X can open the saved project directly.
+
+### Build a mission
+
+1. Choose a template and click **+ Add trigger**. Give it a name and choose its event. You can disable, copy, delete or reorder whole triggers.
+2. Choose **+ Add** under **Conditions** or **Actions**, then choose the operation in **Step settings**. Select a step to edit or move it. **All pass** requires every condition. **Any pass** requires at least one. An empty condition list always passes for time and start events.
+3. Use **Set objective** to fill one of four slots. **Complete objective** marks an existing slot done. Setting that slot again replaces the text and resets completion. Use **Show message** for a temporary notice. Completing objectives alone does not end the match.
+4. For **Reinforcements**, choose a team, unit type and count. Click the map to place the arrival point. Choose **Attack-move** and right-click the destination, or set the coordinates directly. The scenario grid shows placements. Standalone maps also display terrain.
+5. Choose **Skirmish or trigger** to keep normal elimination, or **Triggers only** to control the ending. For a survival mission, put **Lose headquarters** before **Survive for 60s** so a simultaneous loss takes priority. Keep **Victory** or **Defeat** last in its action list.
+6. **Apply triggers** records one undoable edit. Use **Save** for a project or **Save patch** for a desktop scenario. **F11** includes mission rules in standalone project exports.
+
+| Event | When it runs |
+| --- | --- |
+| Map starts | Once before the first simulation tick |
+| At elapsed time | Once at the chosen second, if the conditions pass then |
+| Every interval | After each full interval, starting after the first one |
+| First time conditions pass | Once, including at the start if already true |
+| Each time conditions become true | At the first true check and again after a false check |
+
+Conditions can check living units, losses, a circular area, minerals, gas, elapsed time, a research level or one of 32 switches. Switches begin off. Set a switch in a trigger to unlock a later one. Triggers run in list order and can see earlier actions in the same tick. Pause stops timers. Faster speeds advance the simulation clock faster.
+
+Each map allows 32 triggers with up to eight conditions and eight actions each. Waves can add up to 24 mobile units at a time and 512 per match. They bypass training costs and supply limits but occupy space and count toward supply. Units use free tiles within six tiles of the marker. A notice reports a blocked or capped wave.
+
+Desktop triggers are separate from the original campaign scripts. They stay in LoreWars project and patch data. Raw CHK and N64 outputs cannot carry them.
+
 ## Export Game
 
 Press **F11** or choose **Export Game** while editing a standalone project. The export starts with a copy of the current map, including unsaved changes. To try a two-map game, open **Highwater.lorewars** first.
@@ -99,7 +128,7 @@ Press **F11** or choose **Export Game** while editing a standalone project. The 
 
 The result is one executable. Copy just that file to play on a compatible desktop. If a transfer drops Linux execute permissions, use `chmod +x Highwater` with your filename. Players can select a map, inspect the terrain and starting positions, choose races where available and press **Start match**. [Skirmish controls](#play-a-skirmish) apply. **Credits** contains the engine notices.
 
-Each map brings its own terrain, placements, object definitions, artwork, races, spells and research. Keep an Outpost for each team and use unique map names. The limit is 16 maps, 8 MiB per project and 64 MiB of total serialized map data. The menu launches independent skirmishes. Export settings and map order apply to the current export session. Keep your original projects for editing. Bundled data is readable, so include only content you intend to distribute.
+Each map brings its own terrain, placements, object definitions, artwork, races, spells, research and mission triggers. Keep an Outpost for each team and use unique map names. The limit is 16 maps, 8 MiB per project and 64 MiB of total serialized map data. The menu launches independent skirmishes and missions. Export settings and map order apply to the current export session. Keep your original projects for editing. Bundled data is readable, so include only content you intend to distribute.
 
 This feature accepts standalone **.lorewars** projects. Cartridge content, CHK scenarios, patches and the separate Game Assets archive stay outside the export.
 
@@ -213,7 +242,7 @@ Map templates are read-only starting points. **Duplicate** copies basic stats in
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read earlier project and patch versions. Custom races use project schema 6 or patch version 8, with optional abilities and artwork. Without races, abilities use project schema 5 or patch version 7. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. Use F10 to remove race references before deleting a linked definition.
+Both applications read earlier project and patch versions. Missions use project schema 7 or patch version 9. Without missions, custom races use project schema 6 or patch version 8, with optional abilities and artwork. Without races, abilities use project schema 5 or patch version 7. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. Use F10 for race references and F12 for trigger references before deleting a linked definition.
 
 ## ChkForge
 

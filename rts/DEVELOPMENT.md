@@ -2,6 +2,20 @@
 
 This repository starts from [Godot 4.8 stable](https://github.com/godotengine/godot/tree/6b1d9928daae3867beddb1110a99468b4b09cf34). The upstream workflows are parked in `.github/upstream-workflows`. The native `RTSScenario` class in [modules/lorewars](../modules/lorewars) validates and reads CHK dimensions, terrain and placements. It also supplies deterministic grid routing. The [studio](studio) includes a GDScript fallback for stock Godot.
 
+## Mission triggers
+
+The [F12 dialog](studio/trigger_dialog.gd) edits a working copy of the map's mission. The [point picker](studio/trigger_map.gd) uses zero-based tile coordinates. New projects with missions use schema 7. Desktop patches with missions use version 9 under `objects`. When missions are removed, [feature selection](studio/project_features.gd) restores the schema for the remaining data. No rule is written to CHK sections.
+
+The [operation definitions](studio/trigger_defs.gd) specify the event names, fields and bounds. Validation rebuilds each row and checks its type, owner, research ID and map coordinates. Unit filters use stable F6 IDs or a group from −1 through −4. Scenario patches also support the basic desktop roster and owner −1 for the active player. The Object Editor protects linked definitions.
+
+Each [mission](studio/runtime/mission.gd) owns its objectives, switch values, notices, prior condition states and firing counts. It runs once after deployment and once after actor updates per 24 Hz tick, before standard victory evaluation. A terminal action stops processing immediately. No code from the project executes. The release pack and the F11 game both include this interpreter.
+
+```sh
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_triggers.gd" -- "$PWD/rts/examples/Last-Crossing.lorewars"
+```
+
+To check a deployed game beyond the default 96 ticks, pass `--headless -- --verify-game --ticks=1440` to the exported executable. The limit is 14,400 simulation ticks per map. The report includes the winning team, firing counts, objectives, reinforcements, skipped spawns and the last trigger fired. An unattended Last Crossing ends in defeat. The editor and player test also orders the starting group to the bridge and asserts the timed victory.
+
 ## Standalone game export
 
 The [F11 dialog](studio/standalone/export_dialog.gd) and the editor’s headless command call the same [exporter](studio/standalone/exporter.gd). Each map passes through the normal project validator. The exporter checks both Outposts and the default deployment, clears legacy source metadata, then writes a versioned JSON manifest with per-map lengths and SHA-256 digests. The [game menu](studio/standalone/game.gd) checks each selected record before creating a fresh battlefield.
@@ -172,7 +186,7 @@ godot --headless --path rts/studio --script "$PWD/rts/tests/check_editor.gd"
 python3 -B rts/tests/run_native.py /path/to/lorewars
 ```
 
-The native runner executes editor, runtime, Retail Units, sprite, ability, custom race, object and standalone export checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
+The native runner executes editor, runtime, Retail Units, sprite, ability, custom race, object, mission and standalone export checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 

@@ -45,8 +45,7 @@ static func prepare(doc: Dictionary) -> void:
 		doc.abilities=[]
 	for t in doc.types:
 		t.merge(DEFAULTS)
-	if doc.has("schema"):
-		doc.schema=6 if doc.has("factions") else 5
+	preload("res://project_features.gd").refresh(doc)
 
 static func clean(doc: Dictionary) -> void:
 	if doc.has("abilities") and doc.abilities.is_empty():
@@ -54,8 +53,7 @@ static func clean(doc: Dictionary) -> void:
 		for t in doc.types:
 			for key in DEFAULTS:
 				t.erase(key)
-		if doc.has("schema"):
-			doc.schema=6 if doc.has("factions") else 4 if doc.has("sprites") else 3
+		preload("res://project_features.gd").refresh(doc)
 
 static func problem(doc: Dictionary) -> String:
 	if not doc.has("abilities"):

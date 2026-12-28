@@ -2,6 +2,7 @@
 # Project IDs never occupy a CHK UNIT field, even when a map uses unknown IDs.
 extends RefCounted
 
+const Triggers := preload("res://trigger_defs.gd")
 const Factions := preload("res://faction_defs.gd")
 const Skills := preload("res://ability_defs.gd")
 const Sprites := preload("res://sprites.gd")
@@ -50,7 +51,7 @@ static func quote(u: Dictionary,n: int) -> Dictionary:
 		"time":u.time+n*u.time_step,"left":u.time+n*u.time_step}
 
 static func has_content(doc: Dictionary) -> bool:
-	return doc.has("factions") or doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
+	return doc.has("mission") or doc.has("factions") or doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
 
 static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 	var building := role>=2
@@ -293,6 +294,11 @@ static func overlay(doc: Variant,width: int,height: int,version:=3) -> Dictionar
 	var result := read_types(doc,true,version)
 	if result.is_empty() or not read_positions(doc,result,width,height,8):
 		return {}
+	if doc.has("mission"):
+		var mission := Triggers.validate(doc.mission,result,Vector2i(width,height),true)
+		if mission.is_empty():
+			return {}
+		result.mission=mission
 	return result
 
 static func find(rows: Array,id: int) -> Dictionary:
@@ -302,6 +308,8 @@ static func find(rows: Array,id: int) -> Dictionary:
 	return {}
 
 static func in_use(doc: Dictionary,id: int) -> bool:
+	if Triggers.uses(doc,id):
+		return true
 	for f in doc.get("factions",[]):
 		if Factions.uses(f,id):
 			return true

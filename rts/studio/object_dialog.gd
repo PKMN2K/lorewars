@@ -765,6 +765,9 @@ func remove_object() -> void:
 		if Catalog.Factions.uses(f,id):
 			status.text="Remove this object from "+f.name+" in the Race Editor (F10) first."
 			return
+	if Catalog.Triggers.uses(draft,id):
+		status.text="Remove references in the Trigger Editor (F12) first."
+		return
 	if id<=0 or Catalog.in_use(draft,id):
 		status.text="Remove placements and links first. The Outpost must remain."
 		return

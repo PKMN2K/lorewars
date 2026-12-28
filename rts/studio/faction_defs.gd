@@ -28,15 +28,13 @@ static func prepare(doc: Dictionary) -> void:
 	if not doc.has("factions"):
 		doc.factions=[]
 		doc.assignments=[-1,-1] if doc.has("schema") else [-1,-1,-1,-1,-1,-1,-1,-1]
-	if doc.has("schema"):
-		doc.schema=6
+	preload("res://project_features.gd").refresh(doc)
 
 static func clean(doc: Dictionary) -> void:
 	if doc.factions.is_empty():
 		doc.erase("factions")
 		doc.erase("assignments")
-		if doc.has("schema"):
-			doc.schema=5 if doc.has("abilities") else 4 if doc.has("sprites") else 3
+		preload("res://project_features.gd").refresh(doc)
 
 static func uses(f: Dictionary,id: int) -> bool:
 	return not member(f,id).is_empty() or id in f.research

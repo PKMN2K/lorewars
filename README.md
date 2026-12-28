@@ -4,7 +4,9 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 **[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
 
-**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/export-preview/rts/preview/LoreWars-Export.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/triggers-preview/rts/preview/LoreWars-Triggers.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+
+Open [Last-Crossing.lorewars](rts/examples/Last-Crossing.lorewars) and press **F12** for the [Trigger Editor](rts/README.md#trigger-editor). Set objectives, order reinforcements and design victory or defeat conditions. Press **F5** to defend the Outpost for one minute. Reach the southern bridge for air support. The mission works without a cartridge.
 
 Press **F11** for [Export Game](rts/README.md#export-game). Turn a standalone project into a single Windows or Linux x64 executable. Try opening Highwater, adding Stormwatch and giving the game a title. Players can choose a map and launch a match without installing LoreWars or supplying game data.
 
@@ -20,7 +22,7 @@ Press **F7** on a map to open [Retail Units](rts/README.md#retail-units). Find a
 
 Press **F6** in LoreWars to open the [Object Editor](rts/README.md#object-editor). Edit units and buildings, share weapons and design research upgrades for projects and scenario patches. Try [Crosswind](rts/examples/Crosswind.lorewars) to research a weapon upgrade and train a custom aircraft without a cartridge.
 
-Press **F5** in LoreWars to play the current draft, including unsaved CHK edits. Open **StarCraft64X** to play a training skirmish, a saved project or a scenario from your local game data. The two programs share movement, combat, harvesting, building and production rules. See [skirmish controls and limits](rts/README.md#play-a-skirmish). Desktop campaign scripting remains outside this preview. The encrypted game data is separate from the open-source engine and editor licenses.
+Press **F5** in LoreWars to play the current draft, including unsaved CHK edits. Open **StarCraft64X** to play a training skirmish, a saved project or a scenario from your local game data. The two programs share movement, combat, harvesting, building and production rules. See [skirmish controls and limits](rts/README.md#play-a-skirmish). Original cartridge mission scripts remain outside this preview. The encrypted game data is separate from the open-source engine and editor licenses.
 
 ---
 

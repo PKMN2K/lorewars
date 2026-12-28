@@ -11,7 +11,7 @@ const TEMPLATES := ["StarCraft64X.exe","StarCraft64X"]
 const HASHES := ["a67c4f39fb2c74db9624679d6b7ae43b53dbb0e06d27d44267daef25c465db52",
 	"33de5aab26cfb9435e5396e4628c3cc0f3e56ce078bfa85188536599fd0183d0"]
 const CORE := ["standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
-	"model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","faction_defs.gd","faction_picker.gd",
+	"project_features.gd","trigger_defs.gd","runtime/mission.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
 	"runtime/economy.gd","runtime/research.gd","runtime/battlefield.gd"]
 const MAGIC := 0x43504447 # Godot's self-contained PCK trailer.

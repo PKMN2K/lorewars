@@ -36,6 +36,7 @@ var scale_px := 32
 var clock := 0.0
 var speed := 1
 var paused := false
+var show_objectives := true
 var active := true
 var dragging := false
 var panning := false
@@ -78,6 +79,7 @@ func restart() -> void:
 		sim.effect.connect(on_effect)
 	clock=0.0
 	paused=false
+	show_objectives=true
 	dragging=false
 	panning=false
 	master=false
@@ -180,6 +182,7 @@ func action(op: String,arg:=-1) -> void:
 				send_at(sim.actors[cast_source].cell,false)
 		"leave": leave()
 		"restart": restart()
+		"objectives": show_objectives=not show_objectives
 		"pause": paused=not paused
 		"speed": speed=1 if speed==4 else speed*2
 		"master":
@@ -259,6 +262,7 @@ func _input(e: InputEvent) -> void:
 			KEY_F5:
 				if not standalone:
 					leave()
+			KEY_O: action("objectives")
 			KEY_SPACE: action("pause")
 			KEY_A: action("attack")
 			KEY_M: action("move")
@@ -420,11 +424,43 @@ func _draw() -> void:
 		draw_rect(Rect2(anchor,cursor-anchor).abs(),CYAN,false,1.5)
 	if mark_age>0:
 		draw_arc(pos_at(mark_at),6+mark_age*25,0,TAU,24,CYAN,2)
+	if sim.mission!=null:
+		draw_mission()
 	if sim.winner>=0 or paused:
 		box(468,267,344,80,INK)
 		text_at("PAUSED" if sim.winner<0 else "VICTORY" if sim.winner==sim.player else "DEFEAT",503,313,26,CYAN)
 	draw_head()
 	draw_panel()
+
+func draw_mission() -> void:
+	var m: Battle.Mission=sim.mission
+	if not m.objectives.is_empty():
+		var done := 0
+		for obj in m.objectives.values():
+			done+=int(obj.complete)
+		button(Rect2(14,74,182,28),"Objectives   %d/%d     O"%[done,m.objectives.size()],"objectives",-1,show_objectives)
+		if show_objectives:
+			var y := 102
+			for slot in range(1,5):
+				if not m.objectives.has(slot):
+					continue
+				var obj: Dictionary=m.objectives[slot]
+				var color := CYAN if obj.complete else GOLD
+				var font := ThemeDB.fallback_font
+				var h := ceili(font.get_multiline_string_size(obj.text,HORIZONTAL_ALIGNMENT_LEFT,324,14).y)+14
+				box(14,y,370,h,Color(INK,0.94))
+				box(14,y,3,h,color)
+				text_at("✓" if obj.complete else str(slot),25,y+19,14,color,24)
+				draw_multiline_string(font,Vector2(50,y+19),obj.text,HORIZONTAL_ALIGNMENT_LEFT,324,14,-1,CYAN if obj.complete else FG)
+				y+=h+2
+	var top := 74
+	for entry in m.notices:
+		var font := ThemeDB.fallback_font
+		var h := ceili(font.get_multiline_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,448,15).y)+16
+		box(790,top,474,h,Color(INK,0.94))
+		box(1261,top,3,h,CYAN)
+		draw_multiline_string(font,Vector2(802,top+21),entry.text,HORIZONTAL_ALIGNMENT_LEFT,448,15,-1,FG)
+		top+=h+4
 
 func draw_terrain() -> void:
 	var region := Rect2i(offset,view_size()).intersection(Rect2i(0,0,sim.width,sim.height))

@@ -3,6 +3,8 @@
 # No Node, wall clock, random state, input polling or renderer in the rules.
 extends "runtime/factions.gd"
 
+const Mission := preload("res://runtime/mission.gd")
+var mission: Mission
 var melee := false
 var ai_enabled := true
 var end_by_buildings := false
@@ -41,6 +43,11 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks:
 	recount()
 	reveal()
 	update_zones()
+	var doc: Dictionary=project if scenario==null else scenario.objects
+	if doc.has("mission") and start_error.is_empty():
+		mission=Mission.new(doc.mission)
+		note="Mission   /   O toggles objectives."
+		mission.evaluate(self)
 
 func load_project(p: Dictionary) -> void:
 	project=p.duplicate(true)
@@ -651,4 +658,8 @@ func step() -> void:
 		a.flash=maxi(0,a.flash-1)
 		a.move=maxi(0,a.move-1)
 		upkeep(a)
+	if mission!=null:
+		mission.evaluate(self)
+		if winner>=0 or mission.scripted:
+			return
 	check_victory()

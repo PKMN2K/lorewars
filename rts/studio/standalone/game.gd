@@ -223,7 +223,7 @@ func _draw() -> void:
 	draw_text(data.title,68,80,44,FG,868)
 	draw_text(data.creator,69,112,17,accent,870)
 	draw_text("SELECT MAP     /     %02d"%maps.item_count,68,159,14,DIM,450)
-	draw_text("BATTLEFIELD     /     32 × 22",590,159,14,DIM,606)
+	draw_text("MISSION     /     32 × 22     /     O  Objectives" if project.has("mission") else "BATTLEFIELD     /     32 × 22",590,159,14,DIM,606)
 	if not project.is_empty():
 		preview()
 		draw_text("BLUE",68,479,14,BLUE,204)
@@ -239,6 +239,15 @@ func _draw() -> void:
 # Headless deployment check for authors. Exercise the real menu, match and restart path.
 func verify_game() -> void:
 	var checked := []
+	var ticks := 96
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--ticks="):
+			var value := arg.trim_prefix("--ticks=")
+			if not value.is_valid_int() or int(value)<1 or int(value)>14400:
+				push_error("Use --ticks=1 through --ticks=14400.")
+				get_tree().quit(1)
+				return
+			ticks=int(value)
 	for i in data.maps.size():
 		select_map(i)
 		start_match()
@@ -247,10 +256,15 @@ func verify_game() -> void:
 			get_tree().quit(1)
 			return
 		game.paused=true
-		for n in 96:
+		for n in ticks:
 			game.sim.step()
+			if game.sim.winner>=0: break
 		checked.append({"name":project.name,"ticks":game.sim.tick,"actors":game.sim.actors.size(),
 			"races":game.sim.profiles.size(),"abilities":game.sim.abilities.size(),"sheets":game.sprites.textures.size()})
+		if game.sim.mission!=null:
+			var m=game.sim.mission
+			checked.back().mission={"fired":Array(m.fired),"spawned":m.spawned,"skipped":m.skipped,
+				"objectives":m.objectives.size(),"winner":game.sim.winner,"last":m.last_rule}
 		game.restart()
 		game.leave()
 		await get_tree().process_frame

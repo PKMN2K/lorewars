@@ -59,9 +59,11 @@ static func integer(n: Variant, lo: int, hi: int) -> bool:
 # Rebuild from allowed fields. Do not carry executable paths or arbitrary
 # user-provided keys from imported files into exported projects.
 static func validate(p: Variant) -> Dictionary:
-	if not p is Dictionary or not integer(p.get("schema"),1,6) or not p.get("name") is String:
+	if not p is Dictionary or not integer(p.get("schema"),1,7) or not p.get("name") is String:
 		return {}
-	if (p.schema==6)!=p.has("factions") or (p.schema<6 and (p.schema==5)!=p.has("abilities")):
+	if (p.schema==7)!=p.has("mission") or (p.schema<7 and (p.schema==6)!=p.has("factions")):
+		return {}
+	if p.schema<6 and (p.schema==5)!=p.has("abilities"):
 		return {}
 	if p.schema<5 and (p.schema==4)!=p.has("sprites"):
 		return {}
@@ -83,12 +85,12 @@ static func validate(p: Variant) -> Dictionary:
 	if catalog.is_empty():
 		return {}
 	result.merge(catalog,true)
-	if result.has("factions"):
-		result.schema=6
-	elif result.has("abilities"):
-		result.schema=5
-	elif result.has("sprites"):
-		result.schema=4
+	if p.has("mission"):
+		var mission := Catalog.Triggers.validate(p.mission,result,Vector2i(W,H),false)
+		if mission.is_empty():
+			return {}
+		result.mission=mission
+	preload("res://project_features.gd").refresh(result)
 	result.name = p.name
 	result.source = p.get("source","")
 	for i in W * H:

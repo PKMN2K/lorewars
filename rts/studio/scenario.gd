@@ -174,17 +174,21 @@ func changes() -> Dictionary:
 		delta.version=7
 	if objects.has("factions"):
 		delta.version=8
+	if objects.has("mission"):
+		delta.version=9
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or not M.integer(doc.get("version"),1,8) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,9) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
 	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > original_units.size():
 		return false
 	if doc.version==1 and doc.has("objects"):
 		return false
 	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height,mini(3,int(doc.version)))
-	if next_objects.is_empty() or (doc.version==8)!=next_objects.has("factions"):
+	if next_objects.is_empty() or (doc.version==9)!=next_objects.has("mission"):
+		return false
+	if doc.version<9 and (doc.version==8)!=next_objects.has("factions"):
 		return false
 	if doc.version<8 and (doc.version==7)!=next_objects.has("abilities"):
 		return false

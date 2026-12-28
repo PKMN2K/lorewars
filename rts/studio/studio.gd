@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 extends Control
 
+const TriggerDialog := preload("res://trigger_dialog.gd")
+var trigger_dialog: TriggerDialog
 const ExportDialog := preload("res://standalone/export_dialog.gd")
 const Exporter := preload("res://standalone/exporter.gd")
 var export_dialog: ExportDialog
@@ -117,6 +119,9 @@ func _ready() -> void:
 	_make_asset_tools()
 	make_lineup()
 	if not standalone:
+		trigger_dialog=TriggerDialog.new()
+		add_child(trigger_dialog)
+		trigger_dialog.applied.connect(apply_triggers)
 		export_dialog=ExportDialog.new()
 		add_child(export_dialog)
 		export_dialog.exported.connect(func(path): report("Exported game   /   "+path,BRAND))
@@ -481,6 +486,24 @@ func edit_objects() -> void:
 		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner,
 			ObjectTemplates.from_map(art,map.game_sections))
 
+func edit_triggers() -> void:
+	if sim==null and not standalone and not scanning:
+		trigger_dialog.open_draft(project if map==null else map.objects,map)
+
+func apply_triggers(data: Dictionary) -> void:
+	var before := snapshot()
+	if map==null:
+		project=data
+	else:
+		map.objects=data
+		if JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+			map.restore(before)
+			report("Combined changes exceed the 8 MiB patch budget.",GOLD)
+			return
+	record(before)
+	rebuild()
+	report("Triggers applied. F5 tests the mission. "+("Save patch" if map!=null else "Save")+" to keep it.",BRAND)
+
 func edit_export() -> void:
 	if sim!=null or standalone or scanning:
 		return
@@ -525,7 +548,7 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	else:
 		retail_brush=-1
 		map.objects=data
-		if (data.has("sprites") or data.has("abilities") or data.has("factions")) and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+		if (data.has("mission") or data.has("sprites") or data.has("abilities") or data.has("factions")) and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
 			map.restore(before)
 			report("Combined changes exceed the 8 MiB patch budget. Try smaller sheets.",GOLD)
 			return
@@ -576,11 +599,12 @@ func rebuild() -> void:
 		put_button("Grid",817,18,60,_grid,grids)
 		object_index=Catalog.index(project.types if map==null else map.objects.types)
 		sprite_bank.load_book(project if map==null else map.objects)
-		put_button("Abilities   F9",541,86,124,edit_abilities,false,32).tooltip_text="Create spells and equip them on units or buildings"
-		put_button("Sprites   F8",420,86,114,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
-		put_button("Races   F10",671,86,114,edit_factions,false,32).tooltip_text="Set up custom races and starting forces"
+		put_button("Abilities   F9",513,86,105,edit_abilities,false,32).tooltip_text="Create spells and equip them on units or buildings"
+		put_button("Sprites   F8",411,86,96,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
+		put_button("Races   F10",624,86,92,edit_factions,false,32).tooltip_text="Set up custom races and starting forces"
+		put_button("Triggers   F12",722,86,125,edit_triggers,false,32).tooltip_text="Create mission events, conditions and actions"
 		if map == null:
-			put_button("Export Game   F11",805,86,221,edit_export,true,32).tooltip_text="Create a standalone Windows or Linux game"
+			put_button("Export Game   F11",853,86,173,edit_export,true,32).tooltip_text="Create a standalone Windows or Linux game"
 			if not object_index.has(kind):
 				kind=0
 				brush=0
@@ -935,7 +959,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -1196,12 +1220,14 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F12:
+		edit_triggers()
 	elif event.keycode==KEY_F11:
 		edit_export()
 	elif event.keycode==KEY_F10:
@@ -1418,7 +1444,7 @@ func _draw() -> void:
 	poly(Vector2(21,18),[[13,0],[30,0],[24,8],[13,8]],GOLD)
 	txt("lorewars",65,44,26,WHITE)
 	var name_text := str(project.name) if map==null else str(map.title)
-	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,187)
+	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,181)
 	if map!=null:
 		txt("%d×%d"%[map.width,map.height],791,109,11,BRAND,61)
 	if map==null:

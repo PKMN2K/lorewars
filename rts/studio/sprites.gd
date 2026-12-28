@@ -40,8 +40,7 @@ static func assign(doc: Dictionary,book: Dictionary) -> void:
 		doc.erase("sprites")
 	else:
 		doc.sprites=book
-	if doc.has("schema"):
-		doc.schema=6 if doc.has("factions") else 5 if doc.has("abilities") else 4 if doc.has("sprites") else 3
+	preload("res://project_features.gd").refresh(doc)
 
 static func clip(book: Dictionary,id: int,state: String) -> Dictionary:
 	for c in book.clips:
