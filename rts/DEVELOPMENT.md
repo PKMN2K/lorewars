@@ -2,6 +2,26 @@
 
 This repository starts from [Godot 4.8 stable](https://github.com/godotengine/godot/tree/6b1d9928daae3867beddb1110a99468b4b09cf34). The upstream workflows are parked in `.github/upstream-workflows`. The native `RTSScenario` class in [modules/lorewars](../modules/lorewars) validates and reads CHK dimensions, terrain and placements. It also supplies deterministic grid routing. The [studio](studio) includes a GDScript fallback for stock Godot.
 
+## Standalone game export
+
+The [F11 dialog](studio/standalone/export_dialog.gd) and the editor’s headless command call the same [exporter](studio/standalone/exporter.gd). Each map passes through the normal project validator. The exporter checks both Outposts and the default deployment, clears legacy source metadata, then writes a versioned JSON manifest with per-map lengths and SHA-256 digests. The [game menu](studio/standalone/game.gd) checks each selected record before creating a fresh battlefield.
+
+The data pack contains a fixed list of runtime scripts, numbered project records and notices. It excludes editor tools, the Python backend, source paths and external archives. The unmodified player binary is followed by alignment padding, the Godot pack, its 64-bit size and the Godot pack magic. Use the pinned v0.1.0 binaries or the native build’s own executable on its host platform. Each build stages its files in the destination directory and refuses an existing output.
+
+From an installed Linux editor directory, run the following to create and check a game using menu defaults. The output directory must exist and be an absolute path. For a Windows build, replace `linux auto` with `windows /path/to/StarCraft64X.exe`.
+
+```sh
+mkdir -p games
+./lorewars --headless -- --export-game linux auto "$PWD/games" Highwater "$PWD/Highwater.lorewars" "$PWD/Stormwatch.lorewars"
+./games/Highwater --headless -- --verify-game
+```
+
+The command prints the path, map count and file hash on success. The verification command opens every map in order, simulates 96 ticks and exercises restart and return to menu. Run the editor tests from the source root with the following command.
+
+```sh
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_export.gd" -- "$PWD/rts/examples/Highwater.lorewars" "$PWD/rts/examples/Stormwatch.lorewars"
+```
+
 ## Desktop races
 
 [Highwater](examples/Highwater.lorewars) combines two races, custom artwork, abilities and research. The [editor](studio/faction_dialog.gd) and [lineup picker](studio/faction_picker.gd) operate on separate drafts. [Starter kits](studio/faction_kit.gd) allocate seven ordinary project IDs in one undoable operation.
@@ -152,7 +172,7 @@ godot --headless --path rts/studio --script "$PWD/rts/tests/check_editor.gd"
 python3 -B rts/tests/run_native.py /path/to/lorewars
 ```
 
-The native runner executes editor, runtime, Retail Units, sprite, ability, custom race and object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
+The native runner executes editor, runtime, Retail Units, sprite, ability, custom race, object and standalone export checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 

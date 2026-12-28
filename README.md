@@ -4,7 +4,9 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 **[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
 
-**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/races-preview/rts/preview/LoreWars-Races.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/export-preview/rts/preview/LoreWars-Export.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+
+Press **F11** for [Export Game](rts/README.md#export-game). Turn a standalone project into a single Windows or Linux x64 executable. Try opening Highwater, adding Stormwatch and giving the game a title. Players can choose a map and launch a match without installing LoreWars or supplying game data.
 
 Open [Highwater.lorewars](rts/examples/Highwater.lorewars) and press **F10** for the [Custom Race Editor](rts/README.md#custom-race-editor). Edit Skyguard and Ironbound or add a race with its own starting force, workers, production and research. **F5** lets you swap sides before the match. The same project runs in StarCraft 64X without a cartridge.
 

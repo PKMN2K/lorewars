@@ -49,6 +49,7 @@ if __name__ == "__main__":
     run(args.binary, "check_animations.gd", [ROOT / "examples/Afterglow.lorewars"])
     run(args.binary, "check_abilities.gd", [ROOT / "examples/Stormwatch.lorewars"])
     run(args.binary, "check_factions.gd", [ROOT / "examples/Highwater.lorewars"])
+    run(args.binary, "check_export.gd", [ROOT / "examples/Highwater.lorewars", ROOT / "examples/Stormwatch.lorewars"])
     if args.assets:
         import getpass
         phrase = getpass.getpass("Game Assets password ")

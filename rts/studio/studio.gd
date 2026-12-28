@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 extends Control
 
+const ExportDialog := preload("res://standalone/export_dialog.gd")
+const Exporter := preload("res://standalone/exporter.gd")
+var export_dialog: ExportDialog
 const FactionDialog := preload("res://faction_dialog.gd")
 const FactionPicker := preload("res://faction_picker.gd")
 var faction_dialog: FactionDialog
@@ -114,6 +117,9 @@ func _ready() -> void:
 	_make_asset_tools()
 	make_lineup()
 	if not standalone:
+		export_dialog=ExportDialog.new()
+		add_child(export_dialog)
+		export_dialog.exported.connect(func(path): report("Exported game   /   "+path,BRAND))
 		faction_dialog=FactionDialog.new()
 		add_child(faction_dialog)
 		faction_dialog.applied.connect(apply_factions)
@@ -158,6 +164,14 @@ func _ready() -> void:
 	add_child(guard)
 	get_window().files_dropped.connect(_drop)
 	rebuild()
+	var args := OS.get_cmdline_user_args()
+	if not standalone and DisplayServer.get_name()=="headless" and not args.is_empty() and args[0]=="--export-game":
+		call_deferred("export_from_args",args)
+
+func export_from_args(args: PackedStringArray) -> void:
+	var result := Exporter.from_args(args)
+	print(JSON.stringify(result))
+	get_tree().quit(1 if result.has("error") else 0)
 
 func _make_build_dialog() -> void:
 	build_dialog = ConfirmationDialog.new()
@@ -467,6 +481,14 @@ func edit_objects() -> void:
 		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner,
 			ObjectTemplates.from_map(art,map.game_sections))
 
+func edit_export() -> void:
+	if sim!=null or standalone or scanning:
+		return
+	if map!=null:
+		report("Export Game needs a standalone .lorewars project. Open one or choose New.",GOLD)
+		return
+	export_dialog.open_draft(project)
+
 func edit_factions() -> void:
 	if sim!=null or standalone or scanning:
 		return
@@ -558,6 +580,7 @@ func rebuild() -> void:
 		put_button("Sprites   F8",420,86,114,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
 		put_button("Races   F10",671,86,114,edit_factions,false,32).tooltip_text="Set up custom races and starting forces"
 		if map == null:
+			put_button("Export Game   F11",805,86,221,edit_export,true,32).tooltip_text="Create a standalone Windows or Linux game"
 			if not object_index.has(kind):
 				kind=0
 				brush=0
@@ -912,7 +935,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -1173,12 +1196,14 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F11:
+		edit_export()
 	elif event.keycode==KEY_F10:
 		edit_factions()
 	elif event.keycode==KEY_F9:
@@ -1394,12 +1419,7 @@ func _draw() -> void:
 	txt("lorewars",65,44,26,WHITE)
 	var name_text := str(project.name) if map==null else str(map.title)
 	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,187)
-	var mode := "STANDALONE   /   32 × 22"
 	if map!=null:
-		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]
-	if map==null:
-		txt(mode,802,110,13,BRAND,224)
-	else:
 		txt("%d×%d"%[map.width,map.height],791,109,11,BRAND,61)
 	if map==null:
 		_draw_standalone_tools()

@@ -10,7 +10,8 @@ const GAS_BRUSH := -1
 const KEYS := ["hp", "damage", "range", "delay", "cost"]
 const MAXIMA := [9999, 250, 15, 80, 999]
 const MINIMA := [1, 1, 1, 1, 1]
-const Cart := preload("res://cartridge.gd")
+# Revision tag accepted in legacy project metadata.
+const SOURCE_US := "a36d91b5aac7bb95df0d7de5f9814f5270e25c2b"
 
 static func defaults() -> Array:
 	var rows := [
@@ -64,7 +65,7 @@ static func validate(p: Variant) -> Dictionary:
 		return {}
 	if p.schema<5 and (p.schema==4)!=p.has("sprites"):
 		return {}
-	if p.name.length() > 40 or p.name.strip_edges().is_empty() or p.get("source", "") not in ["",Cart.USA]:
+	if p.name.length() > 40 or p.name.strip_edges().is_empty() or p.get("source", "") not in ["",SOURCE_US]:
 		return {}
 	if not p.get("tiles") is Array or p.tiles.size() != W * H or not p.get("units") is Array or p.units.size() > W * H:
 		return {}

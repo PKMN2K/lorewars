@@ -87,6 +87,22 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
+## Export Game
+
+Press **F11** or choose **Export Game** while editing a standalone project. The export starts with a copy of the current map, including unsaved changes. To try a two-map game, open **Highwater.lorewars** first.
+
+1. Give the game a title. Optionally add your name, a short tagline and a title screen colour.
+2. Choose **+ Add maps** and select **Stormwatch.lorewars** or other projects. Use **Up**, **Down** and **Remove** to arrange the menu. Rename any duplicate maps here. These changes leave the original files and the editor’s undo history alone.
+3. Leave **Allow race selection** on to let players choose both sides on maps with custom races. Disable it to lock in each map’s defaults. **Start the first map immediately** launches with defaults and skips the opening menu. Use **Main menu** during play to return to the list.
+4. Select Windows or Linux x64. LoreWars finds the installed player automatically for your platform. To build for the other platform, use **Player template…** and select its unmodified **StarCraft64X.exe** or **StarCraft64X** from the corresponding desktop installation.
+5. Choose **Output folder…**, check the proposed filename, then choose **Export game**. An existing file stays intact. Choose another folder or game title to publish another build.
+
+The result is one executable. Copy just that file to play on a compatible desktop. If a transfer drops Linux execute permissions, use `chmod +x Highwater` with your filename. Players can select a map, inspect the terrain and starting positions, choose races where available and press **Start match**. [Skirmish controls](#play-a-skirmish) apply. **Credits** contains the engine notices.
+
+Each map brings its own terrain, placements, object definitions, artwork, races, spells and research. Keep an Outpost for each team and use unique map names. The limit is 16 maps, 8 MiB per project and 64 MiB of total serialized map data. The menu launches independent skirmishes. Export settings and map order apply to the current export session. Keep your original projects for editing. Bundled data is readable, so include only content you intend to distribute.
+
+This feature accepts standalone **.lorewars** projects. Cartridge content, CHK scenarios, patches and the separate Game Assets archive stay outside the export.
+
 ## Custom Race Editor
 
 Open **Highwater.lorewars** and press **F10**. Select a race and inspect **Starting force**, **Roster**, **Technology** and **Team defaults**. Choose **Apply races**, then **F5**. Pick the Blue player and Red computer races. **Start match** uses those choices for the current game. **Restart** replays the same lineup. Starting another match restores the saved defaults. StarCraft 64X shows the same picker when opening this project.

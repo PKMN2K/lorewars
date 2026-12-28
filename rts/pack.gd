@@ -9,6 +9,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var sources := ["project.godot","studio.tscn","studio.gd","atlas.gd","bridge.gd",
+		"standalone/game.tscn","standalone/game.gd","standalone/bundle.gd","standalone/export_dialog.gd","standalone/exporter.gd",
 		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","catalog.gd","object_dialog.gd","object_templates.gd","model.gd","scenario.gd","retail.gd","retail_units.gd",
 		"faction_defs.gd","faction_kit.gd","faction_picker.gd","faction_dialog.gd",
 		"ability_defs.gd","effect_list.gd","runtime/abilities.gd","runtime/factions.gd","sprites.gd","sprite_dialog.gd","sprite_preview.gd",
@@ -20,6 +21,12 @@ func _initialize() -> void:
 	if pack.add_file("res://.godot/global_script_class_cache.cfg",cache)!=OK:
 		quit(1)
 		return
+	var base: String=get_script().resource_path.get_base_dir()
+	for leaf in preload("res://standalone/bundle.gd").NOTICES:
+		var path := base.path_join("chkforge/" if leaf.begins_with("Mapping") else "../").path_join(leaf).simplify_path()
+		if pack.add_file("res://notices/"+leaf,path)!=OK:
+			quit(1)
+			return
 	for path in sources:
 		var file: String = "res://"+path
 		# Both templates start studio.tscn. For the player the root is a game lobby.

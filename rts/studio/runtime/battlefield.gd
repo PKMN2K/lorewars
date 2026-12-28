@@ -30,6 +30,7 @@ var art
 var race := 1
 var assignments := []
 var standalone := false
+var game_title := ""
 var offset := Vector2i.ZERO
 var scale_px := 32
 var clock := 0.0
@@ -626,7 +627,10 @@ func draw_actor(a: Dictionary) -> void:
 func draw_head() -> void:
 	box(0,0,1280,60,PANEL)
 	box(0,59,1280,1,EDGE)
-	text_at("64X" if standalone else "F5",20,39,23,CYAN)
+	if not game_title.is_empty():
+		text_at(game_title.left(3).to_upper(),16,39,21,CYAN,61)
+	else:
+		text_at("64X" if standalone else "F5",20,39,23,CYAN)
 	if sim.profiles.has(sim.player):
 		text_at(sim.profiles[sim.player].name,82,26,17,CYAN,230)
 		text_at(sim.label,82,46,13,SUB,230)

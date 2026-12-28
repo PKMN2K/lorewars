@@ -2,7 +2,7 @@
 # Public revision fingerprint from PKMN2K/StarCraft64-recomp, tools/rom_info.py.
 extends RefCounted
 
-const USA := "a36d91b5aac7bb95df0d7de5f9814f5270e25c2b"
+const USA := preload("res://model.gd").SOURCE_US
 
 static func byte_order(b: PackedByteArray) -> String:
 	if b.size() < 64 or b.size() % 4 != 0:

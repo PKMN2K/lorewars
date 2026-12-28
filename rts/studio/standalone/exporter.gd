@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: MIT
+# Desktop export. Only these scripts and validated project data enter the game.
+extends RefCounted
+
+const Bundle := preload("res://standalone/bundle.gd")
+const Model := preload("res://model.gd")
+const Battle := preload("res://match.gd")
+const TARGETS := ["Windows","Linux"]
+const TEMPLATES := ["StarCraft64X.exe","StarCraft64X"]
+# Unmodified v0.1.0 release templates. A local build may also use its own binary.
+const HASHES := ["a67c4f39fb2c74db9624679d6b7ae43b53dbb0e06d27d44267daef25c465db52",
+	"33de5aab26cfb9435e5396e4628c3cc0f3e56ce078bfa85188536599fd0183d0"]
+const CORE := ["standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
+	"model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","faction_defs.gd","faction_picker.gd",
+	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
+	"runtime/economy.gd","runtime/research.gd","runtime/battlefield.gd"]
+const MAGIC := 0x43504447 # Godot's self-contained PCK trailer.
+const CHUNK := 1024*1024
+
+static func local_target() -> int:
+	return 0 if OS.get_name()=="Windows" else 1
+
+static func default_template(target: int) -> String:
+	var path := OS.get_executable_path().get_base_dir().path_join(TEMPLATES[target])
+	if FileAccess.file_exists(path):
+		return path
+	if target==local_target() and not OS.has_feature("editor") and ClassDB.class_exists("RTSScenario"):
+		return OS.get_executable_path()
+	return ""
+
+static func filename(title: String,target: int) -> String:
+	var stem := ""
+	for c in title.strip_edges():
+		if c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-":
+			stem+=c
+		elif not stem.is_empty() and not stem.ends_with("-"):
+			stem+="-"
+	stem=stem.trim_suffix("-")
+	var upper := stem.to_upper()
+	if upper in ["CON","AUX","NUL","PRN"] or (upper.length()==4 and upper.left(3) in ["COM","LPT"] and upper.right(1).is_valid_int()):
+		stem+="-Game"
+	if stem.is_empty() or stem.begins_with("-"):
+		stem="Game"+stem
+	return stem+(".exe" if target==0 else "")
+
+static func template_error(path: String,target: int) -> String:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return "Select "+TEMPLATES[target]+" from the "+TARGETS[target]+" x64 installation."
+	var fingerprint := FileAccess.get_sha256(path)
+	if not fingerprint.is_empty() and fingerprint==HASHES[target]:
+		return ""
+	if target==local_target() and not OS.has_feature("editor") and ClassDB.class_exists("RTSScenario"):
+		if not fingerprint.is_empty() and fingerprint==FileAccess.get_sha256(OS.get_executable_path()):
+			return ""
+	return "Choose an unmodified "+TARGETS[target]+" x64 LoreWars player template."
+
+static func map_error(doc: Dictionary) -> String:
+	if doc.is_empty():
+		return "Choose a valid .lorewars project."
+	var hq := [false,false]
+	for row in doc.units:
+		if row[0]==0:
+			hq[row[1]]=true
+	if not (hq[0] and hq[1]):
+		return doc.name+" needs an Outpost for each team."
+	if doc.has("factions"):
+		var battle := Battle.new(doc)
+		if not battle.start_error.is_empty():
+			return doc.name+" — "+battle.start_error
+	return ""
+
+static func prepare(settings: Dictionary,projects: Array) -> Dictionary:
+	if not Bundle.valid_settings(settings):
+		return {"error":"Enter a game title and check the menu settings."}
+	if projects.is_empty() or projects.size()>Bundle.MAX_MAPS:
+		return {"error":"Select between 1 and %d maps."%Bundle.MAX_MAPS}
+	var info := Bundle.settings(settings.title.strip_edges())
+	for key in ["creator","tagline","theme","quick_start","allow_races"]:
+		info[key]=settings[key]
+	info.format=1
+	info.maps=[]
+	var data := []
+	var total := 0
+	var names := {}
+	for project in projects:
+		var doc := Model.validate(project)
+		var issue := map_error(doc)
+		if issue!="":
+			return {"error":issue}
+		doc.name=doc.name.strip_edges()
+		if not Bundle.valid_text(doc.name,40) or names.has(doc.name.to_lower()):
+			return {"error":"Each map needs a unique, single-line name."}
+		names[doc.name.to_lower()]=true
+		doc.source=""
+		var bytes := JSON.stringify(doc).to_utf8_buffer()
+		total+=bytes.size()
+		if bytes.size()>Model.Catalog.LIMIT or total>Bundle.MAX_BYTES:
+			return {"error":"Allow up to 8 MiB per map and 64 MiB total."}
+		data.append(bytes)
+		info.maps.append({"name":doc.name,"bytes":bytes.size(),"sha256":Bundle.digest(bytes)})
+	return {"info":info,"data":data,"bytes":total}
+
+static func notice_path(leaf: String) -> String:
+	var embedded := "res://notices/"+leaf
+	if FileAccess.file_exists(embedded):
+		return embedded
+	return ProjectSettings.globalize_path("res://").path_join("../chkforge/" if leaf.begins_with("Mapping") else "../../").path_join(leaf).simplify_path()
+
+static func make_pack(path: String,bundle: Dictionary) -> String:
+	var pack := PCKPacker.new()
+	if pack.pck_start(path)!=OK:
+		return "Could not create temporary game data."
+	var config := ConfigFile.new()
+	config.set_value("application","config/name",bundle.info.title)
+	config.set_value("application","run/main_scene","res://standalone/game.tscn")
+	config.set_value("application","config/custom_user_dir_name",filename(bundle.info.title,1))
+	config.set_value("application","config/use_custom_user_dir",true)
+	config.set_value("display","window/size/viewport_width",1280)
+	config.set_value("display","window/size/viewport_height",760)
+	config.set_value("display","window/stretch/mode","canvas_items")
+	config.set_value("display","window/stretch/aspect","keep")
+	config.set_value("rendering","renderer/rendering_method","gl_compatibility")
+	config.set_value("rendering","environment/defaults/default_clear_color",Color("09151d"))
+	var files := {"res://project.godot":config.encode_to_text().to_utf8_buffer(),
+		"res://.godot/global_script_class_cache.cfg":"list=[]\n".to_utf8_buffer(),
+		Bundle.MANIFEST:JSON.stringify(bundle.info).to_utf8_buffer()}
+	for entry in CORE:
+		var src: String="res://"+entry
+		if not FileAccess.file_exists(src):
+			return "Editor installation is missing "+entry+"."
+		files[src]=FileAccess.get_file_as_bytes(src)
+	for leaf in Bundle.NOTICES:
+		var src := notice_path(leaf)
+		if not FileAccess.file_exists(src):
+			return "Missing notice file "+leaf+"."
+		files["res://notices/"+leaf]=FileAccess.get_file_as_bytes(src)
+	for i in bundle.data.size():
+		files[Bundle.record_path(i)]=bundle.data[i]
+	for key in files:
+		if files[key].is_empty() or pack.add_file_from_buffer(key,files[key])!=OK:
+			return "Could not include "+key+" in the game."
+	if pack.flush()!=OK:
+		return "Could not finish the game data."
+	return ""
+
+static func append_file(dest: FileAccess,path: String) -> bool:
+	var src := FileAccess.open(path,FileAccess.READ)
+	if not src:
+		return false
+	var left := src.get_length()
+	while left>0:
+		var size := mini(CHUNK,left)
+		var buf := src.get_buffer(size)
+		if buf.size()!=size or not dest.store_buffer(buf):
+			return false
+		left-=size
+	return true
+
+static func embed(path: String,template: String,pck: String) -> String:
+	var out := FileAccess.open(path,FileAccess.WRITE)
+	if not out or not append_file(out,template):
+		return "Could not copy the player. Check available disk space."
+	while out.get_position()%8:
+		if not out.store_8(0):
+			return "Could not align the game data."
+	var start := out.get_position()
+	if not append_file(out,pck):
+		return "Could not write the game data."
+	var length := out.get_position()-start
+	if not out.store_64(length) or not out.store_32(MAGIC):
+		return "Could not finish the game file."
+	out.close()
+	var check := FileAccess.open(path,FileAccess.READ)
+	if not check or check.get_length()!=start+length+12:
+		return "The exported file is incomplete."
+	check.seek(start)
+	if check.get_32()!=MAGIC:
+		return "Invalid embedded game data."
+	check.seek_end(-12)
+	if check.get_64()!=length or check.get_32()!=MAGIC:
+		return "The game footer is incomplete."
+	return ""
+
+static func exists(path: String) -> bool:
+	var parent := DirAccess.open(path.get_base_dir())
+	return FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) or (parent!=null and parent.is_link(path.get_file()))
+
+static func build(folder: String,target: int,template: String,settings: Dictionary,projects: Array) -> Dictionary:
+	if target not in [0,1] or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder):
+		return {"error":"Choose an existing output folder and desktop target."}
+	var payload := prepare(settings,projects)
+	if payload.has("error"):
+		return payload
+	var dest := folder.path_join(filename(payload.info.title,target))
+	if exists(dest):
+		return {"error":"Already exists. Choose a different title or folder.  "+dest}
+	var issue := template_error(template,target)
+	if issue!="":
+		return {"error":issue}
+	var stage := folder.path_join(".lw-export-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
+	if DirAccess.make_dir_absolute(stage)!=OK:
+		return {"error":"Choose a writable output folder."}
+	var pck := stage.path_join("data.pck")
+	var temp := stage.path_join("game.tmp")
+	issue=make_pack(pck,payload)
+	if issue=="":
+		issue=embed(temp,template,pck)
+	if issue=="" and target==1 and OS.get_name()!="Windows":
+		if FileAccess.set_unix_permissions(temp,0x1ed)!=OK:
+			issue="Cannot set Linux execute permissions in this folder."
+	if issue=="" and (exists(dest) or DirAccess.rename_absolute(temp,dest)!=OK):
+		issue="Could not publish the file. Choose a new output name or folder."
+	for file in [temp,pck,stage]:
+		DirAccess.remove_absolute(file)
+	if issue!="":
+		return {"error":issue}
+	return {"path":dest,"maps":payload.info.maps.size(),"sha256":FileAccess.get_sha256(dest)}
+
+# The installed editor can also package saved projects in non-interactive builds.
+static func from_args(args: PackedStringArray) -> Dictionary:
+	if args.size()<6 or args.size()>5+Bundle.MAX_MAPS or args[1].to_lower() not in ["windows","linux"]:
+		return {"error":"Usage: --export-game windows|linux auto|TEMPLATE FOLDER TITLE MAP.lorewars [MAP.lorewars ...]"}
+	var target := 0 if args[1].to_lower()=="windows" else 1
+	var template := default_template(target) if args[2]=="auto" else args[2]
+	var projects := []
+	for path in args.slice(5):
+		var doc := Model.read_project(path) if path.get_extension().to_lower()=="lorewars" else {}
+		if doc.is_empty():
+			return {"error":"Invalid project: "+path}
+		projects.append(doc)
+	return build(args[3],target,template,Bundle.settings(args[4]),projects)
