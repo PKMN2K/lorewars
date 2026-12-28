@@ -7,6 +7,18 @@ const LARVA_PERIOD := 342
 var plans := {}
 var training_menu := {}
 var building_menu := {}
+const Factions := preload("res://faction_defs.gd")
+var profiles := {}
+var levels := {}
+
+func level(team: int,id: int) -> int:
+	return levels.get(team,{}).get(id,0)
+
+func faction_site(team: int,kind: int) -> int:
+	return Factions.site(profiles[team],kind) if profiles.has(team) else kind
+
+func required_tech(team: int,kind: int) -> int:
+	return profiles[team].gates.get(kind,-1) if profiles.has(team) else -1
 
 func index_production(rows: Array) -> void:
 	training_menu={} if sandbox else Rules.TRAIN.duplicate(true)
@@ -93,8 +105,16 @@ func owns(team: int,kind: int) -> bool:
 func qualified(team: int,kind: int) -> bool:
 	if not types.has(kind) or team<0 or team>=8:
 		return fail("Unknown type or player.")
+	if profiles.has(team):
+		if not profiles[team].available.has(kind):
+			return fail("Outside the "+profiles[team].name+" roster.")
+		var tech := required_tech(team,kind)
+		if tech>=0 and level(team,tech)==0:
+			return fail("Research "+profiles[team].titles[tech]+" first.")
+		if kind==profiles[team].worker:
+			return true
 	if types[kind].has("requires"):
-		var need: int=types[kind].requires
+		var need := faction_site(team,types[kind].requires)
 		if need>=0 and not owns(team,need):
 			return fail("Requires "+types[need].name+".")
 		return true
@@ -123,10 +143,18 @@ func refund(team: int,kind: int,percent: int) -> void:
 	credits[team]+=types[kind].cost*percent/100
 	gas[team]+=types[kind].gas*percent/100
 
+func training_options(team: int,kind: int) -> Array:
+	if profiles.has(team):
+		return profiles[team].train.get(kind,[])
+	return training_menu.get(Rules.LARVA if kind in Rules.HATCHERIES else kind,[])
+
 func trainable(a: Dictionary) -> Array:
-	return training_menu.get(Rules.LARVA if a.type in Rules.HATCHERIES else a.type,[])
+	return training_options(a.get("team",-1),a.type)
 
 func buildable(a: Dictionary) -> Array:
+	if profiles.has(a.get("team",-1)):
+		var f: Dictionary=profiles[a.team]
+		return f.build if a.type==f.worker else []
 	return building_menu.get(a.type,[])
 
 func has_larva(parent: int) -> int:
@@ -248,6 +276,14 @@ func auto_mine(a: Dictionary) -> void:
 		var dist := distance(a.cell,b)
 		if dist>16:
 			continue
+		if profiles.has(a.team) and dist>1:
+			var accessible := false
+			for i in cells(footprint(b.type,b.cell).grow(1)):
+				if free_cell(point(i)):
+					accessible=true
+					break
+			if not accessible:
+				continue
 		var load_count: int=loads.get(b.id,0)
 		var weight := dist+load_count*9
 		if b.type in Rules.GAS:
@@ -329,7 +365,7 @@ func site_error(team: int,kind: int,at: int,check_fog:=true) -> String:
 		if not live(id) or actors[id].type!=Rules.GEYSER or sites.has(at) or (check_fog and not seen[at]):
 			return "Choose an unoccupied geyser."
 		return ""
-	var t: Dictionary=types[kind]
+	var t := type_for(team,kind)
 	var rect := footprint(kind,at)
 	if not Rect2i(0,0,width,height).encloses(rect):
 		return "Outside the map."
@@ -353,7 +389,9 @@ func build(worker: int,kind: int,at: int) -> bool:
 	if not live(worker) or not valid(at):
 		return fail("Select a worker and a site.")
 	var a: Dictionary=actors[worker]
-	if kind not in buildable(a) or not qualified(a.team,kind):
+	if kind not in buildable(a):
+		return fail("This worker cannot construct that building.")
+	if not qualified(a.team,kind):
 		return false
 	if kind in Rules.GAS and live(ground[at]):
 		at=actors[ground[at]].cell
@@ -401,7 +439,7 @@ func start_site(a: Dictionary) -> void:
 	b.left=b.data.time
 	b.hp=maxi(256,b.hp/10)
 	b.shield=b.shield/10
-	if a.type==7:
+	if a.type==7 or profiles.has(a.team):
 		set_order(a,"construct",-1,id)
 		b.builder=a.id
 	elif a.type==41:

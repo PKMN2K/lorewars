@@ -4,6 +4,7 @@ extends SceneTree
 const Atlas := preload("res://atlas.gd")
 const MapData := preload("res://scenario.gd")
 const Catalog := preload("res://catalog.gd")
+const Kit := preload("res://faction_kit.gd")
 const Battle := preload("res://match.gd")
 
 func _initialize() -> void:
@@ -21,6 +22,7 @@ func run() -> void:
 		return
 	var checks := 0
 	var skirmishes := 0
+	var custom_starts := 0
 	var placements := 0
 	var skipped := 0
 	var no_army := 0
@@ -45,6 +47,12 @@ func run() -> void:
 		skipped+=battle.ignored
 		if battle.melee:
 			skirmishes+=1
+			var f := Kit.add(m.objects,"Ironbound")
+			m.objects.assignments[battle.player]=f.id
+			var custom_match := Battle.new({},m,sheets[int(row[1])])
+			if custom_match.start_error=="" and custom_match.owns(battle.player,f.hq) and custom_match.owns(battle.player,f.worker):
+				custom_starts+=1
+			m.objects=Catalog.empty()
 		if battle.generated_start:
 			standby+=1
 		if battle.player not in battle.participants:
@@ -143,6 +151,36 @@ func run() -> void:
 	valid=valid and player.sim!=null and editor.sim.types[20]==player.sim.types[20]
 	valid=valid and player.sim.types[20].name=="Vanguard" and player.sim.types[20].hp==275
 	valid=valid and editor.map.encode()==player.map.encode() and editor.map.encode()!=editor.map.source
+	# Race selection through both programs on a real melee map, with a retail edit.
+	editor.battlefield.leave()
+	player.battlefield.leave()
+	var race := Kit.add(editor.map.objects,"Ironbound")
+	editor.map.objects.assignments[owner]=race.id
+	if not editor.map.save_as(path,false):
+		push_error("Could not save race overlay")
+		quit(1)
+		return
+	player._load_patch(path)
+	DirAccess.remove_absolute(path)
+	for app in [player,editor]:
+		if app==editor:
+			editor.toggle_test()
+		if not app.lineup.visible:
+			push_error("Missing race selection")
+			quit(1)
+			return
+		app.play_lineup()
+		if app.sim==null or not app.sim.owns(owner,race.hq):
+			push_error("Failed to deploy custom base")
+			quit(1)
+			return
+		app.battlefield.paused=true
+		for i in 320:
+			app.sim.step()
+	valid=valid and editor.sim.actors==player.sim.actors and editor.sim.credits==player.sim.credits
+	valid=valid and player.sim.types[20].hp==275 and editor.map.encode()==player.map.encode()
+	valid=valid and custom_starts==skirmishes
+	print("Custom starts ",custom_starts," / ",skirmishes," melee maps")
 	editor.queue_free()
 	player.queue_free()
 	await process_frame

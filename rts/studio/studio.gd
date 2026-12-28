@@ -1,6 +1,12 @@
 # SPDX-License-Identifier: MIT
 extends Control
 
+const FactionDialog := preload("res://faction_dialog.gd")
+const FactionPicker := preload("res://faction_picker.gd")
+var faction_dialog: FactionDialog
+var lineup := ConfirmationDialog.new()
+var match_picker := FactionPicker.new()
+var lineup_note := Label.new()
 const ObjectTemplates := preload("res://object_templates.gd")
 const Catalog := preload("res://catalog.gd")
 const Sprites := preload("res://sprites.gd")
@@ -106,7 +112,11 @@ const BUILD_TARGETS := ["retail","homebrew","expanded"]
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_make_asset_tools()
+	make_lineup()
 	if not standalone:
+		faction_dialog=FactionDialog.new()
+		add_child(faction_dialog)
+		faction_dialog.applied.connect(apply_factions)
 		_make_build_dialog()
 		object_dialog=ObjectDialog.new()
 		add_child(object_dialog)
@@ -457,6 +467,28 @@ func edit_objects() -> void:
 		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner,
 			ObjectTemplates.from_map(art,map.game_sections))
 
+func edit_factions() -> void:
+	if sim!=null or standalone or scanning:
+		return
+	if map==null:
+		faction_dialog.open_draft(project,Vector2i(Model.W,Model.H))
+	else:
+		faction_dialog.open_draft(map.objects,Vector2i(map.width,map.height))
+
+func apply_factions(data: Dictionary) -> void:
+	var before := snapshot()
+	if map==null:
+		project=data
+	else:
+		map.objects=data
+		if JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+			map.restore(before)
+			report("The patch exceeds 8 MiB. Reduce the artwork or roster.",GOLD)
+			return
+	record(before)
+	rebuild()
+	report("Race settings applied. F5 tests the matchup. Save to keep the changes.",BRAND)
+
 func edit_abilities() -> void:
 	edit_objects()
 	object_dialog.switch_page(4)
@@ -471,7 +503,7 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	else:
 		retail_brush=-1
 		map.objects=data
-		if (data.has("sprites") or data.has("abilities")) and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+		if (data.has("sprites") or data.has("abilities") or data.has("factions")) and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
 			map.restore(before)
 			report("Combined changes exceed the 8 MiB patch budget. Try smaller sheets.",GOLD)
 			return
@@ -524,6 +556,7 @@ func rebuild() -> void:
 		sprite_bank.load_book(project if map==null else map.objects)
 		put_button("Abilities   F9",541,86,124,edit_abilities,false,32).tooltip_text="Create spells and equip them on units or buildings"
 		put_button("Sprites   F8",420,86,114,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
+		put_button("Races   F10",671,86,114,edit_factions,false,32).tooltip_text="Set up custom races and starting forces"
 		if map == null:
 			if not object_index.has(kind):
 				kind=0
@@ -879,7 +912,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -1057,7 +1090,31 @@ func cycle_race() -> void:
 	rebuild()
 	report("Race selection applies to open starting slots.",BRAND)
 
-func begin_match(draft: Dictionary,scenario,atlas) -> void:
+func make_lineup() -> void:
+	lineup.title="Choose races"
+	lineup.ok_button_text="Start match"
+	lineup.dialog_hide_on_ok=false
+	var panel := VBoxContainer.new()
+	panel.custom_minimum_size.x=770
+	panel.add_theme_constant_override("separation",14)
+	var heading := Label.new()
+	heading.text="Choose this match’s lineup. The saved team defaults will stay unchanged."
+	heading.add_theme_color_override("font_color",BRAND)
+	panel.add_child(heading)
+	panel.add_child(match_picker)
+	lineup_note.add_theme_color_override("font_color",GOLD)
+	lineup_note.clip_text=true
+	panel.add_child(lineup_note)
+	lineup.add_child(panel)
+	lineup.confirmed.connect(play_lineup)
+	add_child(lineup)
+
+func play_lineup() -> void:
+	begin_match(project if map==null else {},map,art,match_picker.choices)
+	if sim!=null:
+		lineup.hide()
+
+func begin_match(draft: Dictionary,scenario,atlas,picks: Array=[]) -> void:
 	if sim!=null or scanning:
 		return
 	dragging=false
@@ -1067,7 +1124,12 @@ func begin_match(draft: Dictionary,scenario,atlas) -> void:
 	add_child(battlefield)
 	battlefield.restarted.connect(_sync_match)
 	battlefield.departed.connect(_end_match)
-	battlefield.open(draft,scenario,atlas,race,standalone)
+	battlefield.open(draft,scenario,atlas,race,standalone,picks)
+	if sim.start_error!="":
+		var issue: String=sim.start_error
+		battlefield.leave()
+		lineup_note.text=issue
+		report(issue,RED)
 	queue_redraw()
 
 func _sync_match() -> void:
@@ -1092,6 +1154,13 @@ func toggle_test() -> void:
 		if not (teams[0] and teams[1]):
 			report("Place an outpost for each team first.",RED)
 			return
+	var doc: Dictionary=project if map==null else map.objects
+	if doc.has("factions"):
+		match_picker.setup(doc)
+		lineup_note.text="Owners need a start location or a placed custom HQ." if map!=null else "Each Outpost marks a base. Existing troops stay on the map."
+		lineup.reset_size()
+		lineup.popup_centered()
+		return
 	begin_match(project if map==null else {},map,art)
 
 func _process(_delta: float) -> void:
@@ -1104,12 +1173,14 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F10:
+		edit_factions()
 	elif event.keycode==KEY_F9:
 		edit_abilities()
 	elif event.keycode==KEY_F8:
@@ -1326,7 +1397,10 @@ func _draw() -> void:
 	var mode := "STANDALONE   /   32 × 22"
 	if map!=null:
 		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]
-	txt(mode,675,110,13,BRAND,170 if map!=null else 351)
+	if map==null:
+		txt(mode,802,110,13,BRAND,224)
+	else:
+		txt("%d×%d"%[map.width,map.height],791,109,11,BRAND,61)
 	if map==null:
 		_draw_standalone_tools()
 	else:

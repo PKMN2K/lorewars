@@ -4,7 +4,9 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 **[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
 
-**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/abilities-preview/rts/preview/LoreWars-Abilities.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/races-preview/rts/preview/LoreWars-Races.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+
+Open [Highwater.lorewars](rts/examples/Highwater.lorewars) and press **F10** for the [Custom Race Editor](rts/README.md#custom-race-editor). Edit Skyguard and Ironbound or add a race with its own starting force, workers, production and research. **F5** lets you swap sides before the match. The same project runs in StarCraft 64X without a cartridge.
 
 Open [Stormwatch.lorewars](rts/examples/Stormwatch.lorewars) and press **F9** for the [Ability Editor](rts/README.md#ability-editor). Adjust a spell, equip it on a unit or building and press **Apply changes**. Use **F5** to play. Select a blue Rover, press **Z** and click a red Target Beacon. **X** heals nearby allies and **V** boosts speed and damage. This example runs without a cartridge.
 

@@ -37,6 +37,8 @@ func rebuild() -> void:
 		put_button("Open Game Assets",713,250,433,_assets,true,45)
 		put_button("Choose ROM or ZIP",713,310,433,func(): choose("rom"),false,45)
 		put_button("Open project or CHK",713,370,433,func(): choose("open"),false,45)
+		if map==null and project.has("factions"):
+			put_button("Play project again",713,432,230,toggle_test)
 		if map!=null:
 			put_button("Replay",713,432,113,toggle_test)
 			put_button("Play patch",834,432,138,func(): choose("patch"))

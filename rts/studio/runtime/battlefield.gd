@@ -28,6 +28,7 @@ var source := {}
 var scenario
 var art
 var race := 1
+var assignments := []
 var standalone := false
 var offset := Vector2i.ZERO
 var scale_px := 32
@@ -56,7 +57,8 @@ var mark_at := -1
 var mark_age := 0.0
 var camera_fraction := Vector2.ZERO
 
-func open(p: Dictionary,m,atlas,choice: int,game: bool) -> void:
+func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
+	assignments=picks.duplicate()
 	source=p.duplicate(true)
 	scenario=m
 	art=atlas
@@ -67,7 +69,7 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool) -> void:
 	restart()
 
 func restart() -> void:
-	sim=Battle.new(source,scenario,art,race)
+	sim=Battle.new(source,scenario,art,race,assignments)
 	effects.clear()
 	states_started.clear()
 	sprites.load_book(source if scenario==null else scenario.objects)
@@ -274,7 +276,7 @@ func _input(e: InputEvent) -> void:
 			KEY_Q,KEY_W,KEY_E:
 				if sim.sandbox and sim.winner<0:
 					var slot: int={KEY_Q:0,KEY_W:1,KEY_E:2}[e.keycode]
-					var menu: Array=sim.training_menu[0]
+					var menu: Array=sim.training_options(sim.player,sim.faction_site(sim.player,0))
 					if slot>=menu.size():
 						tell("No unit in this outpost slot.")
 					elif not sim.global_train(menu[slot],sim.start):
@@ -625,7 +627,11 @@ func draw_head() -> void:
 	box(0,0,1280,60,PANEL)
 	box(0,59,1280,1,EDGE)
 	text_at("64X" if standalone else "F5",20,39,23,CYAN)
-	text_at(sim.label,82,36,18,FG,236)
+	if sim.profiles.has(sim.player):
+		text_at(sim.profiles[sim.player].name,82,26,17,CYAN,230)
+		text_at(sim.label,82,46,13,SUB,230)
+	else:
+		text_at(sim.label,82,36,18,FG,236)
 	var p: int=sim.player
 	var sec: int=sim.tick/Battle.HZ
 	for item in [[320,"MINERALS",sim.credits[p],BLUE],[450,"VESPENE",sim.gas[p],CYAN],
@@ -763,7 +769,7 @@ func actions() -> Array:
 		if producers.has(a.type):
 			continue
 		producers[a.type]=true
-		for tech in sim.labs.get(a.type,[]):
+		for tech in sim.research_menu(a):
 			var u: Dictionary=sim.upgrades[tech]
 			if sim.level(a.team,tech)>=u.levels:
 				continue
@@ -774,11 +780,11 @@ func actions() -> Array:
 			var hint := "Research   "+price+"   %d s"%ceili(q.time/24.0)
 			if u.after>=0 and sim.level(a.team,u.after)<sim.upgrades[u.after].levels:
 				hint="Finish "+sim.upgrades[u.after].name
-			elif u.requires>=0 and not sim.owns(a.team,u.requires):
-				hint="Needs "+sim.types[u.requires].name
+			elif u.requires>=0 and not sim.owns(a.team,sim.faction_site(a.team,u.requires)):
+				hint="Needs "+sim.types[sim.faction_site(a.team,u.requires)].name
 			options.append(["%s %d"%[u.name,q.level],"research",tech,hint])
 		var sets := {"train":sim.trainable(a),"build":sim.buildable(a)}
-		if not master and not sim.sandbox:
+		if not master and not sim.sandbox and not sim.profiles.has(a.team):
 			sets.convert=Rules.MORPH.get(a.type,[])+Rules.ADDON.get(a.type,[])
 		for op in sets:
 			for kind in sets[op]:
@@ -790,6 +796,13 @@ func actions() -> Array:
 				if t.gas:
 					hint+="   %d G"%t.gas
 				hint+="   ·   "+str(ceili(t.time/24.0))+" s"
+				var unlock: int=sim.required_tech(a.team,kind)
+				if unlock>=0 and sim.level(a.team,unlock)==0:
+					hint="Needs "+sim.upgrades[unlock].name
+				elif t.get("requires",-1)>=0 and kind!=sim.profiles.get(a.team,{}).get("worker",-1):
+					var need: int=sim.faction_site(a.team,t.requires)
+					if not sim.owns(a.team,need):
+						hint="Needs "+sim.types[need].name
 				options.append([t.name,op,kind,hint])
 	if options.is_empty():
 		options.append(["Master build   B","master",-1,"All producers"])

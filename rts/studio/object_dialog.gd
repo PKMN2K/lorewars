@@ -628,6 +628,9 @@ func display(t: Dictionary) -> void:
 			for slot in Skills.SLOTS:
 				if t.id==other.get(slot,-1):
 					links.append(other.name)
+		for f in draft.get("factions",[]):
+			if Catalog.Factions.uses(f,t.id):
+				links.append(f.name+" (F10)")
 		for a in draft.get("abilities",[]):
 			if a.unlock==t.id:
 				links.append(a.name)
@@ -758,6 +761,10 @@ func revert_object() -> void:
 func remove_object() -> void:
 	collect()
 	var id: int=selected.id
+	for f in draft.get("factions",[]):
+		if Catalog.Factions.uses(f,id):
+			status.text="Remove this object from "+f.name+" in the Race Editor (F10) first."
+			return
 	if id<=0 or Catalog.in_use(draft,id):
 		status.text="Remove placements and links first. The Outpost must remain."
 		return

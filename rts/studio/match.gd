@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Single, fixed-step simulation for the editor and the desktop player.
 # No Node, wall clock, random state, input polling or renderer in the rules.
-extends "runtime/abilities.gd"
+extends "runtime/factions.gd"
 
 var melee := false
 var ai_enabled := true
@@ -13,7 +13,8 @@ var zones := {}
 var markers := []
 var generated_start := false
 
-func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN) -> void:
+func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks: Array=[]) -> void:
+	choices=picks.duplicate()
 	if scenario!=null:
 		load_scenario(scenario,art,clampi(race,0,2))
 	elif draft.is_empty():
@@ -50,8 +51,10 @@ func load_project(p: Dictionary) -> void:
 	index_research(project.upgrades)
 	abilities=Model.Catalog.index(project.get("abilities",[]))
 	init_grid(Model.W,Model.H,project.tiles)
+	configure_factions(project)
 	for row in project.units:
-		var id := spawn(row[0],row[1],row[2]+width*row[3])
+		var kind := faction_site(row[1],0) if row[0]==0 else int(row[0])
+		var id := spawn(kind,row[1],row[2]+width*row[3])
 		if id>=0 and row[1]==player:
 			if row[0]==0:
 				start=actors[id].cell
@@ -62,13 +65,16 @@ func load_project(p: Dictionary) -> void:
 			spawn(176,NEUTRAL,i)
 		elif tiles[i]==5 and ground[i]<0:
 			spawn(Rules.GEYSER,NEUTRAL,i)
+	deploy_factions({})
 	for team in 2:
+		if profiles.has(team):
+			continue
 		races[team]=Rules.TERRAN
 		for a in actors:
 			if a.team==team and a.type==0:
 				spawn(7,team,a.cell)
 				break
-	note="Project test   /   Workers mine ore. Q W E train at an outpost."
+	note="Project test   /   Workers mine ore. Q W E train at headquarters."
 
 func training(race: int) -> void:
 	label="Frontier Basin"
@@ -112,6 +118,7 @@ func load_scenario(m,art,race: int) -> void:
 	abilities=Model.Catalog.index(m.objects.get("abilities",[]))
 	index_production(m.objects.types)
 	init_grid(m.width,m.height,m.tiles,art)
+	configure_factions(m.objects)
 	var owners: PackedByteArray=m.game_sections.get("OWNR",PackedByteArray())
 	var factions: PackedByteArray=m.game_sections.get("SIDE",PackedByteArray())
 	var forces: PackedByteArray=m.game_sections.get("FORC",PackedByteArray())
@@ -209,6 +216,8 @@ func load_scenario(m,art,race: int) -> void:
 			child.parent=host
 	if melee:
 		for team in teams:
+			if profiles.has(team):
+				continue
 			var fixed_race: int=factions[team] if factions.size()==12 else 5
 			var chosen: int=fixed_race if fixed_race<3 else (race+posmod(team-player,8))%3
 			setup_base(team,chosen,starts[team])
@@ -227,13 +236,14 @@ func load_scenario(m,art,race: int) -> void:
 				ignored+=1
 			elif first<0 and row[1]==player:
 				first=actors[id].cell
+	deploy_factions(starts)
 	if not melee:
-		if first>=0 and (not starts.has(player) or distance_from_start(first)>14):
+		if not profiles.has(player) and first>=0 and (not starts.has(player) or distance_from_start(first)>14):
 			start=first
 		note="Skirmish only   /   No mission scripts or objectives."
 		# A campaign may normally hand over the human force via a cutscene.
 		# Preserve the human slot, never silently take control of the enemy.
-		if first<0 and starts.has(player):
+		if first<0 and starts.has(player) and not profiles.has(player):
 			var faction: int=factions[player] if factions.size()==12 and factions[player]<3 else race
 			var rally := nearby(start,false,12)
 			if rally>=0:
@@ -301,7 +311,7 @@ func command(at: int,mode:="context",append:=false) -> void:
 				if a.data.worker and a.cargo and b.team==player and b.data.depot:
 					set_order(a,"return",-1,id,append)
 					continue
-				if a.type==7 and b.team==player and b.id!=a.id and b.data.machine and b.data.race==Rules.TERRAN:
+				if (a.type==7 or (a.data.worker and profiles.has(player))) and b.team==player and b.id!=a.id and b.data.machine and b.data.race==Rules.TERRAN:
 					if b.left>0 or b.hp<b.data.hp*256:
 						set_order(a,"construct" if b.left else "repair",-1,id,append)
 						continue
@@ -466,21 +476,84 @@ func upkeep(a: Dictionary) -> void:
 		"construct","repair": service(a)
 		_: fight(a)
 
-func cpu_site(team: int,base: Dictionary,kind: int) -> void:
+func cpu_site(team: int,base: Dictionary,kind: int) -> bool:
 	for p in plans.values():
 		if p.type==kind and distance(base.cell,p)<12:
-			return
+			return false
 	for a in actors:
 		if a.team==team and a.hp>0 and a.type==kind and a.left:
-			return
+			return false
 	var worker := nearest_builder(team,kind,base.cell)
 	if worker<0 or credits[team]<types[kind].cost:
-		return
+		return false
 	for size in range(4,10):
 		for d in DIR+[Vector2i(1,1),Vector2i(-1,-1),Vector2i(-1,1),Vector2i(1,-1)]:
 			var site := cell(point(base.cell)+d*size)
 			if valid(site) and build(worker,kind,site):
-				return
+				return true
+	return false
+
+func cpu_gas(team: int,base: Dictionary) -> void:
+	for id in plans:
+		if plans[id].type==Factions.REFINERY and actors[id].team==team:
+			return
+	var node := -1
+	var score := 17
+	for a in actors:
+		if a.hp<=0:
+			continue
+		if a.team==team and a.type==Factions.REFINERY:
+			if not a.left:
+				for b in actors:
+					if b.hp>0 and b.team==team and b.mine==a.id:
+						return
+				for b in actors:
+					if b.hp>0 and b.team==team and b.data.worker and b.order in ["idle","mine"]:
+						set_order(b,"mine",-1,a.id)
+						break
+			return
+		if a.type==Rules.GEYSER and distance(base.cell,a)<score:
+			score=distance(base.cell,a)
+			node=a.cell
+	if node>=0:
+		var worker := nearest_builder(team,Factions.REFINERY,node)
+		if worker>=0:
+			build(worker,Factions.REFINERY,node)
+
+func cpu_faction(team: int,base: Dictionary,workers: int) -> void:
+	var f: Dictionary=profiles[team]
+	if f.needs_gas and workers>1 and gas[team]<100:
+		cpu_gas(team,base)
+	if capacity[team]-used[team]<=4 and capacity[team]<SUPPLY_LIMIT:
+		cpu_site(team,base,Factions.SUPPLY)
+		return
+	if workers<f.workers and base.queue.is_empty() and produce(team,f.worker,base.id):
+		return
+	# Build one of each available structure and research the next legal upgrade.
+	for kind in f.build:
+		if kind in Factions.UTILITIES or owns(team,kind) or not qualified(team,kind):
+			continue
+		if cpu_site(team,base,kind):
+			return
+	for tech in f.research:
+		if research(team,tech):
+			return
+	# Budget for unlocked troops rather than spending every deposit on the
+	# first inexpensive unit. Rotate successful orders across the roster.
+	var units: Array=f.army
+	for i in units.size():
+		var slot: int=(f.next_unit+i)%units.size()
+		var kind: int=units[slot]
+		if not qualified(team,kind) or gas[team]<types[kind].gas or used[team]+types[kind].supply>capacity[team]:
+			continue
+		var maker := producer(team,kind,base.cell)
+		if maker<0:
+			continue
+		if credits[team]<types[kind].cost:
+			return
+		if produce(team,kind,maker):
+			f.next_unit=(slot+1)%units.size()
+			return
 
 func ai_step(team: int) -> void:
 	var base := {}
@@ -501,7 +574,9 @@ func ai_step(team: int) -> void:
 				troops.append(a)
 		elif enemy(team,a.team) and (objective<0 or a.data.depot):
 			objective=a.cell
-	if not base.is_empty():
+	if not base.is_empty() and profiles.has(team):
+		cpu_faction(team,base,workers)
+	elif not base.is_empty():
 		var race: int=races.get(team,1)
 		var house: int=Rules.SUPPLY[race]
 		if capacity[team]-used[team]<=4 or (race==Rules.PROTOSS and not owns(team,house)):
@@ -522,6 +597,8 @@ func ai_step(team: int) -> void:
 					break
 		else:
 			produce(team,Rules.SOLDIER[race])
+	if profiles.has(team) and tick<HZ*45:
+		return
 	if objective>=0 and (troops.size()>=4 or tick>=HZ*120):
 		for a in troops:
 			if a.order=="idle":

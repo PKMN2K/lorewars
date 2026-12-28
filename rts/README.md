@@ -87,6 +87,29 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
+## Custom Race Editor
+
+Open **Highwater.lorewars** and press **F10**. Select a race and inspect **Starting force**, **Roster**, **Technology** and **Team defaults**. Choose **Apply races**, then **F5**. Pick the Blue player and Red computer races. **Start match** uses those choices for the current game. **Restart** replays the same lineup. Starting another match restores the saved defaults. StarCraft 64X shows the same picker when opening this project.
+
+| Race | Try this opening |
+| --- | --- |
+| Skyguard | Select a worker, build a Flight Deck and research Lance Coils there. Its first level unlocks the Kestrel. Train one and press Z to cast Static Storm. |
+| Ironbound | Select a Tinker, build a Foundry and research Tempering. Each level adds 3 damage to Pikemen. The first level also unlocks Wardens at the Foundry. |
+
+### Create a playable race
+
+1. **+ Starter kit** creates an independent Citadel, Tinker, Pikeman, Foundry, Warden and Tempering upgrade. Customize those definitions in **F6** after applying. **+ New from objects** reuses your current definitions instead. **Duplicate** copies a race’s settings while retaining links to shared F6 objects.
+2. Give the race a unique name. In **Starting force**, choose a building for headquarters, a ground worker or the standard worker, 1–12 starting workers and initial minerals and gas. Workers harvest, construct, repair and train at headquarters. Supply depots and refineries are common to custom races.
+3. In **Roster**, check the allowed objects and set troop counts. A race can deploy up to 24 workers and troops together. The editor compares the starting force with available supply. Existing map placements are additional and can put the team over capacity. Set supply capacity in **F6**.
+4. **Unlock with** requires the first level of an upgrade before a unit can be trained or a structure built. This also adds the upgrade to **Technology**. Include its lab, target and prerequisites. The same definition can have a different unlock on the other team. F6 production links and building requirements still apply. The Outpost and Command Center producer links point to the chosen headquarters. A placement-only troop can join the starting squad.
+5. **Team defaults** sets the saved matchup. Standalone projects use Blue and Red. On scenarios, choose the matching owner ID for each custom start. **Map default** preserves ordinary map behavior. Save the project or patch after applying. Undo and redo cover the whole edit, including starter kit definitions. Removing a race keeps its F6 objects.
+
+**Standalone projects** use each Outpost as a base marker. The chosen headquarters replaces that marker during play. The starting squad deploys at the first headquarters. Manually placed units stay on the map even when their type is outside the production roster. **Q**, **W** and **E** use the first three headquarters production slots. **B** shows available production and research across the team.
+
+**Scenario patches** use a custom headquarters placed for that owner or a start location. A passive owner, a missing start or insufficient room for the starting squad keeps the lineup open and reports the problem. Save a **.lwpatch** and reopen it against its original scenario. These settings apply to desktop play. Raw CHK and cartridge exports cannot store custom races.
+
+The custom computer player builds structures, researches and trains from its own roster. It waits at least 45 seconds before sending an attack group. Standard worker construction and supply rules apply. Custom race definitions belong to the current project or patch. The training lobby continues to use its three built-in races.
+
 ## Ability Editor
 
 Open **Stormwatch.lorewars** from the installed folder. Press **F5** to play and **Space** to pause while choosing a target. Select a blue Rover near the Outpost. The two red Target Beacons to its right are unarmed. Use **Restart** to reset the skirmish.
@@ -174,7 +197,7 @@ Map templates are read-only starting points. **Duplicate** copies basic stats in
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read earlier project and patch versions. Abilities use project schema 5 or patch version 7, with or without artwork. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions are future work.
+Both applications read earlier project and patch versions. Custom races use project schema 6 or patch version 8, with optional abilities and artwork. Without races, abilities use project schema 5 or patch version 7. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. Use F10 to remove race references before deleting a linked definition.
 
 ## ChkForge
 

@@ -4,15 +4,16 @@ extends "economy.gd"
 
 var upgrades := {}
 var labs := {}
-var levels := {}
 
 func index_research(rows: Array) -> void:
 	for u in rows:
 		upgrades[u.id]=u
 		labs.get_or_add(u.researcher,[]).append(u.id)
 
-func level(team: int,id: int) -> int:
-	return levels.get(team,{}).get(id,0)
+func research_menu(a: Dictionary) -> Array:
+	if profiles.has(a.team):
+		return profiles[a.team].labs.get(a.type,[])
+	return labs.get(a.type,[])
 
 func research_quote(team: int,id: int) -> Dictionary:
 	return Model.Catalog.quote(upgrades[id],level(team,id))
@@ -22,15 +23,19 @@ func research(team: int,id: int,source:=-1) -> bool:
 	if team<0 or team>=8 or not upgrades.has(id):
 		return fail("Unknown upgrade or player.")
 	var u: Dictionary=upgrades[id]
+	if profiles.has(team) and id not in profiles[team].research:
+		return fail("Research is unavailable for this race.")
+	var site := faction_site(team,u.researcher)
+	var need := faction_site(team,u.requires)
 	if level(team,id)>=u.levels:
 		return fail("Already at maximum level.")
 	if u.after>=0 and level(team,u.after)<upgrades[u.after].levels:
 		return fail("Finish "+upgrades[u.after].name+" first.")
-	if u.requires>=0 and not owns(team,u.requires):
-		return fail("Requires "+types[u.requires].name+".")
+	if need>=0 and not owns(team,need):
+		return fail("Requires "+types[need].name+".")
 	var lab := {}
 	for a in actors:
-		if a.hp<=0 or a.team!=team or a.type!=u.researcher:
+		if a.hp<=0 or a.team!=team or a.type!=site:
 			continue
 		if a.research.get("id",-1)==id:
 			return fail("Research already in progress.")
@@ -39,7 +44,7 @@ func research(team: int,id: int,source:=-1) -> bool:
 		if lab.is_empty() and not a.left and not a.disabled and a.queue.is_empty() and a.research.is_empty():
 			lab=a
 	if lab.is_empty():
-		return fail("Need an idle "+types[u.researcher].name+".")
+		return fail("Need an idle "+types[site].name+".")
 	var q := research_quote(team,id)
 	if credits[team]<q.cost or gas[team]<q.gas:
 		return fail("Requires %d minerals and %d gas."%[q.cost,q.gas])

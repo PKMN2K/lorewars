@@ -46,7 +46,7 @@ static func prepare(doc: Dictionary) -> void:
 	for t in doc.types:
 		t.merge(DEFAULTS)
 	if doc.has("schema"):
-		doc.schema=5
+		doc.schema=6 if doc.has("factions") else 5
 
 static func clean(doc: Dictionary) -> void:
 	if doc.has("abilities") and doc.abilities.is_empty():
@@ -55,7 +55,7 @@ static func clean(doc: Dictionary) -> void:
 			for key in DEFAULTS:
 				t.erase(key)
 		if doc.has("schema"):
-			doc.schema=4 if doc.has("sprites") else 3
+			doc.schema=6 if doc.has("factions") else 4 if doc.has("sprites") else 3
 
 static func problem(doc: Dictionary) -> String:
 	if not doc.has("abilities"):

@@ -1,0 +1,468 @@
+# SPDX-License-Identifier: MIT
+extends ConfirmationDialog
+
+signal applied(data: Dictionary)
+const Factions := preload("res://faction_defs.gd")
+const Kit := preload("res://faction_kit.gd")
+const Picker := preload("res://faction_picker.gd")
+const Catalog := preload("res://catalog.gd")
+const Model := preload("res://model.gd")
+const ACCENT := Color("6fe3c1")
+const DIM := Color("afc6d6")
+const GOLD := Color("ffcd86")
+const PAGES := ["Starting force","Roster","Technology","Team defaults"]
+var draft := {}
+var selected := {}
+var db := {}
+var tech := {}
+var scenario := false
+var dimensions := Vector2i.ZERO
+var page := 0
+var offset := 0
+const PAGE_SIZE := 32
+var list := ItemList.new()
+var name_field := LineEdit.new()
+var tabs := []
+var details := VBoxContainer.new()
+var scroll := ScrollContainer.new()
+var status: Label
+var totals: Label
+var clone_button: Button
+var remove_button: Button
+var picker: Picker
+var search := LineEdit.new()
+var rows := {}
+var inputs := {}
+
+func button(parent: Control,caption: String,callback: Callable) -> Button:
+	var b := Button.new()
+	b.text=caption
+	b.pressed.connect(callback)
+	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(b)
+	return b
+
+func line(parent: Control,value: String,color:=DIM,width:=0) -> Label:
+	var node := Label.new()
+	node.text=value
+	node.add_theme_color_override("font_color",color)
+	node.add_theme_font_size_override("font_size",14)
+	node.custom_minimum_size.x=width
+	node.clip_text=true
+	node.tooltip_text=value
+	if not width:
+		node.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(node)
+	return node
+
+func row(parent: Control) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation",10)
+	parent.add_child(h)
+	return h
+
+func _ready() -> void:
+	title="LoreWars   /   Custom Race Editor"
+	ok_button_text="Apply races"
+	dialog_hide_on_ok=false
+	confirmed.connect(apply_draft)
+	min_size=Vector2i(1040,600)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color=Color("11202c")
+	bg.set_content_margin_all(12)
+	add_theme_stylebox_override("panel",bg)
+	var panel := VBoxContainer.new()
+	panel.add_theme_constant_override("separation",10)
+	add_child(panel)
+	var body := row(panel)
+	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var nav := VBoxContainer.new()
+	nav.custom_minimum_size.x=226
+	nav.add_theme_constant_override("separation",8)
+	body.add_child(nav)
+	line(nav,"PROJECT RACES",ACCENT)
+	list.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	list.item_selected.connect(select_race)
+	nav.add_child(list)
+	button(nav,"+ New from objects",create_race.bind(false))
+	button(nav,"+ Starter kit",create_race.bind(true)).tooltip_text="Create five F6 definitions, an upgrade and a race."
+	var tools := row(nav)
+	clone_button=button(tools,"Duplicate",duplicate_race)
+	remove_button=button(tools,"Remove",remove_race)
+	var pane := VBoxContainer.new()
+	pane.add_theme_constant_override("separation",10)
+	pane.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	body.add_child(pane)
+	var header := row(pane)
+	name_field.max_length=16
+	name_field.custom_minimum_size.x=216
+	name_field.placeholder_text="Race name"
+	name_field.text_changed.connect(rename_race)
+	header.add_child(name_field)
+	totals=line(header,"",ACCENT)
+	totals.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	var bar := row(pane)
+	for i in PAGES.size():
+		var tab := button(bar,PAGES[i],switch_page.bind(i))
+		tab.toggle_mode=true
+		tab.custom_minimum_size.y=38
+		tab.add_theme_color_override("font_pressed_color",ACCENT)
+		tabs.append(tab)
+	search.placeholder_text="Find by name or ID"
+	search.text_changed.connect(filter_objects)
+	pane.add_child(search)
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	pane.add_child(scroll)
+	details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation",9)
+	scroll.add_child(details)
+	status=line(panel,"",GOLD)
+	status.custom_minimum_size.y=24
+
+func open_draft(doc: Dictionary,board: Vector2i) -> void:
+	draft=doc.duplicate(true)
+	scenario=not doc.has("schema")
+	dimensions=board
+	page=0
+	refresh(0)
+	popup_centered(Vector2i(1110,662))
+
+func refresh(index: int) -> void:
+	db=Catalog.index(draft.types)
+	tech=Catalog.index(draft.upgrades)
+	list.clear()
+	for f in draft.get("factions",[]):
+		list.add_item(f.name)
+	select_race(clampi(index,0,maxi(0,list.item_count-1)))
+
+func select_race(index: int) -> void:
+	if list.item_count:
+		list.select(index)
+		selected=draft.factions[index]
+	else:
+		selected={}
+	name_field.text=selected.get("name","")
+	name_field.editable=not selected.is_empty()
+	clone_button.disabled=selected.is_empty()
+	remove_button.disabled=selected.is_empty()
+	switch_page(page)
+
+func rename_race(value: String) -> void:
+	selected.name=value.strip_edges()
+	list.set_item_text(list.get_selected_items()[0],selected.name)
+	if page==3:
+		render()
+	else:
+		summary()
+
+func fresh_name(base: String) -> String:
+	var names := {}
+	for f in draft.get("factions",[]):
+		names[f.name.to_lower()]=true
+	for i in Factions.MAX_RACES+1:
+		var title_text := base if not i else base.left(12)+" "+str(i+1)
+		if not names.has(title_text.to_lower()):
+			return title_text
+	return base
+
+func room(size: int) -> bool:
+	if draft.get("factions",[]).size()>=Factions.MAX_RACES or draft.next_id+size-1>Catalog.LAST:
+		status.text="No more race or object IDs available."
+		return false
+	return true
+
+func create_race(kit: bool) -> void:
+	if not room(Kit.SIZE if kit else 1):
+		return
+	var f := {}
+	if kit:
+		f=Kit.add(draft,fresh_name("Ironbound"))
+	else:
+		var buildings: Array=draft.types.filter(func(t): return t.role>=2)
+		if buildings.is_empty():
+			status.text="Create a building in F6 or choose Starter kit."
+			return
+		Factions.prepare(draft)
+		f=Factions.definition(draft.next_id,fresh_name("New race"),buildings[0].id)
+		draft.next_id+=1
+		draft.factions.append(f)
+		if not scenario:
+			for id in [1,2,3]:
+				if db.has(id):
+					f.members.append([id,0,-1])
+	if not scenario:
+		var free: int=draft.assignments.find(-1)
+		if free>=0:
+			draft.assignments[free]=f.id
+	page=0
+	refresh(draft.factions.size()-1)
+	name_field.grab_focus()
+	name_field.select_all()
+
+func duplicate_race() -> void:
+	if selected.is_empty() or not room(1):
+		return
+	var f := selected.duplicate(true)
+	f.name=fresh_name(selected.name.left(11)+" copy")
+	f.id=draft.next_id
+	draft.next_id+=1
+	draft.factions.append(f)
+	refresh(draft.factions.size()-1)
+
+func remove_race() -> void:
+	if selected.is_empty():
+		return
+	for i in draft.assignments.size():
+		if draft.assignments[i]==selected.id:
+			draft.assignments[i]=-1
+	draft.factions.erase(selected)
+	Factions.clean(draft)
+	refresh(0)
+
+func filter_objects(_query: String) -> void:
+	offset=0
+	render()
+
+func switch_page(index: int) -> void:
+	page=index
+	offset=0
+	search.clear()
+	render()
+
+func render() -> void:
+	for child in details.get_children():
+		details.remove_child(child)
+		child.queue_free()
+	inputs.clear()
+	rows.clear()
+	picker=null
+	scroll.scroll_vertical=0
+	for i in tabs.size():
+		tabs[i].disabled=selected.is_empty()
+		tabs[i].set_pressed_no_signal(i==page)
+	search.visible=not selected.is_empty() and page in [1,2]
+	if selected.is_empty():
+		line(details,"Build your first playable race",ACCENT)
+		line(details,"New from objects links existing F6 definitions to a roster and technology tree.")
+		line(details,"Starter kit creates a Citadel, Tinker, Pikeman, Foundry, Warden and Tempering upgrade.")
+		line(details,"Use Team defaults to choose the matchup. F5 lets you try a different combination.")
+	else:
+		match page:
+			0: starting()
+			1: roster()
+			2: technology()
+			3:
+				line(details,"SAVED MATCHUP",ACCENT)
+				line(details,"Choose a race for owners with a start location or a placed custom HQ." if scenario else "Each Outpost marks a headquarters. Existing placed troops stay on the map.")
+				picker=Picker.new()
+				details.add_child(picker)
+				picker.setup(draft,true)
+				line(details,"Map default keeps the original rules. Changing the lineup at play time leaves these defaults intact.")
+	summary()
+
+func summary() -> void:
+	if selected.is_empty():
+		totals.text=""
+		status.text="Removing a race keeps its F6 objects. Cancel discards all draft changes."
+		return
+	var troops := 0
+	for m in selected.members:
+		troops+=m[1]
+	totals.text="%d objects    ·    %d upgrades    ·    %d workers + %d troops"%[selected.members.size(),selected.research.size(),selected.workers,troops]
+	var issue := Factions.problem(draft)
+	status.text=issue if issue!="" else "Ready to apply. F6 edits shared stats and producers. F8 edits artwork. F9 edits abilities."
+	status.add_theme_color_override("font_color",GOLD if issue!="" else ACCENT)
+	status.tooltip_text=status.text
+
+func menu(parent: Control,options: Dictionary,value: int,callback: Callable,width:=200) -> OptionButton:
+	var box := OptionButton.new()
+	box.custom_minimum_size.x=width
+	box.fit_to_longest_item=false
+	box.clip_text=true
+	for id in options:
+		box.add_item(options[id])
+		box.set_item_metadata(box.item_count-1,id)
+		if value==id:
+			box.select(box.item_count-1)
+	box.item_selected.connect(func(i): callback.call(box.get_item_metadata(i)))
+	parent.add_child(box)
+	return box
+
+func number(parent: Control,value: int,lo: int,hi: int,callback: Callable) -> SpinBox:
+	var n := SpinBox.new()
+	n.min_value=lo
+	n.max_value=hi
+	n.value=value
+	n.custom_minimum_size.x=108
+	n.value_changed.connect(func(v): callback.call(int(v)))
+	parent.add_child(n)
+	return n
+
+func starting() -> void:
+	line(details,"HEADQUARTERS AND ECONOMY",ACCENT)
+	var sites := {}
+	var workers := {7:"Standard worker"}
+	for t in draft.types:
+		if t.role>=2:
+			sites[t.id]="%s   #%d"%[t.name,t.id]
+		elif t.role==0:
+			workers[t.id]="%s   #%d"%[t.name,t.id]
+	for key in ["hq","worker"]:
+		var h := row(details)
+		line(h,"Headquarters" if key=="hq" else "Worker",DIM,170)
+		inputs[key]=menu(h,sites if key=="hq" else workers,selected[key],set_role.bind(key),265)
+	line(details,"Workers train at headquarters and handle mining, construction and repairs.")
+	for key in ["workers","minerals","gas"]:
+		var h := row(details)
+		line(h,{"workers":"Starting workers","minerals":"Minerals","gas":"Vespene gas"}[key],DIM,170)
+		inputs[key]=number(h,selected[key],Factions.FIELDS[key][0],Factions.FIELDS[key][1],set_number.bind(key))
+	line(details,"STARTING TROOPS",ACCENT)
+	line(details,"Set starting counts in Roster. The squad joins the workers at the first headquarters.")
+	var entries := PackedStringArray()
+	for m in selected.members:
+		if m[1]:
+			entries.append("%d × %s"%[m[1],db[m[0]].name])
+	line(details,"   ·   ".join(entries) if entries.size() else "Workers only",Color.WHITE)
+	line(details,"Headquarters supply   %d     ·     Adjust capacity in F6. Placed troops use additional supply."%db[selected.hq].capacity)
+
+func set_number(value: int,key: String) -> void:
+	selected[key]=value
+	summary()
+
+func set_role(id: int,key: String) -> void:
+	if selected[key]==id:
+		return
+	var old := Factions.member(selected,selected[key])
+	if not old.is_empty():
+		selected.members.erase(old)
+	selected[key]=id
+	var m := Factions.member(selected,id)
+	if m.is_empty() and id!=Factions.WORKER:
+		selected.members.append([id,0,-1])
+	elif not m.is_empty():
+		m[1]=0
+		m[2]=-1
+	render()
+
+func matches(t: Dictionary) -> bool:
+	var q := search.text.strip_edges().to_lower().trim_prefix("#")
+	return q=="" or q in t.name.to_lower() or q in str(t.id)
+
+func show_offset(start: int) -> void:
+	offset=start
+	render()
+
+# Avoid building a dropdown per definition in very large F6 libraries.
+func page_rows(items: Array) -> Array:
+	var matches_list := items.filter(matches)
+	if matches_list.is_empty():
+		line(details,"No matching definitions.",GOLD)
+		return []
+	offset=clampi(offset,0,(matches_list.size()-1)/PAGE_SIZE*PAGE_SIZE)
+	if matches_list.size()>PAGE_SIZE:
+		var h := row(details)
+		button(h,"Previous",show_offset.bind(offset-PAGE_SIZE)).disabled=offset==0
+		line(h,"%d – %d of %d"%[offset+1,mini(offset+PAGE_SIZE,matches_list.size()),matches_list.size()],ACCENT)
+		button(h,"Next",show_offset.bind(offset+PAGE_SIZE)).disabled=offset+PAGE_SIZE>=matches_list.size()
+	return matches_list.slice(offset,offset+PAGE_SIZE)
+
+func roster() -> void:
+	line(details,"Include a unit or building, set its starting count and optionally require level 1 of an upgrade.")
+	var bar := row(details)
+	line(bar,"OBJECT",ACCENT,201)
+	line(bar,"START",ACCENT,108)
+	line(bar,"UNLOCK WITH",ACCENT,192)
+	line(bar,"PRODUCED BY",ACCENT)
+	var options := {-1:"No research"}
+	for u in draft.upgrades:
+		options[u.id]="%s  #%d"%[u.name,u.id]
+	var types: Array=draft.types.filter(func(t): return t.id!=0 or selected.hq==0)
+	for t in page_rows(types):
+		var id: int=t.id
+		var m := Factions.member(selected,id)
+		var special: bool=id==selected.hq or id==selected.worker
+		var h := row(details)
+		var box := CheckBox.new()
+		box.custom_minimum_size.x=201
+		box.clip_text=true
+		box.text=t.name
+		box.tooltip_text="%s  #%d"%[t.name,id]
+		box.disabled=special
+		box.button_pressed=not m.is_empty()
+		h.add_child(box)
+		var n := number(h,0 if m.is_empty() else m[1],0,12,set_member_value.bind(id,1))
+		n.editable=not m.is_empty() and not special and t.role<2
+		var gate := menu(h,options,-1 if m.is_empty() else m[2],set_member_value.bind(id,2),192)
+		gate.disabled=m.is_empty() or special or t.producer<0
+		var maker := Factions.producer(selected,t)
+		var origin: String="Starting HQ" if id==selected.hq else "Placement only" if maker<0 else "Worker" if maker==7 else db.get(maker,{}).get("name","Factory #"+str(maker))
+		if t.requires>=0 and not special:
+			origin+="  ·  Needs "+db.get(Factions.site(selected,t.requires),{}).get("name","#"+str(t.requires))
+		line(h,origin)
+		rows[id]={"check":box,"count":n,"gate":gate}
+		box.toggled.connect(toggle_member.bind(id))
+	line(details,"Supply depots and refineries are available to all custom workers.")
+
+func toggle_member(enabled: bool,id: int) -> void:
+	if enabled:
+		selected.members.append([id,0,-1])
+	else:
+		selected.members.erase(Factions.member(selected,id))
+	var saved := scroll.scroll_vertical
+	render()
+	scroll.set_deferred("scroll_vertical",saved)
+
+func set_member_value(value: int,id: int,index: int) -> void:
+	var m := Factions.member(selected,id)
+	if m.is_empty():
+		return
+	m[index]=value
+	if index==2 and value>=0 and value not in selected.research:
+		selected.research.append(value)
+	summary()
+
+func technology() -> void:
+	line(details,"Choose the research this race can perform. F6 defines each lab, prerequisite and bonus.")
+	if draft.upgrades.is_empty():
+		line(details,"No upgrades yet. Create an upgrade in F6 or add a starter kit.",GOLD)
+		return
+	for u in page_rows(draft.upgrades):
+		var box := CheckBox.new()
+		box.text="%s    ·    #%d    ·    %s +%d    ·    %d M  %d G"%[u.name,u.id,Catalog.EFFECTS[u.effect],u.amount,u.cost,u.gas]
+		box.button_pressed=u.id in selected.research
+		box.toggled.connect(toggle_research.bind(u.id))
+		details.add_child(box)
+		rows[u.id]={"check":box}
+		var lab: String=db.get(Factions.site(selected,u.researcher),{}).get("name","Factory #"+str(u.researcher))
+		var need: String=tech.get(u.after,{}).get("name","None")
+		var target: String=db.get(u.target,Catalog.find(draft.weapons,u.target)).get("name","")
+		var building: String=db.get(Factions.site(selected,u.requires),{}).get("name","None")
+		line(details,"      Lab   %s      ·      Affects   %s      ·      Levels   %d"%[lab,target,u.levels])
+		line(details,"      Requires   %s      ·      Prior research   %s"%[building,need])
+		var gates := PackedStringArray()
+		for m in selected.members:
+			if m[2]==u.id:
+				gates.append(db[m[0]].name)
+		if not gates.is_empty():
+			line(details,"      Unlocks   "+", ".join(gates),ACCENT)
+
+func toggle_research(enabled: bool,id: int) -> void:
+	if enabled:
+		selected.research.append(id)
+	else:
+		selected.research.erase(id)
+	summary()
+
+func apply_draft() -> void:
+	var issue := Factions.problem(draft)
+	if issue!="":
+		status.text=issue
+		return
+	var result := Catalog.overlay(draft,dimensions.x,dimensions.y) if scenario else Model.validate(draft)
+	if result.is_empty() or JSON.stringify(result,"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+		status.text="Check race limits, production requirements and the 8 MiB file budget."
+		return
+	hide()
+	applied.emit(result)

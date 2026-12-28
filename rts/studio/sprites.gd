@@ -41,7 +41,7 @@ static func assign(doc: Dictionary,book: Dictionary) -> void:
 	else:
 		doc.sprites=book
 	if doc.has("schema"):
-		doc.schema=5 if doc.has("abilities") else 4 if doc.has("sprites") else 3
+		doc.schema=6 if doc.has("factions") else 5 if doc.has("abilities") else 4 if doc.has("sprites") else 3
 
 static func clip(book: Dictionary,id: int,state: String) -> Dictionary:
 	for c in book.clips:

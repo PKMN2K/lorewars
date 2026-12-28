@@ -2,6 +2,7 @@
 # Project IDs never occupy a CHK UNIT field, even when a map uses unknown IDs.
 extends RefCounted
 
+const Factions := preload("res://faction_defs.gd")
 const Skills := preload("res://ability_defs.gd")
 const Sprites := preload("res://sprites.gd")
 const FIRST := 65536
@@ -49,7 +50,7 @@ static func quote(u: Dictionary,n: int) -> Dictionary:
 		"time":u.time+n*u.time_step,"left":u.time+n*u.time_step}
 
 static func has_content(doc: Dictionary) -> bool:
-	return doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
+	return doc.has("factions") or doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
 
 static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 	var building := role>=2
@@ -85,6 +86,9 @@ static func is_building(id: int,db: Dictionary,scenario: bool) -> bool:
 
 static func combat_error(doc: Dictionary,scenario: bool) -> String:
 	var issue := Skills.problem(doc)
+	if not issue.is_empty():
+		return issue
+	issue=Factions.problem(doc)
 	if not issue.is_empty():
 		return issue
 	var db := index(doc.types)
@@ -188,6 +192,10 @@ static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 			return {}
 		db[id]=t
 		result.types.append(t)
+	if doc.has("assignments")!=doc.has("factions"):
+		return {}
+	if doc.has("factions") and (version!=3 or not read_factions(doc,result,used,scenario)):
+		return {}
 	if (not scenario and not db.has(0)) or not combat_error(result,scenario).is_empty():
 		return {}
 	var pending := {}
@@ -231,6 +239,37 @@ static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 		result.sprites=book
 	return result
 
+static func read_factions(doc: Dictionary,result: Dictionary,used: Dictionary,scenario: bool) -> bool:
+	if not doc.factions is Array or doc.factions.is_empty() or doc.factions.size()>Factions.MAX_RACES:
+		return false
+	if not doc.assignments is Array or doc.assignments.size()!=(8 if scenario else 2):
+		return false
+	result.assignments=[]
+	result.factions=[]
+	for id in doc.assignments:
+		if not integer(id,-1,result.next_id-1):
+			return false
+		result.assignments.append(int(id))
+	for row in doc.factions:
+		var f := record(row,Factions.FIELDS,FIRST,result.next_id-1)
+		if f.is_empty() or used.has(f.id) or not row.get("members") is Array or not row.get("research") is Array:
+			return false
+		if row.members.size()>Factions.MAX_MEMBERS or row.research.size()>Factions.MAX_MEMBERS:
+			return false
+		used[f.id]=true
+		f.members=[]
+		f.research=[]
+		for m in row.members:
+			if not m is Array or m.size()!=3 or not integer(m[0],0,LAST) or not integer(m[1],0,12) or not integer(m[2],-1,LAST):
+				return false
+			f.members.append([int(m[0]),int(m[1]),int(m[2])])
+		for id in row.research:
+			if not integer(id,FIRST,result.next_id-1):
+				return false
+			f.research.append(int(id))
+		result.factions.append(f)
+	return true
+
 static func read_positions(doc: Dictionary,result: Dictionary,width: int,height: int,teams: int) -> bool:
 	if not doc.get("units") is Array or doc.units.size()>width*height:
 		return false
@@ -263,6 +302,9 @@ static func find(rows: Array,id: int) -> Dictionary:
 	return {}
 
 static func in_use(doc: Dictionary,id: int) -> bool:
+	for f in doc.get("factions",[]):
+		if Factions.uses(f,id):
+			return true
 	for a in doc.units:
 		if a[0]==id:
 			return true
