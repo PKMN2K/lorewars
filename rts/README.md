@@ -14,9 +14,11 @@ Only the two supported English disc editions and a matching repair of the damage
 
 Brood War checks its own folder for a verified StarCraft ISO. It uses its own update and expansion resources first, then the base game for shared artwork. With only the expansion available, base-terrain maps open with colored tiles and missing sprites use markers. The map list reports unreadable entries and leaves those entries out. The two supplied copies yield 96 and 180 usable scenarios. The first Protoss map on the supplied StarCraft copy is unreadable.
 
-### Local encrypted disc archives
+### Source Files
 
-If you already have the matching multipart archives, open **PC ISO** and select **source-01.zip.001** for StarCraft or **source-02.zip.001** for Brood War. Enter the archive password locally. You can also drag the first part onto either desktop program. Keep all 101 parts of the first set and all 102 parts of the second together for shared artwork. A byte-for-byte joined source-01.zip or source-02.zip works too.
+Both encrypted archives are in [Game Assets / Source Files](https://github.com/PKMN2K/lorewars/tree/main/Game%20Assets/Source%20Files). To download both sets from the installed folder, run `backend\python\python.exe backend\get_sources.py` on Windows or `python3 backend/get_sources.py` on Linux. This optional 1.19 GiB download resumes from the last verified part.
+
+Open **PC ISO** in LoreWars or **Open PC ISO** in StarCraft 64X. The picker finds `Game Assets/Source Files` beside the executables or in a source checkout when running from Godot. Select **source-01.zip.001** for StarCraft or **source-02.zip.001** for Brood War. Enter the archive password locally. You can also drag the first part onto either desktop program. Keep all 101 parts of the first set and all 102 parts of the second together for shared artwork. A byte-for-byte joined source-01.zip or source-02.zip works too.
 
 The desktop downloads exclude PC game data. The reader verifies each part against the bundled manifest and checks the extracted image before parsing. A newly compressed ZIP will have different fingerprints. Allow 1.5 GiB of temporary disk space. The temporary images are removed when each read finishes. Lock clears the session password. The original images remain unchanged, including the damaged region on the first disc.
 

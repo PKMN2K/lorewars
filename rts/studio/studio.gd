@@ -942,8 +942,11 @@ func choose(mode: String) -> void:
 			var prefix: String=["Edited-","LoreWars-","Expanded-"][build_mode.selected]
 			dialog.current_file = prefix+map.title.validate_filename()+".n64"
 		"iso":
-			dialog.title = "StarCraft or Brood War  /  Open a PC ISO, Data ZIP or first source part"
+			dialog.title = "StarCraft or Brood War  /  Open a PC ISO, Data ZIP or .001 from Source Files"
 			dialog.add_filter("*.iso,*.ISO,*.zip,*.ZIP,*.001","PC ISO, ZIP or first source part")
+			var sources := Bridge.source_files()
+			if not sources.is_empty():
+				dialog.current_dir = sources
 		"rom","build_source":
 			dialog.title = "Open StarCraft 64 USA cartridge"
 			dialog.add_filter("*.z64,*.n64,*.v64,*.zip","Nintendo 64 images or ZIP")

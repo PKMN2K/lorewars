@@ -406,6 +406,7 @@ StarCraft-Data.zip
 BroodWar-Data.zip
 source-0[12].zip
 source-0[12].zip.[0-9][0-9][0-9]
+!/Game Assets/Source Files/source-0[12].zip.[0-9][0-9][0-9]
 # Pinned desktop archive readers are shipped with their licenses.
 !/rts/backend/disc_lib/StormLib64.dll
 !/rts/backend/disc_lib/StormLibLinux.so

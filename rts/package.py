@@ -83,7 +83,7 @@ def pack(args):
     backend = target / "backend"
     backend.mkdir()
     for name in ("assets.py", "archives.json", "cartridge.py", "graphics.py",
-                 "pcsource.py", "pcsource.json", "mpq_reader.py", "pcdisc.py", "pcassets.py", "disc_lib/Listfile.txt", "disc_lib/NOTICE.md",
+                 "pcsource.py", "pcsource.json", "get_sources.py", "mpq_reader.py", "pcdisc.py", "pcassets.py", "disc_lib/Listfile.txt", "disc_lib/NOTICE.md",
                  "disc_lib/StormLib-license.txt", "disc_lib/StormLib64.dll" if windows else "disc_lib/StormLibLinux.so", "COPYING", "requirements.txt",
                  "homebrew.py", "bolt_encode.py", "rombuild.py", "runtime.rdk", "RealityDevKit-LICENSE.md",
                  "recomp/README.md", "recomp/SHA256SUMS"):

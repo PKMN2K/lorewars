@@ -9,11 +9,21 @@ static func script_path() -> String:
 		return ProjectSettings.globalize_path("res://").path_join("../backend/cartridge.py").simplify_path()
 	return OS.get_executable_path().get_base_dir().path_join("backend/cartridge.py")
 
-static func local_assets() -> String:
+static func asset_folder() -> String:
 	var base := OS.get_executable_path().get_base_dir()
 	if OS.has_feature("editor"):
 		base = ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
-	var local := base.path_join("Game Assets")
+	return base.path_join("Game Assets")
+
+static func source_files() -> String:
+	var folder := asset_folder().path_join("Source Files")
+	for name in ["source-01.zip.001","source-02.zip.001","source-01.zip","source-02.zip"]:
+		if FileAccess.file_exists(folder.path_join(name)):
+			return folder
+	return ""
+
+static func local_assets() -> String:
+	var local := asset_folder()
 	if FileAccess.file_exists(local.path_join("Catalog.zip")):
 		return local
 	return OS.get_user_data_dir().path_join("Game Assets").path_join("v1")

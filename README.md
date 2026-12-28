@@ -6,7 +6,7 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 **[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/main/rts/preview/LoreWars-PC.zip)**. Extract the whole folder. Run `Install-Windows.cmd` on Windows or `python3 install.py` on Linux. The installer downloads the original v0.1.0 runtime, checks its hash and installs the editor and player in a new folder. [Offline setup](rts/preview/README.txt) is also supported.
 
-Select **PC ISO** in LoreWars or **Open PC ISO** in StarCraft 64X to [open local StarCraft and Brood War PC discs or matching encrypted archives](rts/README.md#open-a-starcraft-or-brood-war-pc-disc). Place both games together for shared artwork. PC map editing supports patches, CHK copies and skirmish testing. PC game data stays separate from this download.
+The encrypted StarCraft and Brood War archives are in [Game Assets / Source Files](Game%20Assets/Source%20Files). Follow the folder instructions to download both sets together. Select **PC ISO** in LoreWars or **Open PC ISO** in StarCraft 64X, open the matching `.001` file and enter the password locally. Both programs also [read local ISO images](rts/README.md#open-a-starcraft-or-brood-war-pc-disc). The installer excludes game data.
 
 Open [Amber Ford](rts/examples/Amber-Ford.lorewars) and press **F10** to edit [harvesting rules and custom resources](rts/README.md#harvesting-and-custom-resources). Press **Ctrl+F11** to open the [Campaign Editor](rts/README.md#campaign-editor) and try [Vesper Signal](rts/examples/Vesper-Signal.lwcampaign).
 

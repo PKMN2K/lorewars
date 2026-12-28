@@ -20,6 +20,22 @@ def which(path):
                  if path.name.lower() in (d["archive"], d["archive"] + ".001")), None)
 
 
+def archive_spec(path, key):
+    """Pick one complete manifest. Re-encrypting the same ISO changes every part."""
+    previous = INDEX.get("previous", {}).get(key, [])
+    if not previous:
+        return DISCS[key]
+    try:
+        with path.open("rb") as first:
+            digest = hashlib.sha256(first.read(STEP)).hexdigest()
+    except OSError as exc:
+        raise ValueError("Missing source file " + path.name) from exc
+    for spec in (DISCS[key], *previous):
+        if spec["parts"][0] == digest:
+            return spec
+    raise ValueError("Corrupt or unsupported source file " + path.name)
+
+
 class Volumes(io.RawIOBase):
     """Bound memory to a single part. Verify each part before parsing it."""
     def __init__(self, path, spec):
@@ -72,7 +88,7 @@ class Volumes(io.RawIOBase):
 
 def unpack(path, key, destination, password):
     lib = assets.library()
-    spec = DISCS[key]
+    spec = archive_spec(path, key)
     try:
         with Volumes(path, spec) as stream, lib.AESZipFile(stream) as z:
             name = Path(spec["archive"]).with_suffix(".iso").name

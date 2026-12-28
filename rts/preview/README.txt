@@ -20,6 +20,16 @@ Select PC ISO to use your local StarCraft or Brood War discs or matching
 encrypted ZIPs. Keep both games together for shared art. No game discs or
 passwords are included. Game Assets opens the N64 archives.
 
+Optional Source Files download (1.19 GiB)
+From the installed folder containing the executables, run the matching command.
+Windows    backend\python\python.exe backend\get_sources.py
+Linux      python3 backend/get_sources.py
+
+This verifies and saves both encrypted sets in Game Assets/Source Files.
+Choose PC ISO in the editor or Open PC ISO in the player. Select
+source-01.zip.001 for StarCraft or source-02.zip.001 for Brood War.
+Enter the password locally. Allow 1.5 GiB of temporary space.
+
 Try Amber-Ford.lorewars and press F10 to edit resources. Open Campaign
 Editor with Ctrl+F11 and choose Vesper-Signal.lwcampaign to try the sample
 campaign. Read README.md inside the installed folder for all controls.
