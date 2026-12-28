@@ -155,6 +155,26 @@ def layers(stack, folder, disc, key, base_path):
     return fetch
 
 
+def tileset_id(key, member):
+    """T entries request an asset set for an original map, without a disc CHK."""
+    for era in range(5 if key == "SC" else len(TILES)):
+        if member == f"{key}-T{era}":
+            return era
+    return None
+
+
+def attach_art(result, key, era, fetch, has_base, source):
+    if key == "BW" and not has_base:
+        if "tileset" in result:
+            raise ValueError(f"Keep both {source} together to create a Brood War map.")
+        result["note"] = f"Keep both {source} together for shared terrain and units."
+        if era < 5:
+            result["basic"] = True
+            return result
+    result["art"] = render(fetch, era)
+    return result
+
+
 def candidates(entries, key):
     for item in entries:
         name = item.path.lower()
@@ -211,6 +231,11 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
     with tempfile.TemporaryDirectory(prefix="lorewars-") as temp, ExitStack() as stack:
         folder = Path(temp)
         disc = stack.enter_context(Archive(path))
+        era = tileset_id(key, member)
+        if command == "read" and era is not None:
+            base = companion(path) if key == "BW" else None
+            result.update(tileset=era, entry=member)
+            return attach_art(result, key, era, layers(stack, folder, disc, key, base), bool(base), "ISO images")
         entries = disc.entries()
         maps, errors = [], []
         for uid, item in candidates(entries, key):
@@ -233,14 +258,8 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
             if info.get("layout_source"):
                 result["note"] = pcfirst.NOTE
             base = companion(path) if key == "BW" else None
-            if key == "BW" and not base and info["tileset"] < 5:
-                result.update(basic=True, note="Place the StarCraft ISO beside Brood War and reopen for terrain and sprites.")
-            else:
-                fetch = layers(stack, folder, disc, key, base)
-                result["art"] = render(fetch, info["tileset"])
-                if key == "BW" and not base:
-                    result.update(note="Shared sprites need the StarCraft ISO in this folder. Missing units use markers.")
-            return result
+            return attach_art(result, key, info["tileset"], layers(stack, folder, disc, key, base),
+                              bool(base), "ISO images")
         if command == "read":
             raise ValueError("This map ID does not belong to the selected disc.")
         result.update(maps=maps, resources=len(entries), skipped=len(errors), unreadable=errors)

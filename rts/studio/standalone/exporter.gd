@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Bundle := preload("res://standalone/bundle.gd")
+const PC := Bundle.PC
 const Model := preload("res://model.gd")
 const Battle := preload("res://match.gd")
 const TARGETS := ["Windows","Linux"]
@@ -10,7 +11,8 @@ const TEMPLATES := ["StarCraft64X.exe","StarCraft64X"]
 # Unmodified v0.1.0 release templates. A local build may also use its own binary.
 const HASHES := ["a67c4f39fb2c74db9624679d6b7ae43b53dbb0e06d27d44267daef25c465db52",
 	"33de5aab26cfb9435e5396e4628c3cc0f3e56ce078bfa85188536599fd0183d0"]
-const CORE := ["standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
+const CORE := ["standalone/pc_map.gd","scenario.gd","retail.gd","chk_layout.gd","atlas.gd",
+	"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","runtime/first_strike.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","harvest_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
 	"runtime/economy.gd","runtime/research.gd","runtime/battlefield.gd"]
@@ -70,37 +72,90 @@ static func map_error(doc: Dictionary) -> String:
 			return doc.name+" — "+battle.start_error
 	return ""
 
-static func prepare(settings: Dictionary,projects: Array) -> Dictionary:
+static func read_project(path: String) -> Dictionary:
+	match path.get_extension().to_lower():
+		"lwpc":
+			var state := PC.read(path)
+			if not state.is_empty():
+				return PC.capture(state.map,state.art,state.race)
+		"lorewars":
+			return Model.read_project(path)
+	return {}
+
+static func game_project(path: String) -> Dictionary:
+	var raw := Bundle.Campaign.read(path,Bundle.Campaign.MAX_FILE)
+	if raw.get("game_version")!=1 or not raw.get("settings") is Dictionary or raw.settings.has("campaign") or not raw.get("projects") is Array:
+		return {"error":"Choose a LoreWars game project (.lwgame)."}
+	return prepare(raw.settings,raw.projects,false)
+
+static func menu_settings(info: Dictionary) -> Dictionary:
+	var s := Bundle.settings(info.title)
+	for key in s:
+		s[key]=info[key]
+	return s
+
+static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dictionary:
 	if not Bundle.valid_settings(settings):
 		return {"error":"Enter a game title and check the menu settings."}
 	if projects.is_empty() or projects.size()>Bundle.MAX_MAPS:
 		return {"error":"Select between 1 and %d maps."%Bundle.MAX_MAPS}
-	var info := Bundle.settings(settings.title.strip_edges())
-	for key in ["creator","tagline","theme","quick_start","allow_races"]:
-		info[key]=settings[key]
+	var info := menu_settings(settings)
+	info.title=info.title.strip_edges()
 	info.format=1
 	info.maps=[]
 	var data := []
 	var total := 0
 	var names := {}
 	var normalized := []
+	var atlases := []
+	var shared := {}
 	for project in projects:
-		var doc := Model.validate(project)
-		var issue := map_error(doc)
-		if issue!="":
-			return {"error":issue}
-		doc.name=doc.name.strip_edges()
+		var doc := {}
+		var meta := {}
+		if project is Dictionary and project.has("pc_version"):
+			var state := PC.unpack(project)
+			if state.is_empty():
+				return {"error":"A PC project is damaged or missing its terrain or unit data."}
+			if playable:
+				var battle := Battle.new({},state.map,state.art,state.race)
+				if battle.start_error!="":
+					return {"error":state.map.title+" — "+battle.start_error}
+				if not battle.participants.has(battle.player) and battle.mission==null:
+					return {"error":state.map.title+" needs a playable starting force or a mission."}
+				if battle.cpu.is_empty() and battle.mission==null:
+					return {"error":state.map.title+" needs an opponent or an F12 mission."}
+			doc=PC.capture(state.map,state.art,state.race)
+			doc.name=doc.name.strip_edges()
+			# Pack normalized scenario data and share identical artwork across
+			# maps. Exclude source paths, archive credentials and editor state.
+			var art_bytes := JSON.stringify(doc.art).to_utf8_buffer()
+			var key := Bundle.digest(art_bytes)
+			if not shared.has(key):
+				shared[key]=atlases.size()
+				atlases.append(art_bytes)
+				info.get_or_add("atlases",[]).append({"bytes":art_bytes.size(),"sha256":key})
+				total+=art_bytes.size()
+			meta.atlas=shared[key]
+		else:
+			doc=Model.validate(project)
+			var issue := map_error(doc)
+			if doc.is_empty() or (playable and issue!=""):
+				return {"error":issue}
+			doc.name=doc.name.strip_edges()
+			doc.source=""
 		if not Bundle.valid_text(doc.name,40) or names.has(doc.name.to_lower()):
 			return {"error":"Each map needs a unique, single-line name."}
 		names[doc.name.to_lower()]=true
-		doc.source=""
 		normalized.append(doc)
-		var bytes := JSON.stringify(doc).to_utf8_buffer()
+		var record := doc.duplicate()
+		record.erase("art")
+		var bytes := JSON.stringify(record).to_utf8_buffer()
 		total+=bytes.size()
-		if bytes.size()>Model.Catalog.LIMIT or total>Bundle.MAX_BYTES:
-			return {"error":"Allow up to 8 MiB per map and 64 MiB total."}
+		if bytes.size()>(PC.LIMIT if meta.has("atlas") else Model.Catalog.LIMIT) or total>Bundle.MAX_BYTES:
+			return {"error":"The build exceeds its map size limit or 64 MiB of combined data."}
 		data.append(bytes)
-		info.maps.append({"name":doc.name,"bytes":bytes.size(),"sha256":Bundle.digest(bytes)})
+		meta.merge({"name":doc.name,"bytes":bytes.size(),"sha256":Bundle.digest(bytes)})
+		info.maps.append(meta)
 	if settings.has("campaign"):
 		var routes := Bundle.Campaign.validate(settings.campaign,normalized.size())
 		var issue := Bundle.Campaign.issue(routes,normalized)
@@ -110,7 +165,9 @@ static func prepare(settings: Dictionary,projects: Array) -> Dictionary:
 		info.quick_start=false
 		info.allow_races=false
 		info.campaign=routes
-	return {"info":info,"data":data,"bytes":total}
+	if not atlases.is_empty():
+		info.format=3
+	return {"info":info,"data":data,"bytes":total,"atlases":atlases,"projects":normalized}
 
 static func notice_path(leaf: String) -> String:
 	var embedded := "res://notices/"+leaf
@@ -148,6 +205,8 @@ static func make_pack(path: String,bundle: Dictionary) -> String:
 		files["res://notices/"+leaf]=FileAccess.get_file_as_bytes(src)
 	for i in bundle.data.size():
 		files[Bundle.record_path(i)]=bundle.data[i]
+	for i in bundle.atlases.size():
+		files[Bundle.atlas_path(i)]=bundle.atlases[i]
 	for key in files:
 		if files[key].is_empty() or pack.add_file_from_buffer(key,files[key])!=OK:
 			return "Could not include "+key+" in the game."
@@ -230,6 +289,13 @@ static func build(folder: String,target: int,template: String,settings: Dictiona
 
 # The installed editor can also package saved projects in non-interactive builds.
 static func from_args(args: PackedStringArray) -> Dictionary:
+	if args.size()==5 and args[0]=="--export-game" and args[1].to_lower() in ["windows","linux"]:
+		var saved := game_project(args[4])
+		if saved.has("error"):
+			return saved
+		var platform := 0 if args[1].to_lower()=="windows" else 1
+		var player := default_template(platform) if args[2]=="auto" else args[2]
+		return build(args[3],platform,player,menu_settings(saved.info),saved.projects)
 	if args.size()==5 and args[0]=="--export-campaign" and args[1].to_lower() in ["windows","linux"]:
 		var source := Bundle.Campaign.read(args[4],Bundle.Campaign.MAX_FILE)
 		if source.get("version")!=1 or not source.get("settings") is Dictionary or not source.settings.has("campaign") or not source.get("projects") is Array:
@@ -240,12 +306,12 @@ static func from_args(args: PackedStringArray) -> Dictionary:
 	if not args.is_empty() and args[0]=="--export-campaign":
 		return {"error":"Usage: --export-campaign windows|linux auto|TEMPLATE FOLDER FILE.lwcampaign"}
 	if args.size()<6 or args.size()>5+Bundle.MAX_MAPS or args[1].to_lower() not in ["windows","linux"]:
-		return {"error":"Usage: --export-game windows|linux auto|TEMPLATE FOLDER TITLE MAP.lorewars [MAP.lorewars ...]"}
+		return {"error":"Usage: --export-game windows|linux auto|TEMPLATE FOLDER FILE.lwgame or FOLDER TITLE MAP.lwpc|MAP.lorewars [...]"}
 	var target := 0 if args[1].to_lower()=="windows" else 1
 	var template := default_template(target) if args[2]=="auto" else args[2]
 	var projects := []
 	for path in args.slice(5):
-		var doc := Model.read_project(path) if path.get_extension().to_lower()=="lorewars" else {}
+		var doc := read_project(path)
 		if doc.is_empty():
 			return {"error":"Invalid project: "+path}
 		projects.append(doc)

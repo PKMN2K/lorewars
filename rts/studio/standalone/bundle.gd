@@ -4,6 +4,7 @@ extends RefCounted
 
 const Campaign := preload("res://standalone/campaign.gd")
 const Model := preload("res://model.gd")
+const PC := preload("res://standalone/pc_map.gd")
 const MANIFEST := "res://game/manifest.json"
 const MAX_MAPS := 16
 const MAX_BYTES := 64*1024*1024
@@ -31,45 +32,72 @@ static func valid_settings(data: Dictionary) -> bool:
 static func record_path(index: int) -> String:
 	return "res://game/map-%02d.lorewars"%index
 
+static func atlas_path(index: int) -> String:
+	return "res://game/terrain-%02d.json"%index
+
 static func digest(data: PackedByteArray) -> String:
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)
 	hash.update(data)
 	return hash.finish().hex_encode()
 
+static func valid_record(record: Variant,limit: int) -> bool:
+	return record is Dictionary and Model.integer(record.get("bytes"),1,limit) and record.get("sha256") is String and record.sha256.length()==64
+
 static func manifest() -> Dictionary:
 	var file := FileAccess.open(MANIFEST,FileAccess.READ)
 	if file==null or file.get_length()>131072:
 		return {}
 	var data: Variant=JSON.parse_string(file.get_as_text())
-	if not data is Dictionary or not Model.integer(data.get("format"),1,2) or not valid_settings(data):
+	if not data is Dictionary or not Model.integer(data.get("format"),1,3) or not valid_settings(data):
 		return {}
 	if not data.get("maps") is Array or data.maps.is_empty() or data.maps.size()>MAX_MAPS:
 		return {}
-	if (data.format==2)!=data.has("campaign"):
+	if data.format<3 and (data.format==2)!=data.has("campaign"):
 		return {}
 	if data.has("campaign"):
 		data.campaign=Campaign.validate(data.campaign,data.maps.size())
 		if data.campaign.is_empty():
 			return {}
 	var total := 0
-	for m in data.maps:
-		if not m is Dictionary or not valid_text(m.get("name"),40) or not Model.integer(m.get("bytes"),1,Model.Catalog.LIMIT):
+	if data.format==3:
+		if not data.get("atlases") is Array or data.atlases.is_empty() or data.atlases.size()>data.maps.size():
 			return {}
-		if not m.get("sha256") is String or m.sha256.length()!=64:
+		for a in data.atlases:
+			if not valid_record(a,PC.LIMIT):
+				return {}
+			total+=int(a.bytes)
+	for m in data.maps:
+		if not m is Dictionary or not valid_text(m.get("name"),40):
+			return {}
+		if m.has("atlas") and (data.format!=3 or not Model.integer(m.atlas,0,data.atlases.size()-1)):
+			return {}
+		if not valid_record(m,PC.LIMIT if m.has("atlas") else Model.Catalog.LIMIT):
 			return {}
 		total+=int(m.bytes)
 	return data if total<=MAX_BYTES else {}
 
-static func read_map(data: Dictionary,index: int) -> Dictionary:
-	if index<0 or index>=data.maps.size():
-		return {}
-	var meta: Dictionary=data.maps[index]
-	var file := FileAccess.open(record_path(index),FileAccess.READ)
+static func read_record(path: String,meta: Dictionary) -> Dictionary:
+	var file := FileAccess.open(path,FileAccess.READ)
 	if not file or file.get_length()!=meta.bytes:
 		return {}
 	var payload := file.get_buffer(int(meta.bytes))
 	if digest(payload)!=meta.sha256:
 		return {}
-	var doc := Model.validate(JSON.parse_string(payload.get_string_from_utf8()))
-	return doc if doc.get("name")==meta.name else {}
+	var raw: Variant=JSON.parse_string(payload.get_string_from_utf8())
+	return raw if raw is Dictionary else {}
+
+static func read_map(data: Dictionary,index: int) -> Dictionary:
+	if index<0 or index>=data.maps.size():
+		return {}
+	var meta: Dictionary=data.maps[index]
+	var doc := read_record(record_path(index),meta)
+	if doc.get("name")!=meta.name:
+		return {}
+	if not meta.has("atlas"):
+		return Model.validate(doc)
+	var art := read_record(atlas_path(int(meta.atlas)),data.atlases[int(meta.atlas)])
+	if art.is_empty() or not doc.has("pc_version"):
+		return {}
+	doc.art=art
+	return doc

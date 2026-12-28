@@ -2,6 +2,11 @@
 extends ConfirmationDialog
 
 signal exported(path: String)
+signal edit_requested(index: int)
+var campaign_mode := false
+var game_file := ""
+var editing := -1
+var project_picker: FileDialog
 const Exporter := preload("res://standalone/exporter.gd")
 const Bundle := preload("res://standalone/bundle.gd")
 const Model := preload("res://model.gd")
@@ -73,6 +78,16 @@ func _ready() -> void:
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation",8)
 	add_child(page)
+	if not campaign_mode:
+		var actions := row(page)
+		button(actions,"Open game project…",choose_project.bind(false))
+		button(actions,"Save game project…",choose_project.bind(true))
+		button(actions,"Edit selected map",func(): edit_requested.emit(current))
+		project_picker=FileDialog.new()
+		project_picker.access=FileDialog.ACCESS_FILESYSTEM
+		project_picker.add_filter("*.lwgame","LoreWars game project")
+		project_picker.file_selected.connect(on_project_path)
+		add_child(project_picker)
 	var body := row(page)
 	body.add_theme_constant_override("separation",24)
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -112,7 +127,7 @@ func _ready() -> void:
 	remove=button(tools,"Remove",remove_map)
 	field(right,"Selected map name in this game",map_name,40)
 	map_name.text_changed.connect(rename_map)
-	line(right,"Changes here apply only to this export.")
+	line(right,"Each map is a copy inside this project.")
 	page.add_child(HSeparator.new())
 	var runtime := row(page)
 	for name_ in Exporter.TARGETS:
@@ -141,6 +156,13 @@ func _ready() -> void:
 	choose_target(Exporter.local_target())
 
 func open_draft(project: Dictionary) -> void:
+	if editing>=0 and editing<entries.size():
+		entries[editing]=project.duplicate(true)
+		refresh(editing)
+		update_output()
+		popup_centered()
+		return
+	game_file=""
 	entries=[project.duplicate(true)]
 	game_title.text=project.name
 	creator.clear()
@@ -157,9 +179,57 @@ func message(value: String,color:=DIM) -> void:
 	status.tooltip_text=value
 	status.add_theme_color_override("font_color",color)
 
+func choose_project(saving: bool) -> void:
+	project_picker.file_mode=FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
+	project_picker.title="Save game project" if saving else "Open game project"
+	project_picker.current_file=(game_file.get_file() if game_file!="" else Exporter.filename(game_title.text,1)+".lwgame") if saving else ""
+	if game_file!="":
+		project_picker.current_dir=game_file.get_base_dir()
+	project_picker.popup_centered_ratio(0.75)
+
+func on_project_path(path: String) -> void:
+	if project_picker.file_mode==FileDialog.FILE_MODE_SAVE_FILE:
+		save_game_project(path)
+	else:
+		load_game_project(path)
+
+func save_game_project(path: String) -> bool:
+	if path.get_extension().to_lower()!="lwgame":
+		path+=".lwgame"
+	var prepared := Exporter.prepare(game_settings(),entries,false)
+	if prepared.has("error"):
+		message(prepared.error,WARN)
+		return false
+	var payload := {"game_version":1,"settings":Exporter.menu_settings(prepared.info),"projects":prepared.projects}
+	if not Bundle.Campaign.write_checked(path,payload,Bundle.Campaign.MAX_FILE):
+		message("Cannot save the game project. Check the folder and the 65 MiB project limit.",WARN)
+		return false
+	game_file=path
+	message("Saved "+path.get_file()+" with the title screen, map order and editable assets.",ACCENT)
+	return true
+
+func load_game_project(path: String) -> bool:
+	var result := Exporter.game_project(path)
+	if result.has("error"):
+		message(result.error,WARN)
+		return false
+	editing=-1
+	game_file=path
+	entries=result.projects
+	game_title.text=result.info.title
+	creator.text=result.info.creator
+	tagline.text=result.info.tagline
+	set_accent(int(result.info.theme))
+	quick.button_pressed=result.info.quick_start
+	races.button_pressed=result.info.allow_races
+	refresh(0)
+	update_output()
+	message("Opened "+path.get_file()+". Edit a map or export this game.",ACCENT)
+	return true
+
 func update_output() -> void:
 	output.text="Single executable    /    "+Exporter.filename(game_title.text,target.selected)
-	message("Includes the selected maps, artwork and runtime. No editor or cartridge needed to play." if template.text!="" else "Select "+Exporter.TEMPLATES[target.selected]+" from the "+Exporter.TARGETS[target.selected]+" x64 installation.")
+	message("Includes maps, artwork and gameplay. Players need no editor, discs or game installation." if template.text!="" else "Select "+Exporter.TEMPLATES[target.selected]+" from the "+Exporter.TARGETS[target.selected]+" x64 installation.")
 
 func set_accent(index: int) -> void:
 	theme_box.select(index)
@@ -183,7 +253,7 @@ func browse(mode: int) -> void:
 	match mode:
 		FileDialog.FILE_MODE_OPEN_FILES:
 			panel.title="Add LoreWars projects"
-			panel.add_filter("*.lorewars","LoreWars maps")
+			panel.add_filter("*.lorewars,*.lwpc","LoreWars and PC projects")
 		FileDialog.FILE_MODE_OPEN_FILE:
 			panel.title="Choose "+Exporter.TEMPLATES[target.selected]
 		FileDialog.FILE_MODE_OPEN_DIR:
@@ -196,9 +266,9 @@ func add_files(paths: PackedStringArray) -> void:
 		return
 	var added := []
 	for path in paths:
-		var doc := Model.read_project(path) if path.get_extension().to_lower()=="lorewars" else {}
+		var doc := Exporter.read_project(path)
 		if doc.is_empty():
-			message("Could not load "+path.get_file()+". Choose valid .lorewars projects.",WARN)
+			message("Could not load "+path.get_file()+". Choose valid .lwpc or .lorewars projects.",WARN)
 			return
 		added.append(doc)
 	entries.append_array(added)
@@ -228,25 +298,36 @@ func rename_map(value: String) -> void:
 func move_map(delta: int) -> void:
 	var index := current+delta
 	if index>=0 and index<entries.size():
+		if editing==current:
+			editing=index
+		elif editing==index:
+			editing=current
 		entries.insert(index,entries.pop_at(current))
 		refresh(index)
 
 func remove_map() -> void:
 	if entries.size()>1:
+		if editing==current:
+			editing=-1
+		elif editing>current:
+			editing-=1
 		entries.remove_at(current)
 		refresh(mini(current,entries.size()-1))
 
-func build_game() -> void:
-	if folder.text=="":
-		browse(FileDialog.FILE_MODE_OPEN_DIR)
-		return
+func game_settings() -> Dictionary:
 	var settings := Bundle.settings(game_title.text)
 	settings.creator=creator.text.strip_edges()
 	settings.tagline=tagline.text.strip_edges()
 	settings.theme=theme_box.selected
 	settings.quick_start=quick.button_pressed
 	settings.allow_races=races.button_pressed
-	var result := Exporter.build(folder.text,target.selected,template.text,settings,entries)
+	return settings
+
+func build_game() -> void:
+	if folder.text=="":
+		browse(FileDialog.FILE_MODE_OPEN_DIR)
+		return
+	var result := Exporter.build(folder.text,target.selected,template.text,game_settings(),entries)
 	if result.has("error"):
 		message(result.error,WARN)
 		return

@@ -1,6 +1,15 @@
 # SPDX-License-Identifier: MIT
 extends Control
 
+const PC := preload("res://standalone/pc_map.gd")
+const PCBuilder := preload("res://pc_builder.gd")
+var pc_builder: PCBuilder
+var pc_new: Button
+var pc_options: PopupMenu
+var pc_request := {}
+var pc_edition := ""
+var pc_path := ""
+
 const TriggerDialog := preload("res://trigger_dialog.gd")
 var trigger_dialog: TriggerDialog
 const ExportDialog := preload("res://standalone/export_dialog.gd")
@@ -123,6 +132,20 @@ func _ready() -> void:
 	_make_asset_tools()
 	make_lineup()
 	if not standalone:
+		pc_builder=PCBuilder.new()
+		add_child(pc_builder)
+		pc_builder.requested.connect(func(options): confirm(request_pc_map.bind(options)))
+		pc_options=PopupMenu.new()
+		add_child(pc_options)
+		pc_options.add_item("New map with these assets…",0)
+		pc_options.add_item("Save project as…",1)
+		pc_options.add_item("Save patch…",2)
+		pc_options.add_item("Campaign Editor    Ctrl+F11",3)
+		pc_options.add_separator()
+		pc_options.add_item("Edit in ChkForge",4)
+		pc_options.add_item("Show copy",5)
+		pc_options.add_item("Reload edits",6)
+		pc_options.id_pressed.connect(pc_action)
 		trigger_dialog=TriggerDialog.new()
 		add_child(trigger_dialog)
 		trigger_dialog.applied.connect(apply_triggers)
@@ -131,6 +154,7 @@ func _ready() -> void:
 		campaign_dialog.exported.connect(func(path): report("Exported campaign   /   "+path,BRAND))
 		export_dialog=ExportDialog.new()
 		add_child(export_dialog)
+		export_dialog.edit_requested.connect(edit_game_map)
 		export_dialog.exported.connect(func(path): report("Exported game   /   "+path,BRAND))
 		faction_dialog=FactionDialog.new()
 		add_child(faction_dialog)
@@ -165,6 +189,12 @@ func _ready() -> void:
 	catalog_list.custom_minimum_size = Vector2(620,360)
 	catalog_list.item_activated.connect(func(_i): picker.hide(); _open_member())
 	panel.add_child(catalog_list)
+	if not standalone:
+		pc_new=Button.new()
+		pc_new.text="New PC map…"
+		pc_new.pressed.connect(func(): picker.hide(); pc_builder.begin(pc_edition))
+		pc_new.hide()
+		panel.add_child(pc_new)
 	picker.add_child(panel)
 	picker.confirmed.connect(_open_member)
 	add_child(picker)
@@ -184,6 +214,74 @@ func export_from_args(args: PackedStringArray) -> void:
 	var result := Exporter.from_args(args)
 	print(JSON.stringify(result))
 	get_tree().quit(1 if result.has("error") else 0)
+
+func pc_action(id: int) -> void:
+	match id:
+		0: pc_builder.begin(map.member.left(2),map.tileset)
+		1: choose("pc_save")
+		2: choose("delta")
+		3: edit_campaign()
+		4: _start_forge()
+		5: _reveal_forge()
+		6: _reload_forge()
+
+func show_pc_options() -> void:
+	for id in [4,5,6]:
+		pc_options.set_item_disabled(pc_options.get_item_index(id),Catalog.has_content(map.objects) if id==4 else forge.working_file.is_empty())
+	pc_options.position=Vector2i(22,333)
+	pc_options.popup()
+
+func request_pc_map(options: Dictionary) -> void:
+	if options.local:
+		create_pc_map(options,art)
+	else:
+		pc_request=options
+		start_scan(catalog_rom,options.entry)
+
+func create_pc_map(options: Dictionary,atlas: Atlas) -> void:
+	if atlas==null or atlas.frames.size()!=228:
+		report("Reopen the selected source with both PC games together for complete artwork.",GOLD)
+		return
+	var draft := PCBuilder.create(atlas,options.entry,options.name,options.width,options.height,options.starts)
+	if draft==null:
+		report("Could not prepare a battlefield from this tileset.",RED)
+		return
+	if options.reuse and map!=null:
+		var assets: Dictionary=map.objects.duplicate(true)
+		assets.units=[]
+		assets.erase("mission")
+		for resource in Catalog.Harvest.extra(assets):
+			resource.nodes=[]
+		if assets.has("factions"):
+			assets.assignments.fill(-1)
+		draft.objects=Catalog.overlay(assets,draft.width,draft.height)
+		if draft.objects.is_empty():
+			report("Could not reuse this catalog on the new field. The previous map is unchanged.",RED)
+			return
+	use_scenario(draft,atlas)
+	dirty=true
+	report("New PC map. F6 adds objects, F8 imports sprites and F11 builds your game.",BRAND)
+
+func save_pc(path: String) -> void:
+	if path.get_extension().to_lower()!="lwpc":
+		path+=".lwpc"
+	if PC.write(path,PC.capture(map,art,race)):
+		pc_path=path
+		dirty=false
+		report("Saved "+path.get_file()+" with PC assets and custom definitions.",BRAND)
+	else:
+		report("Cannot save this PC project. Check the artwork, folder and 32 MiB size limit.",RED)
+
+func export_draft() -> Dictionary:
+	if map==null:
+		return project
+	if not PC.is_pc(map.member):
+		report("Open a PC map or LoreWars project for desktop export.",GOLD)
+		return {}
+	var doc := PC.capture(map,art,race)
+	if doc.is_empty():
+		report("Keep StarCraft and Brood War together and reopen the map to include shared art.",GOLD)
+	return doc
 
 func _make_build_dialog() -> void:
 	build_dialog = ConfirmationDialog.new()
@@ -338,6 +436,8 @@ func _unlock() -> void:
 	start_scan(path,member)
 
 func clear_source() -> void:
+	pc_request={}
+	pc_edition=""
 	locked_member = ""
 	pc_archive = ""
 	session_key = ""
@@ -357,6 +457,11 @@ func clear_source_and_rebuild() -> void:
 	report("Game Assets locked.",BRAND)
 
 func _lock() -> void:
+	if not standalone:
+		export_dialog.entries.clear()
+		campaign_dialog.entries.clear()
+		campaign_dialog.routes.clear()
+		campaign_dialog.seed={}
 	reset_project(Model.fresh(),"")
 	report("Game Assets locked. The encrypted ZIPs are available offline.",BRAND)
 
@@ -375,6 +480,16 @@ func _palette(show_units := false) -> void:
 	else:
 		for t in map.tiles:
 			seen[t] = true
+		if PC.is_pc(map.member):
+			# Original maps begin with only a handful of tiles. Offer the
+			# entire PC set, suppressing identical CV5 variants.
+			var known := {}
+			for id in art.table.size()/2:
+				var mega: int=art.table.decode_u16(2*id)
+				var key: int=mega*2+int(bool(art.play.groups[id/16]&128))
+				if mega and not known.has(key):
+					seen[id]=true
+					known[key]=true
 	var ids := seen.keys()
 	ids.sort()
 	for t in ids:
@@ -392,7 +507,7 @@ func _palette(show_units := false) -> void:
 	if show_units:
 		tiles_dialog.title = "Unit types   /   %d entries" % tile_list.item_count
 	else:
-		tiles_dialog.title = "%s   /   %d tiles used on this map" % [Atlas.ERA[map.tileset],tile_list.item_count]
+		tiles_dialog.title = "%s   /   %d tiles" % [Atlas.ERA[map.tileset],tile_list.item_count]
 	tiles_dialog.popup_centered()
 	tile_list.ensure_current_is_visible()
 
@@ -473,7 +588,15 @@ func unit_label(id: int) -> String:
 func edit_sprites() -> void:
 	if scanning or sim!=null or standalone:
 		return
-	sprite_dialog.open_draft(project if map==null else map.objects,kind if map==null else overlay_id)
+	if map!=null and PC.is_pc(map.member) and art!=null:
+		var roster := ObjectTemplates.Rules.from_tables(art)
+		ObjectTemplates.Rules.overrides(roster,map.game_sections)
+		var selected := overlay_id
+		if selected<0 and unit_idx>=0:
+			selected=map.units[unit_idx][2]
+		sprite_dialog.open_draft(map.objects,selected,roster)
+	else:
+		sprite_dialog.open_draft(project if map==null else map.objects,kind if map==null else overlay_id)
 
 func apply_sprites(book: Dictionary) -> void:
 	var before := snapshot()
@@ -539,19 +662,41 @@ func apply_triggers(data: Dictionary) -> void:
 	rebuild()
 	report("Triggers applied. F5 tests the mission. "+("Save patch" if map!=null else "Save")+" to keep it.",BRAND)
 
-func edit_campaign() -> void:
-	if map==null and sim==null and not standalone and not scanning:
-		campaign_dialog.open_draft(project)
+func edit_game_map(index: int) -> void:
+	# The game owns a snapshot of every map. Never redirect Ctrl+S to an
+	# external source project when the selected snapshot is opened.
+	if index<0 or index>=export_dialog.entries.size():
+		return
+	var doc: Dictionary=export_dialog.entries[index]
+	if doc.has("pc_version"):
+		var state := PC.unpack(doc)
+		if state.is_empty():
+			export_dialog.message("Check the selected map name and artwork.",GOLD)
+			return
+		clear_source()
+		race=state.race
+		use_scenario(state.map,state.art)
 	else:
-		report("Campaigns use standalone .lorewars projects.",GOLD)
+		var draft := Model.validate(doc)
+		if draft.is_empty():
+			export_dialog.message("Check the selected map name and definitions.",GOLD)
+			return
+		reset_project(draft,"")
+	export_dialog.editing=index
+	export_dialog.hide()
+	report("Editing a game project. F11 returns to the map list. Ctrl+S saves the game project.",BRAND)
+
+func edit_campaign() -> void:
+	if sim==null and not standalone and not scanning:
+		var doc := export_draft()
+		if not doc.is_empty():
+			campaign_dialog.open_draft(doc)
 
 func edit_export() -> void:
-	if sim!=null or standalone or scanning:
-		return
-	if map!=null:
-		report("Export Game needs a standalone .lorewars project. Open one or choose New.",GOLD)
-		return
-	export_dialog.open_draft(project)
+	if sim==null and not standalone and not scanning:
+		var doc := export_draft()
+		if not doc.is_empty():
+			export_dialog.open_draft(doc)
 
 func edit_factions() -> void:
 	if sim!=null or standalone or scanning:
@@ -638,7 +783,8 @@ func rebuild() -> void:
 		put_button("Game Assets",308,18,103,_assets,true)
 		put_button("ROM",417,18,48,func(): choose("rom"))
 		put_button("PC ISO",471,18,65,func(): choose("iso")).tooltip_text="Open a PC ISO or encrypted Data ZIP. Keep both games together for shared art."
-		put_button("Save patch" if map!=null else "Save",543,18,109,save)
+		var pc := map!=null and PC.is_pc(map.member)
+		put_button("Save project" if pc else "Save patch" if map!=null else "Save",543,18,109,save)
 		put_button("Undo",665,18,68,history.bind(false))
 		put_button("Redo",741,18,68,history.bind(true))
 		put_button("Grid",817,18,60,_grid,grids)
@@ -694,9 +840,12 @@ func rebuild() -> void:
 			unit_idx=clampi(unit_idx,0,map.units.size()-1) if not map.units.is_empty() else -1
 			if not object_index.has(overlay_id):
 				overlay_id=-1
-			var build_button := put_button("Build N64 ROM",853,86,173,_show_build_dialog,true,32)
-			build_button.disabled = not map.member.begins_with("008/")
-			build_button.tooltip_text = "Open a verified cartridge map first." if build_button.disabled else "Build a private retail or homebrew cartridge image."
+			if pc:
+				put_button("Export Game   F11",853,86,173,edit_export,true,32).tooltip_text="Build a single executable with the current PC map and assets"
+			else:
+				var build_button := put_button("Build N64 ROM",853,86,173,_show_build_dialog,true,32)
+				build_button.disabled = not map.member.begins_with("008/")
+				build_button.tooltip_text = "Open a verified cartridge map first." if build_button.disabled else "Build a private retail or homebrew cartridge image."
 			put_button("Load patch",891,18,114,func(): choose("patch"))
 			var copy := put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
 			copy.disabled=Catalog.has_content(map.objects)
@@ -728,13 +877,18 @@ func rebuild() -> void:
 			put_button("−",22,414,44,_zoom.bind(-1))
 			put_button("Fit",73,414,64,_fit)
 			put_button("+",144,414,44,_zoom.bind(1))
-			var forge_button := put_button("Edit in ChkForge",22,505,166,_start_forge)
-			forge_button.disabled=copy.disabled
-			forge_button.tooltip_text=copy.tooltip_text
+			if pc:
+				put_button("PC project   …",22,505,166,show_pc_options).tooltip_text="New map, Save as, patches and ChkForge"
+				put_button("Save patch",22,546,166,func(): choose("delta"))
+				put_button("Campaign Editor",22,587,166,edit_campaign)
+			else:
+				var forge_button := put_button("Edit in ChkForge",22,505,166,_start_forge)
+				forge_button.disabled=copy.disabled
+				forge_button.tooltip_text=copy.tooltip_text
+				put_button("Show copy",22,546,166,_reveal_forge).disabled = forge.working_file.is_empty()
+				put_button("Reload edits",22,587,166,_reload_forge).disabled = forge.working_file.is_empty()
 			put_button("Skirmish   F5",22,646,166,toggle_test,true)
 			put_button(["Zerg","Terran","Protoss"][race]+"   ›",1062,653,185,cycle_race)
-			put_button("Show copy",22,546,166,_reveal_forge).disabled = forge.working_file.is_empty()
-			put_button("Reload edits",22,587,166,_reload_forge).disabled = forge.working_file.is_empty()
 			put_button("Previous",1062,202,89,cycle_unit.bind(-1))
 			put_button("Next",1158,202,89,cycle_unit.bind(1))
 			if unit_idx >= 0:
@@ -755,9 +909,12 @@ func _sample() -> void:
 	reset_project(Model.fresh(),"")
 
 func reset_project(data: Dictionary, path: String) -> void:
+	if not standalone:
+		export_dialog.editing=-1
 	project = data
 	project_path = path
 	map = null
+	pc_path=""
 	clear_source()
 	brush = 0
 	kind = 1
@@ -884,7 +1041,7 @@ func add_native_unit(at: Vector2i) -> void:
 	report("New placement. Choose a type and owner or press Delete to remove it.",BRAND)
 
 func remove_native_unit() -> void:
-	if unit_idx<map.original_units.size():
+	if unit_idx<0 or unit_idx<map.original_units.size():
 		report("Existing records can be moved or changed. Delete removes new placements only.",GOLD)
 		return
 	var before := snapshot()
@@ -934,7 +1091,7 @@ func choose(mode: String) -> void:
 	if scanning or sim!=null:
 		return
 	action = mode
-	var saving := mode in ["save","delta","copy","build_output"]
+	var saving := mode in ["save","delta","copy","build_output","pc_save"]
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
 	dialog.clear_filters()
 	dialog.current_file = ""
@@ -944,7 +1101,14 @@ func choose(mode: String) -> void:
 			dialog.add_filter("*.exe" if OS.get_name()=="Windows" else "*","ChkForge")
 		"open":
 			dialog.title = "Open project or raw scenario"
-			dialog.add_filter("*.lorewars,*.chk","lorewars projects and CHK maps")
+			if standalone:
+				dialog.add_filter("*.lorewars,*.lwpc,*.chk","LoreWars projects, PC projects and CHK maps")
+			else:
+				dialog.add_filter("*.lwgame,*.lorewars,*.lwpc,*.chk","LoreWars game, map or PC project")
+		"pc_save":
+			dialog.title="Save PC project with assets"
+			dialog.add_filter("*.lwpc","LoreWars PC project")
+			dialog.current_file=Exporter.filename(map.title,1)+".lwpc"
 		"build_output":
 			dialog.title = "Build a new N64 ROM"
 			dialog.add_filter("*.n64,*.z64,*.v64","N64 cartridge image")
@@ -977,7 +1141,26 @@ func choose(mode: String) -> void:
 func save() -> void:
 	if sim!=null or scanning:
 		return
-	if map != null:
+	if not standalone and export_dialog.editing>=0:
+		var doc := export_draft()
+		if doc.is_empty():
+			return
+		export_dialog.entries[export_dialog.editing]=doc.duplicate(true)
+		if export_dialog.game_file.is_empty():
+			edit_export()
+			export_dialog.choose_project(true)
+		elif export_dialog.save_game_project(export_dialog.game_file):
+			dirty=false
+			report(export_dialog.status.text,BRAND)
+		else:
+			report(export_dialog.status.text,RED)
+		return
+	if map!=null and PC.is_pc(map.member):
+		if pc_path.is_empty():
+			choose("pc_save")
+		else:
+			save_pc(pc_path)
+	elif map != null:
 		choose("delta")
 	elif project_path.is_empty():
 		choose("save")
@@ -996,9 +1179,11 @@ func _file_chosen(path: String) -> void:
 	match action:
 		"forge": _launch_forge(path)
 		"save": save_project(path)
+		"pc_save": save_pc(path)
 		"delta","copy":
 			if map.save_as(path,action=="copy"):
-				dirty = false
+				if not PC.is_pc(map.member):
+					dirty=false
 				report("Saved "+path.get_file()+". Original unchanged.",BRAND)
 			else:
 				report("Use a new filename and a writable folder. Existing files are protected.",RED)
@@ -1012,20 +1197,39 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (campaign_dialog!=null and (campaign_dialog.visible or campaign_dialog.preview!=null)) or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (pc_builder!=null and (pc_builder.visible or pc_options.visible)) or (campaign_dialog!=null and (campaign_dialog.visible or campaign_dialog.preview!=null)) or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	if paths[0].get_file().to_lower() in ["starcraft-data.zip","broodwar-data.zip","source-01.zip","source-02.zip","source-01.zip.001","source-02.zip.001"]:
 		_pc_file(paths[0])
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip","iso": confirm(start_scan.bind(paths[0],""))
-		"lorewars","chk": confirm(load_file.bind(paths[0]))
+		"lorewars","lwpc","lwgame","chk": confirm(load_file.bind(paths[0]))
 		"lwpatch":
 			if map!=null:
 				confirm(_load_patch.bind(paths[0]))
 		_: report("Drop a PC ISO, ROM or ZIP, raw CHK map or LoreWars project.",GOLD)
 
 func load_file(path: String) -> void:
+	if not standalone and path.get_extension().to_lower()=="lwgame":
+		if export_dialog.load_game_project(path):
+			export_dialog.popup_centered()
+		else:
+			report(export_dialog.status.text,RED)
+		return
+	if path.get_extension().to_lower()=="lwpc":
+		var state := PC.read(path)
+		if state.is_empty():
+			report("Invalid or incomplete PC project. The current draft is unchanged.",RED)
+			return
+		clear_source()
+		race=state.race
+		use_scenario(state.map,state.art)
+		pc_path=path
+		report("PC project loaded. F5 tests the map. F11 builds a game.",BRAND)
+		if standalone:
+			toggle_test()
+		return
 	if path.get_extension().to_lower()=="chk":
 		var file := FileAccess.open(path,FileAccess.READ)
 		if file == null or file.get_length() > Scenario.MAX_FILE:
@@ -1068,12 +1272,20 @@ func open_scenario(data: PackedByteArray, display_name: String, entry: String) -
 	if not problem.is_empty():
 		report(problem,RED)
 		return false
+	use_scenario(candidate,null)
+	report("Tile IDs are shown in false color. Right-click to sample, drag to paint.",BRAND)
+	return true
+
+func use_scenario(candidate: Scenario,atlas: Atlas) -> void:
+	if not standalone:
+		export_dialog.editing=-1
+	pc_path=""
 	map = candidate
 	retail_brush=-1
 	rom_storage = {}
 	overlay_id=-1
 	overlay_owner=0
-	art = null
+	art = atlas
 	tile_list.clear()
 	hover = Vector2i(-1,-1)
 	unit_idx = 0 if not map.units.is_empty() else -1
@@ -1083,8 +1295,6 @@ func open_scenario(data: PackedByteArray, display_name: String, entry: String) -
 	forge.working_file = ""
 	_fit()
 	reset_history()
-	report("Tile IDs are shown in false color. Right-click to sample, drag to paint.",BRAND)
-	return true
 
 var requested_rom := ""
 var requested_id := ""
@@ -1104,6 +1314,7 @@ func start_scan(path: String, member: String) -> void:
 	if result!=OK:
 		pending_key = ""
 		downloading = false
+		pc_request={}
 		report("Could not start the resource reader.",RED)
 		return
 	scanning = true
@@ -1136,12 +1347,21 @@ func finish_scan(result: Dictionary) -> void:
 		return
 	rebuild()
 	downloading = false
+	var creation := pc_request
+	pc_request={}
 	if result.has("error"):
 		pending_key = ""
 		report(result.error,RED)
 		return
 	if result.get("installed",false):
 		start_scan(requested_rom,"")
+		return
+	if not creation.is_empty():
+		var atlas := Atlas.new()
+		if result.get("order")!="pc" or result.get("entry")!=creation.entry or result.get("tileset")!=int(creation.entry[4]) or not atlas.decode(result.get("art",{})):
+			report("Unable to load this PC tileset. The current map is unchanged.",RED)
+			return
+		create_pc_map(creation,atlas)
 		return
 	if requested_id.is_empty():
 		if result.get("maps",[]).is_empty():
@@ -1150,6 +1370,7 @@ func finish_scan(result: Dictionary) -> void:
 		session_key = pending_key
 		pending_key = ""
 		available_maps = result.maps
+		pc_edition=result.revision.right(2) if result.get("order")=="pc" else ""
 		picker.title = "Game Assets   /   Choose a scenario" if not session_key.is_empty() else "StarCraft 64   /   Choose a scenario"
 		catalog_rom = requested_rom
 		picker_info.text = "%d maps   ·   %d archive entries   ·   %d unsupported candidates" % [available_maps.size(),result.resources,result.skipped]
@@ -1191,6 +1412,8 @@ func display_map(item: Dictionary) -> String:
 	return item.title if not item.title.is_empty() else "Map "+item.id
 
 func _show_catalog() -> void:
+	if not standalone:
+		pc_new.visible=pc_edition in ["SC","BW"]
 	catalog_list.clear()
 	for item in available_maps:
 		catalog_list.add_item("%s     %s     ·     %s     ·     %d × %d     ·     %d units" % [item.id,display_map(item),Atlas.ERA[int(item.tileset)],item.width,item.height,item.units])
@@ -1210,6 +1433,8 @@ func _open_member() -> void:
 
 func cycle_race() -> void:
 	race=(race+1)%3
+	if not standalone and map!=null and PC.is_pc(map.member):
+		dirty=true
 	rebuild()
 	report("Race selection applies to open starting slots.",BRAND)
 
@@ -1296,7 +1521,7 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or campaign_dialog.visible or campaign_dialog.preview!=null or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or pc_builder.visible or pc_options.visible or campaign_dialog.visible or campaign_dialog.preview!=null or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
@@ -1324,7 +1549,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_Z: history(event.shift_pressed)
 			KEY_Y: history(true)
-			KEY_S: save()
+			KEY_S:
+				if event.shift_pressed and map!=null and PC.is_pc(map.member):
+					choose("pc_save")
+				else:
+					save()
 			KEY_O: choose("open")
 			KEY_N: confirm(_new_project)
 	elif event.keycode==KEY_DELETE and map!=null and layer=="Units" and overlay_id<0:
@@ -1524,7 +1753,7 @@ func _draw() -> void:
 	var name_text := str(project.name) if map==null else str(map.title)
 	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,181)
 	if map!=null:
-		txt("%d×%d"%[map.width,map.height],791,109,11,BRAND,61)
+		txt("%d × %d"%[map.width,map.height],1063,139,13,BRAND,180)
 	if map==null:
 		_draw_standalone_tools()
 	else:
@@ -1756,7 +1985,9 @@ func _draw_board() -> void:
 			var r := clampf(side*0.36,1.6,12)
 			var tint: Color = [RED,BLUE,BRAND,Color("cd78eb"),Color("ff993b"),Color("a07558"),WHITE,GOLD,Color("66ed73"),Color("dfddaa"),Color("68d8ef"),MUTED][clampi(u[3],0,11)]
 			if art!=null and art.frames.has(u[2]):
-				draw_unit_frame(u[2],c,side)
+				var idle := sprite_bank.get_clip(u[2],"idle")
+				if not sprite_bank.draw(self,idle,c,side,int(art_time*24),Vector2i.RIGHT,Color.WHITE,false,GRID):
+					draw_unit_frame(u[2],c,side)
 				if layer=="Units":
 					draw_arc(c,r+1,0,TAU,20,tint,1.5)
 			else:

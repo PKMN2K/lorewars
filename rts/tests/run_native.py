@@ -68,7 +68,9 @@ if __name__ == "__main__":
             paths.append(args.rom.resolve())
         run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())
     if args.pc_iso:
-        run(args.binary, "check_pc.gd", [path.resolve() for path in args.pc_iso])
+        images = [path.resolve() for path in args.pc_iso]
+        run(args.binary, "check_pc.gd", images)
+        run(args.binary, "check_pc_projects.gd", [*images, ROOT / "examples/Rover.png"])
     if args.pc_archives:
         phrase = getpass.getpass("PC archive password ")
         run(args.binary, "check_pc.gd", [path.resolve() for path in args.pc_archives],

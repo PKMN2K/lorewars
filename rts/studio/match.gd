@@ -180,7 +180,10 @@ func load_scenario(m,art,race: int) -> void:
 		if team<8 and not passive.has(team) and k!=101 and (k<191 or k>199) and types[k].race>=0 and team not in teams:
 			teams.append(team)
 		placed.append([i,at,k,team])
-	melee=teams.is_empty() and starts.size()>=2
+	# On a new PC field, placing a starting army must not remove both
+	# bases. Authors can omit the starts for a fixed-force mission.
+	var new_field: bool=m.member.begins_with("SC-T") or m.member.begins_with("BW-T")
+	melee=starts.size()>=2 and (new_field or teams.is_empty())
 	if melee:
 		teams=starts.keys()
 		teams.sort()

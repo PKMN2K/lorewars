@@ -38,6 +38,12 @@ var start: Button
 var teams: Button
 var selected := -1
 var project := {}
+var pc := {}
+var pc_race := 1
+var pc_picker: Button
+var pc_overview: ImageTexture
+var pc_meta := {}
+
 var picks := []
 var game
 var issue := ""
@@ -88,6 +94,8 @@ func _ready() -> void:
 	button("Quit" if preview_maps.is_empty() else "Editor",Rect2(1102,46,110,40),exit_game)
 	start=button("Start match",Rect2(904,663,308,56),request_start,true)
 	teams=button("Choose races",Rect2(68,555,222,44),show_teams)
+	pc_picker=button("",Rect2(302,555,217,44),cycle_pc_race)
+	pc_picker.hide()
 	maps.position=Vector2(68,180)
 	maps.size=Vector2(451,254)
 	maps.add_theme_stylebox_override("panel",style(DARK))
@@ -106,7 +114,7 @@ func _ready() -> void:
 	lineup.ok_button_text="Use lineup"
 	lineup.add_child(picker)
 	picker.custom_minimum_size.x=780
-	lineup.confirmed.connect(func(): picks=picker.choices.duplicate(); queue_redraw())
+	lineup.confirmed.connect(func(): picks=picker.choices.duplicate(); update_pc_race(); queue_redraw())
 	add_child(lineup)
 	credits.title="Credits and licenses"
 	var text := TextEdit.new()
@@ -134,10 +142,27 @@ func select_map(index: int) -> void:
 	selected=index
 	maps.select(index)
 	project=Bundle.read_map(data,index) if preview_maps.is_empty() else preview_maps[index]
-	picks=project.get("assignments",[]).duplicate()
-	sprites.load_book(project)
+	pc={}
+	pc_overview=null
+	pc_meta={}
+	pc_picker.hide()
+	if project.has("pc_version"):
+		pc=Bundle.PC.unpack(project)
+		if pc.is_empty():
+			project={}
+		else:
+			pc_race=pc.race
+			var sim := Battlefield.Battle.new({},pc.map,pc.art,pc_race)
+			var sides: PackedByteArray=pc.map.game_sections.get("SIDE",PackedByteArray())
+			pc_meta={"player":sim.player,"melee":sim.melee,"teams":sim.participants.size(),
+				"mission":sim.mission!=null,"open":sim.melee and (sides.size()!=12 or sides[sim.player]>=3)}
+			pc_overview=make_overview()
+	var doc := lineup_doc()
+	picks=doc.get("assignments",[]).duplicate()
+	sprites.load_book(doc)
 	start.disabled=project.is_empty()
 	teams.visible=not picks.is_empty() and data.allow_races
+	update_pc_race()
 	issue="The selected map could not be read." if project.is_empty() else ""
 	if not progress.is_empty():
 		start.text="Continue campaign" if selected==progress.current and not progress.complete else "Replay mission"
@@ -145,9 +170,25 @@ func select_map(index: int) -> void:
 			start.text="Start mission"
 	queue_redraw()
 
+func lineup_doc() -> Dictionary:
+	return project if pc.is_empty() else pc.map.objects
+
+func update_pc_race() -> void:
+	if pc.is_empty():
+		return
+	var custom: bool=not picks.is_empty() and picks[pc_meta.player]>=0
+	pc_picker.visible=data.allow_races and pc_meta.open and not custom
+	pc_picker.text=Bundle.PC.RACES[pc_race]+"   ›"
+	pc_picker.tooltip_text="Change your race for this match"
+
+func cycle_pc_race() -> void:
+	pc_race=(pc_race+1)%3
+	update_pc_race()
+	queue_redraw()
+
 func show_teams() -> void:
 	if teams.visible and game==null:
-		picker.setup(project)
+		picker.setup(lineup_doc())
 		for i in picks.size():
 			var box: OptionButton=picker.boxes[i]
 			for n in box.item_count:
@@ -170,7 +211,10 @@ func start_match() -> void:
 		game.carry.units=data.campaign[selected].heroes
 	add_child(game)
 	game.departed.connect(return_to_menu)
-	game.open(project,null,null,1,true,picks)
+	if pc.is_empty():
+		game.open(project,null,null,1,true,picks)
+	else:
+		game.open({},pc.map,pc.art,pc_race,true,picks)
 	if game.sim.start_error!="":
 		issue=game.sim.start_error
 		game.leave()
@@ -212,7 +256,41 @@ func draw_text(value: String,x: int,y: int,size: int,color: Color,width: int) ->
 func faction(team: int) -> String:
 	if picks.is_empty() or picks[team]<0:
 		return "Map default"
-	return Model.Catalog.find(project.factions,picks[team]).name
+	return Model.Catalog.find(lineup_doc().factions,picks[team]).name
+
+# Shrink the source sheet once, then blit just four pixels per tile side.
+# The menu never iterates a full battlefield on each animation frame.
+func make_overview() -> ImageTexture:
+	var sheet := Image.new()
+	if sheet.load_png_from_buffer(Marshalls.base64_to_raw(pc.art.packet.terrain))!=OK:
+		return null
+	sheet.resize(sheet.get_width()/8,sheet.get_height()/8,Image.INTERPOLATE_BILINEAR)
+	var field := Image.create_empty(pc.map.width*4,pc.map.height*4,false,sheet.get_format())
+	for i in pc.map.tiles.size():
+		var tile: Rect2=pc.art.tile(pc.map.tiles[i])
+		if tile.has_area():
+			field.blit_rect(sheet,Rect2i(Vector2i(tile.position/8),Vector2i(4,4)),Vector2i(i%pc.map.width,i/pc.map.width)*4)
+	return ImageTexture.create_from_image(field)
+
+func preview_pc() -> void:
+	var m=pc.map
+	var size := Vector2(m.width,m.height)*minf(BOARD.size.x/m.width,BOARD.size.y/m.height)
+	var area := Rect2(BOARD.get_center()-size/2,size)
+	draw_rect(BOARD.grow(8),DARK)
+	if pc_overview!=null:
+		draw_texture_rect(pc_overview,area,false)
+	for u in m.units:
+		if u[3]>=8 or (pc_meta.melee and u[2]!=214):
+			continue
+		var c := area.position+Vector2(u[0],u[1])*size/Vector2(m.width,m.height)/32
+		if area.has_point(c):
+			var radius := 6 if u[2]==214 else 2
+			draw_circle(c,radius+1,INK)
+			draw_circle(c,radius,BLUE if u[3]==pc_meta.player else RED)
+	for row in m.objects.units:
+		var c := area.position+(Vector2(row[2],row[3])+Vector2.ONE*0.5)*size/Vector2(m.width,m.height)
+		draw_circle(c,3,BLUE if row[1]==pc_meta.player else RED)
+	draw_rect(area.grow(1),Color(accent,0.6),false,1)
 
 func preview() -> void:
 	draw_rect(BOARD.grow(8),PANEL)
@@ -260,17 +338,29 @@ func _draw() -> void:
 	draw_text(data.title,68,80,44,FG,710 if not progress.is_empty() else 868)
 	draw_text(data.creator,69,112,17,accent,870)
 	draw_text(("SELECT MAP     /     %02d" if progress.is_empty() else "CAMPAIGN     /     %02d MISSIONS")%maps.item_count,68,159,14,DIM,450)
-	draw_text("MISSION     /     32 × 22     /     O  Objectives" if project.has("mission") else "BATTLEFIELD     /     32 × 22",590,159,14,DIM,606)
-	if not project.is_empty():
+	if not pc.is_empty():
+		var kind := "MISSION" if pc_meta.mission else "MELEE" if pc_meta.melee else "SKIRMISH"
+		draw_text("%s     /     %d × %d     /     %s"%[kind,pc.map.width,pc.map.height,Bundle.PC.Atlas.ERA[pc.map.tileset]],590,159,14,DIM,606)
+		preview_pc()
+		draw_text("YOUR FORCE",68,479,14,BLUE,204)
+		draw_text("PLAYERS",302,479,14,DIM,202)
+		var own := faction(pc_meta.player)
+		if own=="Map default" and pc_meta.open:
+			own=Bundle.PC.RACES[pc_race]
+		draw_text(own,68,514,23,FG,217)
+		draw_text(str(pc_meta.teams),302,514,23,FG,217)
+	elif not project.is_empty():
+		draw_text("MISSION     /     32 × 22     /     O  Objectives" if project.has("mission") else "BATTLEFIELD     /     32 × 22",590,159,14,DIM,606)
 		preview()
 		draw_text("BLUE",68,479,14,BLUE,204)
 		draw_text("RED    /    CPU",302,479,14,RED,202)
 		draw_text(faction(0),68,514,23,FG,217)
 		draw_text(faction(1),302,514,23,FG,217)
+	if not project.is_empty():
 		if not progress.is_empty():
 			draw_text("Campaign complete" if progress.complete else "Current mission    /    "+data.maps[progress.current].name,68,560,17,accent,452)
 			draw_text(outcome if outcome!="" else "Choose an unlocked mission to read its briefing.",68,595,15,DIM,452)
-		elif not teams.visible:
+		elif not teams.visible and not pc_picker.visible:
 			draw_text("Teams use this map’s starting forces.",68,581,16,DIM,451)
 	var caption: String=data.tagline if data.tagline!="" else "Select a map and press Enter to start."
 	draw_text(issue if issue!="" else caption,68,682,18,RED if issue!="" else FG,789)
@@ -301,6 +391,10 @@ func verify_game() -> void:
 			if game.sim.winner>=0: break
 		checked.append({"name":project.name,"ticks":game.sim.tick,"actors":game.sim.actors.size(),
 			"races":game.sim.profiles.size(),"abilities":game.sim.abilities.size(),"sheets":game.sprites.textures.size()})
+		if not pc.is_empty():
+			checked.back().pc={"width":game.sim.width,"height":game.sim.height,"terrain":pc.map.tileset,
+				"frames":game.art.frames.size(),"player":game.sim.player,"race":game.sim.races.get(game.sim.player,-1),
+				"types":game.sim.types.size(),"melee":game.sim.melee,"map_hash":Bundle.digest(pc.map.encode())}
 		if game.sim.mission!=null:
 			var m=game.sim.mission
 			checked.back().mission={"fired":Array(m.fired),"spawned":m.spawned,"skipped":m.skipped,

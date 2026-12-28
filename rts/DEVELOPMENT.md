@@ -16,6 +16,27 @@ godot --headless --path rts/studio --script "$PWD/rts/tests/check_triggers.gd" -
 
 To check a deployed game beyond the default 96 ticks, pass `--headless -- --verify-game --ticks=1440` to the exported executable. The limit is 14,400 simulation ticks per map. The report includes the winning team, firing counts, objectives, reinforcements, skipped spawns and the last trigger fired. An unattended Last Crossing ends in defeat. The editor and player test also orders the starting group to the bridge and asserts the timed victory.
 
+## PC project and executable checks
+
+The reader handles source-bound asset requests `SC-T0` through `SC-T4` and `BW-T0` through `BW-T7`. These requests render just a tileset, the unit atlas and the gameplay tables. The [map builder](studio/pc_builder.gd) creates a new CHK with base weapon damage, fog, locations and removable starts. The [PC project reader](studio/standalone/pc_map.gd) checks the scenario and reapplies the normal, source-bound patch. PC project version 1 stores only the map, default race, validated catalog and local assets.
+
+The standalone format 3 manifest indexes shared PC atlases separately. A campaign may use the same format. Each numbered map and atlas has a length and digest. The runtime checks both before opening a PC scenario in the shared battlefield. Menu formats 1 and 2 remain available for projects without PC assets. The export does not require a backend process at runtime.
+
+Run the PC checks with two local images in one folder. The tests use a custom unit, a native sprite override, an F12 objective, two tilesets and a custom faction. They exercise saving, reopening, editing a game project, campaign preview and the embedded menu. The native test runner includes these checks with `--pc-iso`.
+
+```sh
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_pc_projects.gd" -- "$SC_ISO" "$BW_ISO" "$PWD/rts/examples/Rover.png"
+```
+
+From an installed editor, export a saved game project or build directly from maps. Supply absolute paths to input files and an existing output directory. A Windows installation can use `auto` for the Windows template.
+
+```sh
+./lorewars --headless -- --export-game windows "$WIN_TEMPLATE" "$OUT" "$GAME.lwgame"
+./lorewars --headless -- --export-game windows "$WIN_TEMPLATE" "$OUT" Outpost "$MAP.lwpc" "$SECOND.lorewars"
+```
+
+Copy the resulting Windows executable into an empty folder on the test system. Run `Outpost.exe --headless -- --verify-game --ticks=144` to exercise map loading, simulation, restart and menu return. The report includes PC dimensions, tileset, frame count and a digest of the scenario with edits applied.
+
 ## Standalone game export
 
 The [F11 dialog](studio/standalone/export_dialog.gd) and the editor’s headless command call the same [exporter](studio/standalone/exporter.gd). Each map passes through the normal project validator. The exporter checks both Outposts and the default deployment, clears legacy source metadata, then writes a versioned JSON manifest with per-map lengths and SHA-256 digests. The [game menu](studio/standalone/game.gd) checks each selected record before creating a fresh battlefield.

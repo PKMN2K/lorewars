@@ -36,6 +36,17 @@ class PCTests(unittest.TestCase):
         self.assertEqual([x for x, _ in pcdisc.candidates(items, "BW")], ["BW-C0010", "BW-M0020"])
         self.assertEqual([x for x, _ in pcdisc.candidates(items, "SC")], ["SC-C0010", "SC-M0020"])
 
+    def test_asset_only_tilesets(self):
+        for key, count in (("SC", 5), ("BW", 8)):
+            for n in range(count):
+                self.assertEqual(pcdisc.tileset_id(key, f"{key}-T{n}"), n)
+            for invalid in (None, f"{key}-T{count}", "SC-M0001", "BW-C0001", "T1", "../bad"):
+                self.assertIsNone(pcdisc.tileset_id(key, invalid))
+        self.assertIsNone(pcdisc.tileset_id("SC", "BW-T0"))
+        with self.assertRaisesRegex(ValueError, "both ISO images"):
+            pcdisc.attach_art({"tileset": 6}, "BW", 6, None, False, "ISO images")
+        self.assertTrue(pcdisc.attach_art({}, "BW", 0, None, False, "Data ZIPs")["basic"])
+
     def test_wrong_iso_is_rejected_before_native_load(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "empty.ISO"

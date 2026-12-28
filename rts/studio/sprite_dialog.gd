@@ -208,7 +208,7 @@ func say(message: String,warn:=false) -> void:
 	status.tooltip_text=message
 	status.add_theme_color_override("font_color",WARN if warn else ACCENT)
 
-func open_draft(doc: Dictionary,id: int) -> void:
+func open_draft(doc: Dictionary,id: int,roster: Dictionary={}) -> void:
 	source=doc
 	draft=doc.get("sprites",Sprites.empty()).duplicate(true)
 	groups.clear()
@@ -220,6 +220,12 @@ func open_draft(doc: Dictionary,id: int) -> void:
 		target.add_item("%s   /   %s"%[Sprites.category(item).capitalize(),item.name],item.id)
 		groups[item.id]=Sprites.states(item)
 		if item.id==id:
+			target.select(target.item_count-1)
+	for kind in roster:
+		var row: Dictionary=roster[kind]
+		target.add_item("PC #%d   /   %s"%[kind,row.name],kind)
+		groups[kind]=Sprites.STATES.building if row.building else Sprites.STATES.unit
+		if kind==id:
 			target.select(target.item_count-1)
 	target.add_item("Sheet library",LIBRARY)
 	for asset in draft.sheets:
@@ -450,7 +456,7 @@ func replace_sheet(asset_id: int,result: Dictionary) -> void:
 	for asset in next.sheets:
 		if asset.id==asset_id:
 			asset.png=result.png
-	if Sprites.validate(next,source).is_empty():
+	if Sprites.validate(next,source,not source.has("schema")).is_empty():
 		say("Check all clip settings and the artwork budget before replacing this sheet.",true)
 		return
 	draft=next
@@ -479,7 +485,7 @@ func import_files(paths: PackedStringArray) -> void:
 	if id>last_sheet:
 		var asset := {"id":id,"name":result.name,"png":result.png}
 		var trial := {"sheets":draft.sheets+[asset],"clips":[]}
-		if Sprites.validate(trial,source).is_empty():
+		if Sprites.validate(trial,source,not source.has("schema")).is_empty():
 			say("Artwork limit reached. Keep sheets within 4 MiB combined and 8 megapixels.",true)
 			return
 		last_sheet=id
@@ -511,7 +517,7 @@ func commit() -> void:
 			pick_state(state.selected)
 			say("Check this clip. Its grid or frame range does not fit the selected sheet.",true)
 			return
-	var result := Sprites.empty() if draft.sheets.is_empty() else Sprites.validate(draft,source)
+	var result := Sprites.empty() if draft.sheets.is_empty() else Sprites.validate(draft,source,not source.has("schema"))
 	if result.is_empty():
 		say("Check the artwork assignments and file budget.",true)
 		return

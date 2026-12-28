@@ -91,7 +91,7 @@ static func grid_ok(c: Dictionary,size: Vector2i) -> bool:
 	return c.directions in [1,4,8] and c.cols*c.rows<=MAX_FRAMES and size.x%c.cols==0 and size.y%c.rows==0 and c.first+c.count*c.directions<=c.cols*c.rows
 
 # Normalize JSON into plain data and reject duplicate and dangling references.
-static func validate(book: Variant,doc: Dictionary) -> Dictionary:
+static func validate(book: Variant,doc: Dictionary,scenario:=false) -> Dictionary:
 	if not book is Dictionary or not book.get("sheets") is Array or not book.get("clips") is Array:
 		return {}
 	if book.sheets.is_empty() or book.sheets.size()>MAX_SHEETS or book.clips.size()>MAX_CLIPS:
@@ -116,6 +116,11 @@ static func validate(book: Variant,doc: Dictionary) -> Dictionary:
 		sizes[int(s.id)]=size
 		out.sheets.append({"id":int(s.id),"name":s.name,"png":s.png})
 	var objects := {}
+	# CHK overlays reserve IDs 0..227 for the built-in roster. Custom
+	# definitions begin at 65536. Ordinary projects retain their own IDs.
+	if scenario:
+		for kind in 228:
+			objects[kind]=["idle","move","attack","construct","active","death"]
 	for t in doc.types+doc.weapons+doc.upgrades+doc.get("abilities",[]):
 		objects[t.id]=states(t)
 	var seen := {}

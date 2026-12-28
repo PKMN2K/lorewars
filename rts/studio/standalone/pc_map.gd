@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT
+# Portable authoring data. Reapply the normal patch to the original CHK so
+# edits, undo boundaries and the identity of source-specific missions survive.
+extends RefCounted
+
+const Scenario := preload("res://scenario.gd")
+const Atlas := preload("res://atlas.gd")
+const Model := preload("res://model.gd")
+const LIMIT := 32*1024*1024
+const RACES := ["Zerg","Terran","Protoss"]
+
+static func is_pc(id: String) -> bool:
+	if id.left(3) not in ["SC-","BW-"]:
+		return false
+	if id.length()==5 and id[3]=="T":
+		return id[4] in ("01234" if id.begins_with("SC-") else "01234567")
+	return id.length()==8 and id[3] in ["M","C"] and id.right(4).is_valid_int() and id[4] in "0123456789"
+
+static func valid_title(value: Variant) -> bool:
+	if not value is String or value.strip_edges().is_empty() or value.length()>40:
+		return false
+	for i in value.length():
+		if value.unicode_at(i)<32:
+			return false
+	return true
+
+static func capture(m: Scenario,art: Atlas,race: int) -> Dictionary:
+	if not is_pc(m.member) or art==null or art.tile_pixels!=32 or art.frames.size()!=228 or art.packet.is_empty():
+		return {}
+	return {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
+		"entry":m.member,"chk":Marshalls.raw_to_base64(m.source),"patch":m.changes(),"art":art.packet}
+
+static func unpack(doc: Variant) -> Dictionary:
+	if not doc is Dictionary or doc.get("pc_version")!=1 or not valid_title(doc.get("name")):
+		return {}
+	if not Model.integer(doc.get("race"),0,2) or not doc.get("entry") is String or not is_pc(doc.entry):
+		return {}
+	if not doc.get("chk") is String or doc.chk.length()>4*((Scenario.MAX_FILE+2)/3) or not doc.get("art") is Dictionary:
+		return {}
+	var m := Scenario.new()
+	if m.load_data(Marshalls.base64_to_raw(doc.chk),doc.name,doc.entry)!="" or not m.apply_changes(doc.get("patch")):
+		return {}
+	if doc.entry[3]=="T" and int(doc.entry[4])!=m.tileset:
+		return {}
+	var art := Atlas.new()
+	if not art.decode(doc.art) or art.tile_pixels!=32 or art.frames.size()!=228:
+		return {}
+	return {"map":m,"art":art,"race":int(doc.race)}
+
+static func read(path: String) -> Dictionary:
+	var file := FileAccess.open(path,FileAccess.READ)
+	if not file or file.get_length()>LIMIT:
+		return {}
+	return unpack(JSON.parse_string(file.get_as_text()))
+
+static func write(path: String,doc: Dictionary) -> bool:
+	if path.get_extension().to_lower()!="lwpc" or doc.is_empty():
+		return false
+	var payload := JSON.stringify(doc).to_utf8_buffer()
+	if payload.size()>LIMIT:
+		return false
+	var temp := path+".tmp-"+str(Time.get_ticks_usec())
+	var file := FileAccess.open(temp,FileAccess.WRITE)
+	if not file:
+		return false
+	var ok := file.store_buffer(payload)
+	file.close()
+	if ok and FileAccess.get_file_as_bytes(temp)==payload and not read(temp).is_empty() and DirAccess.rename_absolute(temp,path)==OK:
+		return true
+	DirAccess.remove_absolute(temp)
+	return false

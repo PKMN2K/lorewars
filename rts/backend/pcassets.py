@@ -73,11 +73,36 @@ class Data:
         raise KeyError(name)
 
 
+def attach_art(stack, result, pack, path, password, era):
+    key = pack.key
+    base = None
+    if key == "BW":
+        other = path.with_name(PACKS["SC"][0])
+        if other.is_file() and not other.is_symlink():
+            base = Data(stack, other, password)
+            if base.key != "SC":
+                raise ValueError("Check the StarCraft Data ZIP.")
+
+    def fetch(name):
+        try:
+            return pack.fetch(name)
+        except KeyError:
+            if not base:
+                raise
+            return base.fetch(name)
+
+    return pcdisc.attach_art(result, key, era, fetch, bool(base), "Data ZIPs")
+
+
 def request(command, path, member, password, describe, cache=None):
     with ExitStack() as stack:
         pack = Data(stack, path, password)
         key = pack.key
         result = dict(order="pc", revision="pc-data-v1-" + key, game=pcdisc.DISCS[key][0] + "  /  Data")
+        era = pcdisc.tileset_id(key, member)
+        if command == "scenario" and era is not None:
+            result.update(tileset=era, entry=member)
+            return attach_art(stack, result, pack, path, password, era)
         maps = []
         recovery = None
         if (key == "SC" and pcfirst.ORIGINAL.path in pack.errors
@@ -108,29 +133,7 @@ def request(command, path, member, password, describe, cache=None):
                 maps.append(info)
                 continue
             result.update(map=info, payload=graphics.encoded(chk))
-            base = None
-            if key == "BW":
-                other = path.with_name(PACKS["SC"][0])
-                if other.is_file() and not other.is_symlink():
-                    base = Data(stack, other, password)
-                    if base.key != "SC":
-                        raise ValueError("Check the StarCraft Data ZIP.")
-
-            def fetch(name):
-                try:
-                    return pack.fetch(name)
-                except KeyError:
-                    if not base:
-                        raise
-                    return base.fetch(name)
-
-            if key == "BW" and not base and info["tileset"] < 5:
-                result.update(basic=True, note="Keep both Data ZIPs together and reopen for shared art.")
-            else:
-                result["art"] = pcdisc.render(fetch, info["tileset"])
-                if key == "BW" and not base:
-                    result["note"] = "Keep both Data ZIPs together for shared sprites."
-            return result
+            return attach_art(stack, result, pack, path, password, info["tileset"])
         if command == "scenario":
             raise ValueError("This map ID does not belong to the selected archive.")
         result.update(maps=maps, resources=len(pack.records), skipped=len(pack.errors), unreadable=pack.errors)

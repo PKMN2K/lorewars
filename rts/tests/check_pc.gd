@@ -3,6 +3,7 @@
 extends SceneTree
 
 const Scenario := preload("res://scenario.gd")
+const PC := preload("res://standalone/pc_map.gd")
 const Rules := preload("res://runtime/rules.gd")
 var failures := 0
 var checks := 0
@@ -87,6 +88,9 @@ func run() -> void:
 			var duplicate := Scenario.new()
 			var stem := OS.get_user_data_dir().path_join("checkpc-"+str(Time.get_ticks_usec()))
 			check(m.save_as(stem+".lwpatch",false) and m.save_as(stem+".chk",true),"save patch and scenario")
+			var captured := PC.capture(m,art,2)
+			var restored := PC.unpack(JSON.parse_string(JSON.stringify(captured)))
+			check(not restored.is_empty() and restored.map.member==m.member and restored.map.encode()==m.encode() and restored.art.frames.size()==228,"portable disc map retains identity, changes and artwork")
 			var delta = JSON.parse_string(FileAccess.get_file_as_string(stem+".lwpatch"))
 			check(duplicate.load_data(m.source,m.title,m.member)=="" and duplicate.apply_changes(delta) and duplicate.encode()==FileAccess.get_file_as_bytes(stem+".chk"),"reload patch matches CHK")
 			DirAccess.remove_absolute(stem+".lwpatch")

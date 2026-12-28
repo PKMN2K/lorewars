@@ -246,7 +246,7 @@ static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 	if doc.has("sprites"):
 		if version!=3:
 			return {}
-		var book := Sprites.validate(doc.sprites,result)
+		var book := Sprites.validate(doc.sprites,result,scenario)
 		if book.is_empty():
 			return {}
 		result.sprites=book

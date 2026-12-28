@@ -2,12 +2,35 @@
 
 LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCraft 64X player share a skirmish simulation. This preview supports Windows and Linux x64.
 
+## Build a PC game
+
+1. Launch **lorewars.exe** and choose **PC ISO**. Open a [local image or the first part of an encrypted set](#open-a-starcraft-or-brood-war-pc-disc). Use Brood War with both games together for the expansion units and all eight tilesets. StarCraft has five tilesets.
+2. Select **New PC map…** below the map list. Name the map, pick a tileset and set each dimension from 32 to 256 tiles. Keep the two starting positions for a playable match against the computer. Uncheck that option to build a mission from scratch. Alternatively, open an existing PC map and apply any matching patch before saving.
+3. Choose **Terrain → Tile palette** to paint. In **Units**, open **F7** to place a PC unit or change its statistics. **F6** creates independent custom objects. Select a worker or building as the producer for a type you want to build. Pick the owner, click **Apply changes** and click on the map to place the unit.
+4. Press **F8** to import a PNG sheet or numbered frame sequence. Pick a custom object or a PC slot, choose a state such as Idle or Move, set the grid, frame range, directions and speed, then apply the artwork. Changing a PC slot affects its instances on this map. Unassigned states fall back to the idle clip or the original static frame.
+5. Use **F9** for abilities, **F10** for races and resources and **F12** for objectives and events. Press **F5** to play your current edits. Use the race button to set the default race for an open start.
+6. **Save project** writes a portable `.lwpc` with the original scenario, edits, PC artwork, movement and combat tables, and your custom definitions. Reopen it with **Open** or drag it into LoreWars. **Ctrl+Shift+S** saves a map copy. **PC project → New map with these assets…** creates another map with the same tileset and optional custom catalog. Placements, resource nodes, team assignments and objectives start fresh.
+7. Press **F11**. Set a title and add more maps if needed. Choose **Save game project…** to keep the game menu, map order and editable copies of the maps in a `.lwgame` file. Open it later with **Open**. Choose **Edit selected map**, make changes, then use **Ctrl+S** to save to that game project. **F11** returns to the list. The original map files stay separate.
+8. In **F11**, select **Windows x64**, choose an output folder and click **Export game**. Copy just the resulting `.exe` to a compatible Windows PC. Players need no game installation, editor, archive password, Python, internet connection or companion files. For linked missions, use [Campaign Editor](#campaign-editor) instead.
+
+| File | Contents | What you need to reopen it |
+| --- | --- | --- |
+| `.lwpc` | One editable PC map and its assets | LoreWars |
+| `.lwgame` | Title screen, options and editable map copies | LoreWars |
+| `.lwcampaign` | Chapters, briefings, campaign routes and map copies | Campaign Editor |
+| `.lwpatch` | Only the changes to a scenario | The matching original scenario |
+| `.exe` | Playable game with the LoreWars desktop simulation | Compatible Windows x64 computer |
+
+**Asset privacy.** PC projects and exports contain readable artwork and game data. They do not copy the disc, game executables or source password. Keep private projects local. Use only content you have permission to share in any game you distribute.
+
+**Runtime scope.** The same [desktop simulation](#what-this-preview-simulates) runs F5 and exported games. Original campaign triggers, cinematics, music and original opponent scripts are outside this build. Create your own rules in F12. PC graphics use static unit frames unless you supply animation clips.
+
 ## Open a StarCraft or Brood War PC disc
 
 1. Extract this desktop package. Keep its executable, PCK and backend folder together. On Linux, install Python 3.10 or later. Windows includes Python.
 2. If the disc arrived in two pieces, keep both halves together and use 7-Zip to extract the file ending in .7z.001. Repeat for the second disc. Put both unpacked ISO files in one folder. The names can change.
 3. Run **lorewars.exe** on Windows or **./lorewars** on Linux. Click **PC ISO**, select either image and choose a campaign (C) or multiplayer (M) map. You can also drop one ISO on the editor. StarCraft 64X offers the same picker under **Open PC ISO**.
-4. Use **Save patch** to keep an editable set of changes. To reopen it, select the same disc and map, then **Load patch**. **Save CHK copy** writes a separate scenario for edits that fit the original format. A standalone CHK needs its source disc for original artwork. **Maps** returns to the current disc list.
+4. Use **Save project** for a portable PC map or **Save patch** to keep just your changes. To reopen it, select the same disc and map, then **Load patch**. **Save CHK copy** writes a separate scenario for edits that fit the original format. A standalone CHK needs its source disc for original artwork. **Maps** returns to the current disc list.
 5. **F5** starts a LoreWars skirmish. PC campaign scripts, original AI, cutscenes and original game executable behavior are outside the skirmish simulator. The unit palette uses static frames. **Build N64 ROM** requires an N64 source.
 
 Only the two supported English disc editions and a matching repair of the damaged region of the base disc are recognized. The reader checks the disc signature and bytes before opening its archives read-only. It never launches an installer or writes to a disc. A temporary directory holds the nested archives during a read and is removed at the end of the operation. Original ISO scenarios work offline without a password. The optional First Strike recovery uses the Game Assets password.
@@ -154,10 +177,10 @@ Open **Campaign Editor** on the right or press **Ctrl+F11**. **Open campaign…*
 
 ### Build a campaign
 
-1. Open a standalone map in LoreWars. The first visit copies that map, including pending changes. **New** replaces the campaign draft with the open studio map. Save your work before opening a different campaign or closing LoreWars.
-2. Choose **+ Add maps** to include up to 16 standalone projects. Pick unique names. The first map starts the campaign. New maps connect in sequence when the previous victory route has no destination. **Up** and **Down** keep links attached to the same missions. Removing a destination resets affected links to finish or retry.
+1. Open a PC or standalone map in LoreWars. The first visit copies that map, including pending changes. **New** replaces the campaign draft with the open studio map. Save your work before opening a different campaign or closing LoreWars.
+2. Choose **+ Add maps** to include up to 16 PC or standalone projects. Pick unique names. The first map starts the campaign. New maps connect in sequence when the previous victory route has no destination. **Up** and **Down** keep links attached to the same missions. Removing a destination resets affected links to finish or retry.
 3. Double-click a map. Enter a briefing of up to 360 characters and dialogue of up to 400 characters. Choose the victory and defeat destinations. To make a shortcut, set an F12 switch during play and select that switch and its alternate destination. An active switch takes precedence on victory. **Apply chapter** updates the draft.
-4. Pick up to eight heroes per chapter. Place exactly one of each on Blue. Reuse that unit ID and name and select it in both chapters. A survivor brings health, shields and energy, capped by the destination stats. A lost hero has no saved stats. Add an F12 defeat condition on hero loss for a mandatory escort. Keep **Carry completed research** checked to transfer matching upgrades and their unlocks. The upgrade ID, name, target ID and effect must match. Research applies before opening triggers.
+4. Pick up to eight heroes per chapter. Place exactly one of each on Blue. For PC projects, use custom heroes on maps where the human controls owner 0. Reuse that unit ID and name and select it in both chapters. A survivor brings health, shields and energy, capped by the destination stats. A lost hero has no saved stats. Add an F12 defeat condition on hero loss for a mandatory escort. Keep **Carry completed research** checked to transfer matching upgrades and their unlocks. The upgrade ID, name, target ID and effect must match. Research applies before opening triggers.
 5. **Save campaign…** stores copies of the maps and chapter rules in a single .lwcampaign file. **Save selected map as…** extracts a chapter for F6, F10 or F12 editing. Open that map in LoreWars, edit it, reopen the Campaign Editor, select its chapter and choose **Update from studio**. Check the links and save again.
 6. **Play campaign** tests the full sequence with temporary progress. Use **Editor** to return to the draft. **Export campaign** creates a separate executable with fixed map matchups. Choose a template and output folder as in Export Game. F11 remains available for independent maps.
 
@@ -167,19 +190,21 @@ Choose **Return to campaign** after a result to record a checkpoint in the expor
 
 ## Export Game
 
-Press **F11** or choose **Export Game** while editing a standalone project. The export starts with a copy of the current map, including unsaved changes. To try a two-map game, open **Highwater.lorewars** first.
+Press **F11** or choose **Export Game** while editing a PC or standalone project. The export starts with a copy of the current map, including unsaved changes. To try a two-map game, open **Highwater.lorewars** first.
 
 1. Give the game a title. Optionally add your name, a short tagline and a title screen colour.
-2. Choose **+ Add maps** and select **Stormwatch.lorewars** or other projects. Use **Up**, **Down** and **Remove** to arrange the menu. Rename any duplicate maps here. These changes leave the original files and the editor’s undo history alone.
+2. Choose **+ Add maps** and select **Stormwatch.lorewars**, a saved PC map or other projects. Use **Up**, **Down** and **Remove** to arrange the menu. Rename any duplicate maps here. These changes leave the original files and the editor’s undo history alone.
 3. Leave **Allow race selection** on to let players choose both sides on maps with custom races. Disable it to lock in each map’s defaults. **Start the first map immediately** launches with defaults and skips the opening menu. Use **Main menu** during play to return to the list.
 4. Select Windows or Linux x64. LoreWars finds the installed player automatically for your platform. To build for the other platform, use **Player template…** and select its unmodified **StarCraft64X.exe** or **StarCraft64X** from the corresponding desktop installation.
 5. Choose **Output folder…**, check the proposed filename, then choose **Export game**. An existing file stays intact. Choose another folder or game title to publish another build.
 
 The result is one executable. Copy just that file to play on a compatible desktop. If a transfer drops Linux execute permissions, use `chmod +x Highwater` with your filename. Players can select a map, inspect the terrain and starting positions, choose races where available and press **Start match**. [Skirmish controls](#play-a-skirmish) apply. **Credits** contains the engine notices.
 
-Each map brings its own terrain, placements, object definitions, artwork, races, spells, research and mission triggers. Keep an Outpost for each team and use unique map names. The limit is 16 maps, 8 MiB per project and 64 MiB of total serialized map data. The menu launches independent skirmishes and missions. Export settings and map order apply to the current export session. Keep your original projects for editing. Bundled data is readable, so include only content you intend to distribute.
+Each map keeps its own terrain, placements, objects, artwork, races, spells, research and mission triggers. Use unique names. Ordinary `.lorewars` maps need two Outposts. A PC skirmish needs a player force and an opponent. Use **F12** for scenarios with special starts or victory conditions.
 
-This feature accepts standalone **.lorewars** projects. Cartridge content, CHK scenarios, patches and the separate Game Assets archive stay outside the export.
+Games support up to 16 maps and 64 MiB of serialized gameplay data. Identical PC artwork and tables are stored once per executable. Individual `.lorewars` maps allow 8 MiB, portable `.lwpc` maps 32 MiB and editable game or campaign projects 65 MiB. The [sprite library](#sprite-and-animation-manager) has its own limits. The game project stores menu options and map copies. Choose a local output folder and player template when building.
+
+Open a patch against the correct source in LoreWars before adding that PC map. Bare CHKs and cartridge maps cannot supply the PC artwork and unit tables required for this workflow.
 
 ## Custom Race Editor
 
@@ -279,7 +304,7 @@ Missing activity clips fall back to Idle, then to the built-in drawing. Owner ma
 
 **Replace…** updates every clip using the selected sheet, keeping each grid and frame range. An incompatible replacement leaves the draft intact. **Save PNG…** exports the entire sheet to a new file. To detach a clip select **No artwork**. Choose **Sheet library** at the bottom of the object menu to inspect or delete unused sheets. Duplicating an object shares the source sheet but gives the copy independent animation settings.
 
-Each sheet can be up to 2048 × 2048 pixels and 1,024 cells. A project can hold 128 sheets, 4,096 clips, 4 MiB of encoded PNG data and 8,388,608 decoded pixels. The full project or patch still has an 8 MiB budget. Artwork is embedded in plain project data, so share only art you intend to distribute. This feature applies to desktop projects and custom scenario objects. Raw CHK files and N64 builds cannot carry this library.
+Each sheet can be up to 2048 × 2048 pixels and 1,024 cells. A project can hold 128 sheets, 4,096 clips, 4 MiB of encoded PNG data and 8,388,608 decoded pixels. The custom project or patch inside a PC map still has an 8 MiB budget. Artwork is embedded in plain project data, so share only art you intend to distribute. Artwork works on desktop projects, custom scenario objects and PC unit slots. Raw CHK files and N64 builds cannot carry this library.
 
 ## Object Editor
 
@@ -321,6 +346,6 @@ Both applications read earlier project and patch versions. Missions without enha
 
 The built-in tools use the [ChkForge](https://github.com/heinermann/ChkForge/tree/03fa0c64a074206859f310fb704d13d7f1a6a04d) dependency MappingCoreLib for the CHK record layout. The built-in editor works with the cartridge resources alone.
 
-For an optional external editing session, choose **Edit in ChkForge** and select a trusted ChkForge executable. Its desktop app needs its own PC game data. With the stock app, choose **Show copy** and drag the working CHK into ChkForge. Save there and choose **Reload edits** in lorewars. Changes merge only when lorewars can reproduce every returned byte. Open the working file separately to keep edits outside the supported fields.
+For an optional external editing session, choose **Edit in ChkForge** (under **PC project** for PC maps) and select a trusted ChkForge executable. Its desktop app needs its own PC game data. With the stock app, choose **Show copy** and drag the working CHK into ChkForge. Save there and choose **Reload edits** in lorewars. Changes merge only when lorewars can reproduce every returned byte. Open the working file separately to keep edits outside the supported fields.
 
 See [developer instructions](https://github.com/PKMN2K/lorewars/blob/main/rts/DEVELOPMENT.md) for builds, component licenses and the optional direct-open adapter.

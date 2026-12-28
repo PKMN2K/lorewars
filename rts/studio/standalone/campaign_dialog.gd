@@ -18,6 +18,7 @@ var preview
 var refreshed := ConfirmationDialog.new()
 
 func _ready() -> void:
+	campaign_mode=true
 	super._ready()
 	title="LoreWars   /   Campaign Editor"
 	ok_button_text="Export campaign"
@@ -95,13 +96,19 @@ func _ready() -> void:
 	scroll.add_child(roster)
 
 func save_map() -> void:
-	extract.current_file=Exporter.filename(entries[current].name,1)+".lorewars"
+	var pc: bool=entries[current].has("pc_version")
+	extract.clear_filters()
+	extract.add_filter("*.lwpc" if pc else "*.lorewars","LoreWars project")
+	extract.current_file=Exporter.filename(entries[current].name,1)+(".lwpc" if pc else ".lorewars")
 	extract.popup_centered_ratio(0.75)
 
 func write_map(path: String) -> void:
-	if path.get_extension().to_lower()!="lorewars":
-		path+=".lorewars"
-	if Model.write_project(path,entries[current]):
+	var pc: bool=entries[current].has("pc_version")
+	var extension := "lwpc" if pc else "lorewars"
+	if path.get_extension().to_lower()!=extension:
+		path+="."+extension
+	var ok := Bundle.PC.write(path,entries[current]) if pc else Model.write_project(path,entries[current])
+	if ok:
 		message("Map saved. Open it in studio to edit. Use Update from studio when ready.",ACCENT)
 	else:
 		message("Choose a writable location and a valid map name.",WARN)
@@ -235,7 +242,7 @@ func file_selected(path: String) -> void:
 			return
 		if path.get_extension().to_lower()!="lwcampaign":
 			path+=".lwcampaign"
-		var payload := {"version":1,"settings":settings(),"projects":entries}
+		var payload := {"version":1,"settings":settings(),"projects":prepared.projects}
 		if Campaign.write_checked(path,payload,Campaign.MAX_FILE):
 			message("Saved campaign   /   "+path,ACCENT)
 		else:
@@ -249,7 +256,7 @@ func file_selected(path: String) -> void:
 	if prepared.has("error"):
 		message(prepared.error,WARN)
 		return
-	entries=data.projects.map(Model.validate)
+	entries=prepared.projects
 	routes=prepared.info.campaign
 	game_title.text=prepared.info.title
 	creator.text=prepared.info.creator

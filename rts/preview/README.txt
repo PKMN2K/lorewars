@@ -1,4 +1,4 @@
-LoreWars and StarCraft 64X  |  PC disc preview
+LoreWars and StarCraft 64X  |  PC game projects
 
 Extract the entire folder to a location you can write to.
 
@@ -19,6 +19,14 @@ lorewars-Linux-x64.zip from that GitHub release beside install.py.
 Select PC ISO to use your local StarCraft or Brood War discs or matching
 encrypted ZIPs. Keep both games together for shared art. No game discs or
 passwords are included. Game Assets opens the N64 archives.
+
+Creating a standalone Windows game
+Choose PC ISO, open your source and select New PC map. Save project keeps
+an editable .lwpc map with its assets. Use F6 for objects, F8 for PNG
+animations, F10 for races, F12 for triggers and F5 for a playtest.
+Press F11 to save an editable .lwgame project or export one executable.
+The resulting game runs without StarCraft, Brood War or LoreWars installed.
+Project and game files contain readable artwork. Keep private assets local.
 
 Optional Source Files download (1.19 GiB)
 From the installed folder containing the executables, run the matching command.

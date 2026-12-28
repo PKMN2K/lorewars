@@ -2,6 +2,7 @@
 extends RefCounted
 
 const ERA := ["Badlands","Space Platform","Installation","Ashworld","Jungle","Desert","Ice","Twilight"]
+var packet := {}
 var tile_pixels := 16
 var terrain: ImageTexture
 var units: ImageTexture
@@ -11,39 +12,78 @@ var labels := PackedStringArray()
 var table := PackedByteArray()
 
 static func texture(data: String) -> ImageTexture:
+	var raw := Marshalls.base64_to_raw(data)
+	if raw.size()<33 or raw.slice(0,16).hex_encode()!="89504e470d0a1a0a0000000d49484452":
+		return null
+	var dims := raw.slice(16,24)
+	dims.reverse()
+	if dims.decode_u32(4)!=1024 or dims.decode_u32(0)<1 or dims.decode_u32(0)>16384:
+		return null
 	var image := Image.new()
-	if image.load_png_from_buffer(Marshalls.base64_to_raw(data)) != OK:
+	if image.load_png_from_buffer(raw) != OK:
 		return null
 	if image.get_width()!=1024 or image.get_height()>16384:
 		return null
 	return ImageTexture.create_from_image(image)
 
 func decode(data: Dictionary) -> bool:
-	tile_pixels = int(data.get("tile_pixels",16))
-	if tile_pixels not in [16,32]:
+	packet={}
+	frames={}
+	play={}
+	var pixels: Variant=data.get("tile_pixels",16)
+	if (pixels!=16 and pixels!=32) or not data.get("play") is Dictionary or not data.get("frames") is Dictionary:
 		return false
-	terrain = texture(data.get("terrain",""))
-	units = texture(data.get("units",""))
-	table = Marshalls.base64_to_raw(data.get("table",""))
-	if terrain==null or units==null or table.is_empty() or table.size()%32!=0:
+	tile_pixels=int(data.get("tile_pixels",16))
+	if not data.get("names") is Array or data.names.size()!=228 or data.frames.size()>228:
 		return false
-	labels = PackedStringArray(data.get("names",[]))
-	if labels.size()!=228:
+	for name in data.names:
+		if not name is String or name.length()>256:
+			return false
+	for key in ["table","terrain","units"]:
+		if not data.get(key) is String or data[key].length()>16*1024*1024:
+			return false
+	table=Marshalls.base64_to_raw(data.table)
+	if table.is_empty() or table.size()%32!=0 or table.size()>131072:
 		return false
-	var game: Dictionary = data.get("play",{})
-	var lengths := {"units":19876, "motion":3135, "weapons":5460, "groups":table.size()/32, "flags":0}
+	var game: Dictionary=data.play
+	var lengths := {"units":19876,"motion":3135,"weapons":5460,"groups":table.size()/32,"flags":0}
+	var clean := {}
 	for key in lengths:
-		var raw := Marshalls.base64_to_raw(game.get(key,""))
+		if not game.get(key) is String or game[key].length()>3*1024*1024:
+			return false
+		var raw := Marshalls.base64_to_raw(game[key])
 		if raw.is_empty() or (key=="flags" and raw.size()%32) or (lengths[key] and raw.size()!=lengths[key]):
 			return false
-		play[key] = raw
-	play.table = table
+		play[key]=raw
+		clean[key]=game[key]
+	play.table=table
+	terrain=texture(data.terrain)
+	units=texture(data.units)
+	if terrain==null or units==null:
+		return false
+	labels=PackedStringArray(data.names)
 	for key in data.frames:
-		var v: Array = data.frames[key]
-		var rect := Rect2(v[0],v[1],v[2],v[3])
-		if not Rect2(Vector2.ZERO,units.get_size()).encloses(rect):
+		var v: Variant=data.frames[key]
+		if not key is String or not key.is_valid_int() or str(int(key))!=key or int(key)<0 or int(key)>=228:
 			return false
-		frames[int(key)] = rect
+		if not v is Array or v.size()!=4:
+			return false
+		for n in v:
+			if not (n is float or n is int) or n<0 or n>16384 or n!=int(n):
+				return false
+		var rect := Rect2(v[0],v[1],v[2],v[3])
+		if not rect.has_area() or not Rect2(Vector2.ZERO,units.get_size()).encloses(rect):
+			return false
+		frames[int(key)]=rect
+	if tile_pixels==32:
+		if terrain.get_height()%32 or play.flags.size()>terrain.get_height()*32:
+			return false
+		for i in table.size()/2:
+			if table.decode_u16(i*2)>=play.flags.size()/32:
+				return false
+		# Retain the indexed PNGs. Never re-encode textures from the display driver.
+		packet={"tile_pixels":32,"names":data.names,"play":clean,"frames":data.frames,
+			"table":data.table,"terrain":data.terrain,"units":data.units}
 	return true
 
 func tile(id: int) -> Rect2:

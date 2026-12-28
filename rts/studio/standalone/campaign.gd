@@ -43,7 +43,11 @@ static func validate(raw: Variant,count: int) -> Array:
 		clean.append(c)
 	return clean
 
-static func choices(doc: Dictionary) -> Dictionary:
+static func content(doc: Dictionary) -> Dictionary:
+	return doc.patch.objects if doc.has("pc_version") else doc
+
+static func choices(project: Dictionary) -> Dictionary:
+	var doc := content(project)
 	var counts := {}
 	for row in doc.units:
 		if row[1]==0:
@@ -73,7 +77,7 @@ static func issue(routes: Array,projects: Array) -> String:
 		stack.append(c.lose)
 		if c.switch:
 			var found := false
-			for r in projects[i].get("mission",{}).get("rules",[]):
+			for r in content(projects[i]).get("mission",{}).get("rules",[]):
 				for a in r.actions:
 					if r.enabled and a.op=="switch" and a.slot==c.switch and a.state:
 						found=true
