@@ -76,7 +76,8 @@ def pack(args):
         shutil.copyfile(REPO / name, target / name)
     shutil.copyfile(RTS / "chkforge/MappingCoreLib-LICENSE.txt", target / "MappingCoreLib-LICENSE.txt")
     shutil.copyfile(RTS / "README.md", target / "README.md")
-    shutil.copyfile(RTS / "examples/Crosswind.lorewars", target / "Crosswind.lorewars")
+    for name in ("Crosswind.lorewars", "Afterglow.lorewars", "Rover.png", "Kestrel.png", "Flight-Deck.png", "Signals.png"):
+        shutil.copyfile(RTS / "examples" / name, target / name)
     shutil.copyfile(RTS / "examples/Vanguard.lwpatch", target / "Vanguard.lwpatch")
     shutil.copyfile(RTS / "examples/Boot-Camp.lwpatch", target / "Boot-Camp.lwpatch")
     backend = target / "backend"

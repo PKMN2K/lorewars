@@ -3,6 +3,10 @@
 extends ConfirmationDialog
 
 signal applied(data: Dictionary,id: int,owner: int)
+const SpriteDialog := preload("res://sprite_dialog.gd")
+const Sprites := preload("res://sprites.gd")
+var art_dialog: SpriteDialog
+var art_button: Button
 const Catalog := preload("res://catalog.gd")
 const Model := preload("res://model.gd")
 const PAGES := ["Units","Buildings","Weapons","Upgrades"]
@@ -71,6 +75,9 @@ func style(color: Color) -> StyleBoxFlat:
 
 func _ready() -> void:
 	title="LoreWars   /   Object Editor"
+	art_dialog=SpriteDialog.new()
+	add_child(art_dialog)
+	art_dialog.applied.connect(apply_artwork)
 	min_size=Vector2i(1010,600)
 	ok_button_text="Apply changes"
 	dialog_hide_on_ok=false
@@ -116,7 +123,7 @@ func _ready() -> void:
 	var edits := HBoxContainer.new()
 	nav.add_child(edits)
 	revert_button=button(edits,"Revert",revert_object)
-	revert_button.tooltip_text="Restore this record to its values when the editor opened."
+	revert_button.tooltip_text="Restore the gameplay fields. Manage artwork separately."
 	delete_button=button(edits,"Remove",remove_object)
 	nav.add_child(owner_box)
 	var pane := VBoxContainer.new()
@@ -127,6 +134,8 @@ func _ready() -> void:
 	heading=label_for(header,"",Color.WHITE,19)
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	heading.clip_text=true
+	art_button=button(header,"Artwork",edit_artwork)
+	art_button.size_flags_horizontal=Control.SIZE_SHRINK_END
 	extra_button=button(header,"",context_action)
 	extra_button.size_flags_horizontal=Control.SIZE_SHRINK_END
 	tech_button=button(header,"Create upgrade",upgrade_selected)
@@ -144,7 +153,30 @@ func _ready() -> void:
 	status.clip_text=true
 	panel.add_child(status)
 
+func edit_artwork() -> void:
+	if selected.is_empty() or selected.id<0:
+		return
+	collect()
+	art_dialog.open_draft(draft,selected.id)
+
+func apply_artwork(book: Dictionary) -> void:
+	Sprites.assign(draft,book)
+	update_art_button()
+	status.text="Artwork staged. Apply changes to keep it with this Object Editor draft."
+
+func update_art_button() -> void:
+	art_button.visible=not selected.is_empty() and selected.id>=0
+	if art_button.visible:
+		var count: int=draft.get("sprites",Sprites.empty()).clips.filter(func(c): return c.object==selected.id).size()
+		art_button.text="Artwork  ·  %d"%count if count else "Artwork"
+
 func shortcut(event: InputEvent) -> void:
+	if art_dialog.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F8:
+		edit_artwork()
+		set_input_as_handled()
+		return
 	if not event is InputEventKey or not event.pressed or event.echo or not (event.ctrl_pressed or event.meta_pressed):
 		return
 	match event.keycode:
@@ -427,6 +459,7 @@ func upgrade_fields() -> void:
 
 func display(t: Dictionary) -> void:
 	selected=t
+	update_art_button()
 	preview=null
 	preview_level=null
 	inputs.clear()
@@ -579,6 +612,8 @@ func duplicate_object() -> void:
 	collect()
 	var t := selected.duplicate(true)
 	if t.id>=0:
+		if draft.next_id<=Catalog.LAST:
+			Sprites.copy_object(draft,t.id,draft.next_id)
 		t.name=t.name.left(11)+" copy"
 	if t.has("role"):
 		t.role=mini(t.role,2)
@@ -596,6 +631,7 @@ func remove_object() -> void:
 	if id<=0 or Catalog.in_use(draft,id):
 		status.text="Remove placements and links first. The Outpost must remain."
 		return
+	Sprites.remove_object(draft,id)
 	draft[table()].erase(selected)
 	if brush_id==id:
 		brush_id=-1

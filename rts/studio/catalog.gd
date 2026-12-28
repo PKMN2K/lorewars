@@ -2,6 +2,7 @@
 # Project IDs never occupy a CHK UNIT field, even when a map uses unknown IDs.
 extends RefCounted
 
+const Sprites := preload("res://sprites.gd")
 const FIRST := 65536
 const LAST := 2147483646
 const LIMIT := 8 * 1024 * 1024
@@ -47,7 +48,7 @@ static func quote(u: Dictionary,n: int) -> Dictionary:
 		"time":u.time+n*u.time_step,"left":u.time+n*u.time_step}
 
 static func has_content(doc: Dictionary) -> bool:
-	return not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
+	return doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
 
 static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 	var building := role>=2
@@ -190,7 +191,16 @@ static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 			pending[child]-=1
 			if not pending[child]:
 				ready.append(child)
-	return result if pending.is_empty() else {}
+	if not pending.is_empty():
+		return {}
+	if doc.has("sprites"):
+		if version!=3:
+			return {}
+		var book := Sprites.validate(doc.sprites,result)
+		if book.is_empty():
+			return {}
+		result.sprites=book
+	return result
 
 static func read_positions(doc: Dictionary,result: Dictionary,width: int,height: int,teams: int) -> bool:
 	if not doc.get("units") is Array or doc.units.size()>width*height:

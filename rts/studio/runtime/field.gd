@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 extends RefCounted
 
+# Presentation events have no effect on orders, collision or damage timing.
+signal effect(object_id: int,state: String,at: int,facing: Vector2i)
+
 const Rules := preload("res://runtime/rules.gd")
 const Model := preload("res://model.gd")
 const HZ := 24
@@ -163,6 +166,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"is_gas":false,"mine":-1,
 		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
 		"path_version":-1,"move":0,"travel":0,"prev":at,"wait":0,"progress":0,"aim":-1,"flash":0,
+		"facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,"fired":-100000,"weapon_fx":-1,
 		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
@@ -171,7 +175,10 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 	return id
 
 func visible(a: Dictionary) -> bool:
-	if a.hp<=0 or a.hidden:
+	return a.hp>0 and revealed(a)
+
+func revealed(a: Dictionary) -> bool:
+	if a.hidden:
 		return false
 	if allied(player,a.team):
 		return true
@@ -328,6 +335,7 @@ func walk(a: Dictionary,goal: int) -> bool:
 		a.move=6
 		return false
 	mark(a,false)
+	a.facing=point(next)-point(a.cell)
 	a.prev=a.cell
 	a.cell=next
 	mark(a,true)

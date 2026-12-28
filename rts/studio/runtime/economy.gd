@@ -538,6 +538,8 @@ func service(a: Dictionary) -> void:
 		b.hp+=amount
 
 func remove_actor(a: Dictionary) -> void:
+	if a.data.has("id") and revealed(a):
+		effect.emit(a.type,"death",a.cell,a.facing)
 	a.research={}
 	a.hp=0
 	mark(a,false)

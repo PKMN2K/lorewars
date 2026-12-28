@@ -3,6 +3,11 @@ extends Control
 
 const ObjectTemplates := preload("res://object_templates.gd")
 const Catalog := preload("res://catalog.gd")
+const Sprites := preload("res://sprites.gd")
+const SpriteDialog := preload("res://sprite_dialog.gd")
+var sprite_dialog: SpriteDialog
+var sprite_bank := Sprites.new()
+var art_time := 0.0
 const RetailUnits := preload("res://retail_units.gd")
 const ObjectDialog := preload("res://object_dialog.gd")
 const Atlas := preload("res://atlas.gd")
@@ -106,6 +111,9 @@ func _ready() -> void:
 		object_dialog=ObjectDialog.new()
 		add_child(object_dialog)
 		object_dialog.applied.connect(apply_objects)
+		sprite_dialog=SpriteDialog.new()
+		add_child(sprite_dialog)
+		sprite_dialog.applied.connect(apply_sprites)
 		retail_dialog=RetailUnits.new()
 		add_child(retail_dialog)
 		retail_dialog.applied.connect(apply_retail)
@@ -398,6 +406,23 @@ func unit_label(id: int) -> String:
 		return map.retail[id][7]
 	return art.labels[id] if art!=null and id>=0 and id<art.labels.size() else "Type %d"%id
 
+func edit_sprites() -> void:
+	if scanning or sim!=null or standalone:
+		return
+	sprite_dialog.open_draft(project if map==null else map.objects,kind if map==null else overlay_id)
+
+func apply_sprites(book: Dictionary) -> void:
+	var before := snapshot()
+	var doc: Dictionary=project if map==null else map.objects
+	Sprites.assign(doc,book)
+	if map!=null and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+		map.restore(before)
+		report("Artwork exceeds the 8 MiB patch budget. Try smaller sheets.",GOLD)
+		return
+	record(before)
+	rebuild()
+	report("Artwork applied. Save the project or patch to keep it. F5 starts a playtest.",BRAND)
+
 func edit_retail() -> void:
 	if map==null or sim!=null or scanning:
 		return
@@ -442,6 +467,10 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	else:
 		retail_brush=-1
 		map.objects=data
+		if data.has("sprites") and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+			map.restore(before)
+			report("Combined changes exceed the 8 MiB patch budget. Try smaller sheets.",GOLD)
+			return
 		if id>=0:
 			layer="Units"
 		overlay_id=id
@@ -488,6 +517,8 @@ func rebuild() -> void:
 		put_button("Redo",741,18,68,history.bind(true))
 		put_button("Grid",817,18,60,_grid,grids)
 		object_index=Catalog.index(project.types if map==null else map.objects.types)
+		sprite_bank.load_book(project if map==null else map.objects)
+		put_button("Sprites   F8",534,86,124,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
 		if map == null:
 			if not object_index.has(kind):
 				kind=0
@@ -843,7 +874,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -1059,16 +1090,23 @@ func toggle_test() -> void:
 	begin_match(project if map==null else {},map,art)
 
 func _process(_delta: float) -> void:
+	if not standalone and sim==null and not scanning and not sprite_bank.bindings.is_empty():
+		var prior := int(art_time*24)
+		art_time+=_delta
+		if int(art_time*24)!=prior:
+			queue_redraw()
 	if scanning and not worker.is_alive():
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or object_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F8:
+		edit_sprites()
 	elif event.keycode==KEY_F7:
 		edit_retail()
 	elif event.keycode==KEY_ESCAPE and map!=null and retail_brush>=0:
@@ -1277,7 +1315,7 @@ func _draw() -> void:
 	poly(Vector2(21,18),[[13,0],[30,0],[24,8],[13,8]],GOLD)
 	txt("lorewars",65,44,26,WHITE)
 	var name_text := str(project.name) if map==null else str(map.title)
-	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,417)
+	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,300)
 	var mode := "STANDALONE   /   32 × 22"
 	if map!=null:
 		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]
@@ -1381,6 +1419,14 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 	var frost := base.lightened(0.38)
 	draw_circle(c+Vector2(1,3)*s,11*s,Color(0.03,0.11,0.12,0.43))
 	var t: Dictionary=object_index[k]
+	var idle := sprite_bank.get_clip(k,"idle")
+	if not idle.is_empty():
+		draw_arc(c,11*s,0,TAU,24,base,2)
+		var icon := c.x<GRID.position.x
+		sprite_bank.draw(self,idle,c,25*s,int(art_time*24),Vector2i.RIGHT if side==0 else Vector2i.LEFT,Color.WHITE,icon,Rect2() if icon else GRID)
+		draw_circle(c+Vector2(0,10*s),3.5*s,INSET)
+		draw_circle(c+Vector2(0,10*s),2.5*s,base)
+		return
 	if t.role>=2:
 		poly(c,[[-14,-7],[-6,-14],[7,-14],[14,-7],[14,9],[6,14],[-7,14],[-14,8]],ink,s)
 		poly(c,[[-11,-6],[-6,-11],[6,-11],[11,-6],[11,6],[6,11],[-6,11],[-11,6]],base,s)
@@ -1511,7 +1557,11 @@ func _draw_board() -> void:
 				var tint: Color=[RED,BLUE,BRAND,Color("cd78eb"),Color("ff993b"),Color("a07558"),WHITE,GOLD][a[1]]
 				draw_circle(c,side*0.46,INSET)
 				draw_arc(c,side*0.40,0,TAU,16,tint,2)
-				if side>=18:
+				var idle := sprite_bank.get_clip(a[0],"idle")
+				if not idle.is_empty():
+					sprite_bank.draw(self,idle,c,side,int(art_time*24),Vector2i.RIGHT,Color.WHITE,false,GRID)
+					draw_circle(c+Vector2(0,side*0.4),maxf(2,side*0.11),tint)
+				elif side>=18:
 					txt(object_index[a[0]].name.left(1).to_upper(),c.x-5,c.y+4,12,tint)
 	else:
 		for a in project.units:

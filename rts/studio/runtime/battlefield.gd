@@ -5,6 +5,10 @@ extends Control
 signal departed
 signal restarted
 const Battle := preload("res://match.gd")
+const Sprites := preload("res://sprites.gd")
+var sprites := Sprites.new()
+var effects := []
+var states_started := {}
 const Rules := preload("res://runtime/rules.gd")
 const FIELD := Rect2(0,60,1280,502)
 const MINI := Rect2(21,584,192,150)
@@ -61,6 +65,11 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool) -> void:
 
 func restart() -> void:
 	sim=Battle.new(source,scenario,art,race)
+	effects.clear()
+	states_started.clear()
+	sprites.load_book(source if scenario==null else scenario.objects)
+	if not sprites.bindings.is_empty():
+		sim.effect.connect(on_effect)
 	clock=0.0
 	paused=false
 	dragging=false
@@ -327,7 +336,15 @@ func button(r: Rect2,title: String,op: String,arg:=-1,highlight:=false,hint:="")
 	var over := r.has_point(cursor)
 	draw_rect(r,CYAN if highlight else EDGE.lightened(0.15) if over else Color("233b4d"))
 	draw_rect(r,FG if over else CYAN if highlight else EDGE,false,1)
-	text_at(title,r.position.x+9,r.position.y+(19 if hint!="" else r.size.y*0.5+5),14,INK if highlight else FG,int(r.size.x)-16)
+	var clip := {}
+	if op=="research":
+		clip=sprites.get_clip(arg,"icon")
+	elif op in ["train","build"]:
+		clip=sprites.get_clip(arg,"idle")
+	var shift := 0
+	if sprites.draw(self,clip,r.position+Vector2(15,13),20,sim.tick,Vector2i.RIGHT,Color.WHITE,true):
+		shift=21
+	text_at(title,r.position.x+9+shift,r.position.y+(19 if hint!="" else r.size.y*0.5+5),14,INK if highlight else FG,int(r.size.x)-16-shift)
 	if hint!="":
 		text_at(hint,r.position.x+9,r.position.y+36,12,GOLD,int(r.size.x)-16)
 
@@ -346,6 +363,7 @@ func _draw() -> void:
 		for a in sim.actors:
 			if a.data.flying==air and sim.visible(a):
 				draw_actor(a)
+	draw_effects()
 	for plan in sim.plans.values():
 		if sim.vision[plan.cell]:
 			draw_rect(rect_at(plan.type,plan.cell),GOLD,false,2)
@@ -393,6 +411,52 @@ func draw_terrain() -> void:
 			if not sim.vision[i]:
 				draw_rect(r,Color(INK,0.65))
 
+func on_effect(id: int,state: String,at: int,direction: Vector2i) -> void:
+	var c := sprites.get_clip(id,state)
+	if c.is_empty():
+		return
+	if effects.size()>=512:
+		effects.pop_front()
+	effects.append({"clip":c,"at":at,"direction":direction,"start":sim.tick,"end":sim.tick+Sprites.duration(c)})
+
+func draw_effects() -> void:
+	for i in range(effects.size()-1,-1,-1):
+		var fx: Dictionary=effects[i]
+		if sim.tick>=fx.end:
+			effects.remove_at(i)
+		elif sim.vision[fx.at]:
+			sprites.draw(self,fx.clip,pos_at(fx.at),scale_px,sim.tick-fx.start,fx.direction,Color.WHITE,false,FIELD)
+
+func actor_clip(a: Dictionary) -> Dictionary:
+	var states: Dictionary=sprites.bindings.get(a.type,{})
+	if states.is_empty():
+		return {}
+	if a.left and states.has("construct"):
+		return states.construct
+	if a.move>0 and a.prev!=a.cell and states.has("move"):
+		return states.move
+	if states.has("attack") and sim.tick-a.fired<Sprites.duration(states.attack):
+		return states.attack
+	if states.has("active") and (not a.research.is_empty() or not a.queue.is_empty()):
+		return states.active
+	return states.get("idle",{})
+
+func clip_time(a: Dictionary,clip: Dictionary) -> int:
+	if clip.is_empty():
+		states_started.erase(a.id)
+		return 0
+	var state: Dictionary=states_started.get(a.id,{})
+	if state.get("clip")!=clip:
+		state={"clip":clip,"tick":sim.tick}
+		states_started[a.id]=state
+	if clip.state=="attack":
+		return sim.tick-a.fired
+	if clip.state=="construct":
+		# Show build progress once, even while the builder is interrupted.
+		var duration := Sprites.duration(clip)
+		return clampi((a.data.time-a.left)*duration/maxi(1,a.data.time),0,duration-1)
+	return sim.tick-state.tick
+
 func draw_actor(a: Dictionary) -> void:
 	var bounds := rect_at(a.type,a.cell)
 	var c := bounds.get_center()
@@ -408,7 +472,15 @@ func draw_actor(a: Dictionary) -> void:
 		draw_circle(c+Vector2(2,9),s*0.34,Color(INK,0.42))
 	if not a.resource:
 		draw_arc(c,maxf(s*0.43,bounds.size.x*0.48),0,TAU,32,CYAN if selected else color,3 if selected else 1.5)
-	if art!=null and art.frames.has(id):
+	var clip := actor_clip(a)
+	var age := clip_time(a,clip)
+	var shade := Color(1,1,1,0.65) if a.left and clip.get("state")!="construct" else Color.WHITE
+	var drawn := sprites.draw(self,clip,c,s,age,a.facing,shade,false,FIELD)
+	if drawn:
+		# A visible owner marker survives fully opaque, oversized sprites.
+		draw_circle(c+Vector2(0,s*0.44),3.5,INK)
+		draw_circle(c+Vector2(0,s*0.44),2.5,color)
+	elif art!=null and art.frames.has(id):
 		var src: Rect2=art.frames[id]
 		var size := src.size*s/16.0
 		var tint := Color(1,1,1,0.6) if a.left else Color.WHITE
@@ -443,12 +515,12 @@ func draw_actor(a: Dictionary) -> void:
 		else:
 			draw_circle(c,s*0.29,color)
 			draw_circle(c+Vector2(2,-1),s*0.15,INK)
-	if a.type>=Battle.Model.Catalog.FIRST and s>=22:
+	if not drawn and a.type>=Battle.Model.Catalog.FIRST and s>=22:
 		draw_circle(c,8,INK)
 		text_at(a.data.name.left(1).to_upper(),c.x-5,c.y+5,13,FG)
 	if a.cargo:
 		draw_circle(c+Vector2(9,-9),4,CYAN if a.is_gas else BLUE)
-	if a.flash>0 and a.aim>=0:
+	if a.flash>0 and a.aim>=0 and not sprites.bindings.has(a.weapon_fx):
 		draw_line(c,pos_at(a.aim),GOLD,2)
 	if selected or a.left or (not a.resource and a.hp<a.data.hp*256):
 		var x := c.x-s*0.46

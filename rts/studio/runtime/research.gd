@@ -94,5 +94,7 @@ func research_tick(lab: Dictionary) -> void:
 	for a in actors:
 		if a.hp>0 and a.team==team and own.has(a.type):
 			a.data=own[a.type]
+	if visible(lab):
+		effect.emit(u.id,"complete",lab.cell,lab.facing)
 	if team==player:
 		note="%s   /   Level %d complete."%[u.name,q.level]

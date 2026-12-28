@@ -386,6 +386,14 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	a.wait=gun.delay
 	a.aim=b.cell
 	a.flash=3
+	a.facing=point(b.cell)-point(a.cell)
+	a.fired=tick
+	a.weapon_fx=gun.get("weapon",-1)
+	if a.weapon_fx>=0:
+		if visible(a):
+			effect.emit(a.weapon_fx,"muzzle",a.cell,a.facing)
+		if visible(b):
+			effect.emit(a.weapon_fx,"impact",b.cell,a.facing)
 	for n in gun.hits:
 		if gun.effect in [2,3,24] and gun.radii[2]>0:
 			for c in actors:

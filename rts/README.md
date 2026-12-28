@@ -86,6 +86,35 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
+## Sprite and Animation Manager
+
+Try **Afterglow.lorewars** from the installed folder. Press **F8**, select **Unit / Kestrel** and choose **Move**. Change the facing, pause and click a frame in the filmstrip. Use the backdrop switch to inspect transparent edges. The square outlines a single map tile. **F5** starts a skirmish after you close the manager. Order a Rover to move, then select the Flight Deck above the Outpost and research Lance Coils.
+
+### Add artwork
+
+1. Select **Sprites F8** above the map, or choose **Artwork** on a definition in **F6**. On a cartridge or CHK scenario, first use F6 to create a custom definition or duplicate a template.
+2. Pick the object and animation. Choose an existing sheet or **Import PNGs…**. A single PNG can be a still or a grid. For a numbered sequence, select equal-size PNGs together. The importer sorts filenames naturally, so frame2 comes before frame10. Transparent margins remain intact.
+3. For a grid, enter **Columns** and **Rows**. Enter a one-based **First frame**, the number of **Frames / facing**, and 1–24 frames per second. **Use all frames** starts at frame 1 and divides the cells among facings. Leave any padding cells outside the selected range. Set size as a percentage of a tile and offsets in 32-pixel tile coordinates. Positive offsets move right or down.
+4. Use one, four or eight directions. Read frames left to right, then down, in consecutive groups per direction. Four groups run east, south, west, north. Eight run E, SE, S, SW, W, NW, N, NE.
+5. **Apply artwork** commits all assignments together. When working inside F6, also choose **Apply changes** in the Object Editor. Undo and redo work on the whole edit. **Save** or **Save patch** writes the portable file. The original PNGs can move afterward.
+
+The example's **Kestrel.png** is a 4-column, 24-row sheet of 32-pixel frames. Each animation has 4 frames per facing and 8 directions. Idle starts at 1, Move at 33 and Attack at 65. Try 5, 14 and 16 fps respectively.
+
+| Object | Animation slots | In play |
+| --- | --- | --- |
+| Unit | Idle, Move, Attack, Death | Movement and firing set facing. Attack plays per shot. Death plays once. |
+| Building | Idle, Construct, Active, Attack, Death | Construction follows build progress. Active covers training and research. |
+| Weapon | Muzzle, Impact | Both effects follow a shot. Damage timing is unchanged. |
+| Upgrade | Icon, Complete | The research button shows the icon. Completion plays at the lab. |
+
+Missing activity clips fall back to Idle, then to the built-in drawing. Owner markers remain visible. F5 and StarCraft 64X share the same renderer. The map editor previews idle art.
+
+### Manage sheets
+
+**Replace…** updates every clip using the selected sheet, keeping each grid and frame range. An incompatible replacement leaves the draft intact. **Save PNG…** exports the entire sheet to a new file. To detach a clip select **No artwork**. Choose **Sheet library** at the bottom of the object menu to inspect or delete unused sheets. Duplicating an object shares the source sheet but gives the copy independent animation settings.
+
+Each sheet can be up to 2048 × 2048 pixels and 1,024 cells. A project can hold 128 sheets, 4,096 clips, 4 MiB of encoded PNG data and 8,388,608 decoded pixels. The full project or patch still has an 8 MiB budget. Artwork is embedded in plain project data, so share only art you intend to distribute. This feature applies to desktop projects and custom scenario objects. Raw CHK files and N64 builds cannot carry this library.
+
 ## Object Editor
 
 Open **Crosswind.lorewars** in LoreWars and press **F6**. In **Weapons**, select **Sky Lance**. Its references include the Flight Deck, Kestrel and Bulwark. Press **Apply changes** and then **F5**. Select the blue Flight Deck marked **F** above the Outpost and research **Lance Coils**. The first level costs 30 minerals and takes four seconds at normal speed. All three types gain three damage per air hit on your team. The Bulwark keeps its original ground attack. Train a Kestrel to see a new unit inherit the upgrade.
@@ -101,7 +130,7 @@ Choose **Object Editor** below the team buttons or use **Units → Object Editor
 | Weapons | Targets, damage type, damage, hit count, minimum and maximum range, delay and splash radius. The preview shows damage per volley and per second before armor. |
 | Upgrades | Affected object, research building, prerequisites, attribute, increase, maximum level, mineral and gas cost, research time and per-level increases. Preview any level before applying. |
 
-Gold field labels show changes from when the editor opened. **Revert** restores one existing record. **Remove** protects the Outpost, deployed objects and definitions referenced elsewhere. **Cancel** discards the pending edits. **Apply changes** commits all tabs as a single undoable change. Choose the unit or building and its owner before applying to select its placement brush. Left-click to place, right-click to erase. Use **Select map units** to return to normal scenario selection. Save the project or patch separately.
+Gold field labels show changes from when the editor opened. **Revert** restores the gameplay fields of an existing record. Edit its clips separately in Artwork. **Remove** protects the Outpost, deployed objects and definitions referenced elsewhere. **Cancel** discards the pending edits. **Apply changes** commits all tabs as a single undoable change. Choose the unit or building and its owner before applying to select its placement brush. Left-click to place, right-click to erase. Use **Select map units** to return to normal scenario selection. Save the project or patch separately.
 
 Map templates are read-only starting points. **Duplicate** copies basic stats into a custom definition. Values are rounded to the supported fields and ranges. Templates do not carry over the original artwork, special behaviors or a complete production tree. Pick the appropriate producer after copying.
 
@@ -119,7 +148,7 @@ Map templates are read-only starting points. **Duplicate** copies basic stats in
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read earlier project and patch versions. New saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions, spells and imported sprite animations are future work.
+Both applications read earlier project and patch versions. Projects with embedded sheets use schema 4 and scenario patches with sheets use version 6. Without artwork, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions and spells are future work.
 
 ## ChkForge
 

@@ -2,6 +2,19 @@
 
 This repository starts from [Godot 4.8 stable](https://github.com/godotengine/godot/tree/6b1d9928daae3867beddb1110a99468b4b09cf34). The upstream workflows are parked in `.github/upstream-workflows`. The native `RTSScenario` class in [modules/lorewars](../modules/lorewars) validates and reads CHK dimensions, terrain and placements. It also supplies deterministic grid routing. The [studio](studio) includes a GDScript fallback for stock Godot.
 
+## Desktop sprites
+
+[Sprites](studio/sprites.gd) validates the optional sprite library on the project or patch object catalog. Standalone schema 4 and scenario patch version 6 require this library. Version 6 keeps the version 3 object graph plus optional `added` and `retail` rows. Without sheets the original schema is retained. [Afterglow](examples/Afterglow.lorewars) exercises all four object categories.
+
+Each sheet carries a numeric ID, display name and a base64 PNG. The loader bounds bytes, header dimensions and total pixels before decoding. Paths never enter the project. Each clip is unique by object ID and state. Its zero-based source cell is `first + direction * count + frame`. The editor displays first frames starting at one. The frame clock uses 24 simulation ticks per second. Construction maps the remaining build time to a single traversal. Attack, death, weapon and research effects use the existing simulation events. The view bounds transient effects to 512 and clears them on restart.
+
+Run the editor and playback checks with stock Godot or use the native runner described below.
+
+```sh
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_sprites.gd"
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_animations.gd" -- "$PWD/rts/examples/Afterglow.lorewars"
+```
+
 ## Shared skirmish runtime
 
 Both programs use the same desktop template, the same gameplay scripts and the same Python reader. The packager builds two PCKs. In the player pack the main scene points to the game lobby. The player reuses the local source selector from the editor and hides editing controls. Launch the lobby from a source checkout with `godot --path rts/studio res://player.tscn`. Pass `-- --training --zerg`, `-- --training --terran`, `-- --training --protoss` or `-- /absolute/path/to/project.lorewars` to the player for direct launch.

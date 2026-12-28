@@ -45,6 +45,8 @@ if __name__ == "__main__":
     run(args.binary, "check_objects.gd")
     run(args.binary, "check_editor.gd")
     run(args.binary, "check_retail.gd")
+    run(args.binary, "check_sprites.gd")
+    run(args.binary, "check_animations.gd", [ROOT / "examples/Afterglow.lorewars"])
     if args.assets:
         import getpass
         phrase = getpass.getpass("Game Assets password ")
