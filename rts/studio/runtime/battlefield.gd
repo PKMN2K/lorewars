@@ -404,7 +404,7 @@ func _draw() -> void:
 	for marker in sim.markers:
 		if sim.seen[marker[1]] and art!=null and art.frames.has(marker[0]):
 			var frame: Rect2=art.frames[marker[0]]
-			var size := frame.size*scale_px/16.0
+			var size := frame.size*scale_px/float(art.tile_pixels)
 			draw_texture_rect_region(art.units,Rect2(pos_at(marker[1])-size/2,size),frame)
 	for air in [false,true]:
 		for a in sim.actors:
@@ -603,7 +603,7 @@ func draw_actor(a: Dictionary) -> void:
 		draw_circle(c+Vector2(0,s*0.44),2.5,color)
 	elif art!=null and art.frames.has(id):
 		var src: Rect2=art.frames[id]
-		var size := src.size*s/16.0
+		var size := src.size*s/float(art.tile_pixels)
 		var tint := Color(1,1,1,0.6) if a.left else Color.WHITE
 		draw_texture_rect_region(art.units,Rect2((c-size/2).round(),size),src,tint)
 	elif a.resource:

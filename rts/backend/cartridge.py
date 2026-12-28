@@ -178,9 +178,18 @@ def read_map(fetch, member, key):
 
 
 def request(command, path, member=None, password=None):
+    if command in ("catalog", "read") and Path(path).suffix.lower() == ".iso":
+        import pcdisc
+        return pcdisc.request(command, Path(path), member, describe)
     if command == "download":
         assets.download(path)
         return dict(revision=rom_info.NTSC_U_SHA1, installed=True)
+    if command in ("assets", "scenario") and Path(path).suffix.lower() in (".001", ".zip"):
+        import pcsource
+        if pcsource.which(Path(path)) or Path(path).suffix == ".001":
+            return pcsource.request(command, Path(path), member, password, describe)
+        import pcassets
+        return pcassets.request(command, Path(path), member, password, describe)
     if command in ("assets", "scenario"):
         with assets.Project(path, password, rom_info.NTSC_U_SHA1) as project:
             if command == "assets":

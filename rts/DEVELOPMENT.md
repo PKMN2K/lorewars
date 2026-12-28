@@ -190,6 +190,24 @@ The native runner executes editor, runtime, Retail Units, sprite, ability, custo
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 
+## PC input tests
+
+The PC reader uses the [pinned StormLib builds and path list](backend/disc_lib/NOTICE.md). It runs in the Python backend. The native editor and player share the source picker, the bridge and the 32-pixel PC tile renderer. The N64 renderer uses 16-pixel tiles. The PC archives, disc images and passwords stay on the local machine.
+
+The Python suite includes synthetic PC format and split archive tests. For optional integration tests, pass the two supported local discs in StarCraft, Brood War order. Keep them in one folder for the shared artwork.
+
+```sh
+python3 -B rts/tests/run_native.py /path/to/lorewars --pc-iso "$SC" "$BW"
+```
+
+Use `--pc-archives` with the two Data ZIPs or first multipart files to exercise the local password prompt. The runner asks for the password on the terminal. The tests open campaign and multiplayer scenarios, check terrain and unit tables, save and reload edits, verify undo, start skirmishes and check the cartridge export guard.
+
+For a separate pass over a private folder of flat CHK files, run the following command. Each scenario is checked for an exact round trip and an editable terrain patch.
+
+```sh
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_all.gd" -- "$CHK_DIR"
+```
+
 ## Desktop packaging
 
 Use SCons and the platform toolchain documented by Godot. Build a release template from this tree, including the native module. For example, use the following Linux x64 build.
@@ -208,6 +226,16 @@ python3 rts/package.py windows bin/godot.windows.template_release.x86_64.llvm.ex
 ```
 
 Each package contains both LoreWars and StarCraft64X. The packager uses an explicit file list and verifies dependencies against SHA-256 hashes. It requires a new output folder. The launch builds use the compatibility renderer, the fallback text server and the desktop template. The source project can also run inside the full Godot editor.
+
+### Build the desktop installer
+
+The [installer](preview/LoreWars-PC.zip) carries the updated program packs, examples and backend files for both platforms. For each platform it reuses the verified native runtime from [v0.1.0](https://github.com/PKMN2K/lorewars/releases/tag/v0.1.0) and checks every file in the assembled installation.
+
+To refresh it, use the original release executables as the templates for `rts/package.py` without stripping them again. Put the two unmodified v0.1.0 ZIPs in `releases` and use fresh output folders named `dist/LoreWars-PC-Windows-x64` and `dist/LoreWars-PC-Linux-x64`. Run the generator before launching either build so no caches enter the package.
+
+```sh
+python3 -B rts/preview/make_installer.py dist releases
+```
 
 ## Licenses
 

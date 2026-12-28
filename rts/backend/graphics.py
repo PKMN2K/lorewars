@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Render the local N64 tile and unit graphics to in-memory, indexed PNGs."""
+"""Render the local N64 and PC tile and unit graphics to in-memory, indexed PNGs."""
 from base64 import b64encode
 import struct
 import zlib
@@ -33,29 +33,31 @@ def rgb_palette(data):
                  for (value,) in struct.iter_unpack(">H", data) for shift in (11, 6, 1))
 
 
-def terrain(vr4, vx4, cv5):
-    # N64 minitiles are 4x4. A group holds 16 little-endian megatile IDs
+def terrain(vr4, vx4, cv5, *, mini=4):
+    # Minitiles are 4x4 on N64 and 8x8 on PC. A group holds 16 little-endian megatile IDs
     # after 20 bytes of terrain metadata. Each VX4 reference has a flip bit.
-    if (not vr4 or len(vr4) % 16 or not vx4 or len(vx4) % 32 or not cv5
+    if (mini not in (4, 8) or not vr4 or len(vr4) % (mini * mini) or not vx4 or len(vx4) % 32 or not cv5
             or len(cv5) % 52 or len(vx4) > 65536 * 32 or len(cv5) > 4096 * 52):
         raise ValueError("Invalid terrain tables")
     table = b"".join(cv5[i+20:i+52] for i in range(0, len(cv5), 52))
     count = len(vx4) // 32
     if any(tile >= count for (tile,) in struct.iter_unpack("<H", table)):
         raise ValueError("Invalid terrain group index")
-    pixels = bytearray(WIDTH * 16 * ((count + 63) // 64))
+    size = mini * 4
+    cols = WIDTH // size
+    pixels = bytearray(WIDTH * size * ((count + cols - 1) // cols))
     for index, refs in enumerate(struct.iter_unpack("<16H", vx4)):
-        origin = (index // 64 * WIDTH + index % 64) * 16
+        origin = (index // cols * WIDTH + index % cols) * size
         for slot, ref in enumerate(refs):
-            source = (ref >> 1) * 16
-            if source + 16 > len(vr4):
+            source = (ref >> 1) * mini * mini
+            if source + mini * mini > len(vr4):
                 raise ValueError("Invalid minitile")
-            dest = origin + ((slot // 4) * WIDTH + slot % 4) * 4
-            for _ in range(4):
-                line = vr4[source:source + 4]
-                pixels[dest:dest + 4] = line[::-1] if ref & 1 else line
+            dest = origin + ((slot // 4) * WIDTH + slot % 4) * mini
+            for _ in range(mini):
+                line = vr4[source:source + mini]
+                pixels[dest:dest + mini] = line[::-1] if ref & 1 else line
                 dest += WIDTH
-                source += 4
+                source += mini
     return table, pixels
 
 
@@ -98,21 +100,28 @@ def first_frame(data, index=0):
 def sprite_sheet(fetch, *, sources=None):
     # Resolve the first image through units -> flingy -> sprites -> images.
     images, units, flingy, sprites = [fetch(f"00C/{i:03X}") for i in range(4)]
+    def resolve(kind):
+        sprite = struct.unpack_from("<H", flingy, units[kind] * 2)[0]
+        image = struct.unpack_from("<H", sprites, sprite * 2)[0]
+        grp = struct.unpack_from("<I", images, image * 4)[0] - 1
+        return f"{13 + grp // 256:03X}/{grp % 256:03X}" if 0 <= grp < 929 else None
+    return pack_sprites(resolve, fetch, sources)
+
+
+def pack_sprites(resolve, fetch, sources=None):
     lookup = {}
     rects = {}
     pixels = bytearray()
     x = y = bottom = 0
     for kind in range(228):
-        sprite = struct.unpack_from("<H", flingy, units[kind] * 2)[0]
-        image = struct.unpack_from("<H", sprites, sprite * 2)[0]
-        grp = struct.unpack_from("<I", images, image * 4)[0] - 1
-        if not 0 <= grp < 929:
+        grp = resolve(kind)
+        if not grp:
             continue
         if grp not in rects:
-            data = fetch(f"{13 + grp // 256:03X}/{grp % 256:03X}")
             try:
+                data = fetch(grp)
                 w, h, frame = first_frame(data)
-            except (struct.error, ValueError, IndexError):
+            except (struct.error, ValueError, IndexError, KeyError):
                 continue  # A non-GRP or overlay-only object keeps its marker.
             if x + w > WIDTH:
                 y, x = bottom, 0
@@ -124,7 +133,7 @@ def sprite_sheet(fetch, *, sources=None):
             rects[grp] = [x, y, w, h]
             x += w
         if sources is not None:
-            sources[kind] = f"{13 + grp // 256:03X}/{grp % 256:03X}"
+            sources[kind] = grp
         lookup[str(kind)] = rects[grp]
     return lookup, pixels
 

@@ -399,6 +399,16 @@ $RECYCLE.BIN/
 
 # lorewars local data, editor cache and builds
 /rts/local/
+# Local PC discs and asset archives
+*.[iI][sS][oO]
+*.[iI][sS][oO].7z.*
+StarCraft-Data.zip
+BroodWar-Data.zip
+source-0[12].zip
+source-0[12].zip.[0-9][0-9][0-9]
+# Pinned desktop archive readers are shipped with their licenses.
+!/rts/backend/disc_lib/StormLib64.dll
+!/rts/backend/disc_lib/StormLibLinux.so
 /rts/studio/.godot/
 /rts/studio/*.uid
 *.lorewars

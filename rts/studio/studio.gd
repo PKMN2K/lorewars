@@ -105,6 +105,7 @@ var tiles_dialog: ConfirmationDialog
 var tile_list: ItemList
 var session_key := ""
 var pending_key := ""
+var pc_archive := ""
 var downloading := false
 var unit_palette := false
 var build_dialog: ConfirmationDialog
@@ -224,7 +225,7 @@ func _build_details(index: int) -> void:
 	build_dialog.ok_button_text = "Choose output…" if FileAccess.file_exists(rom) else "Choose US ROM…"
 
 func _show_build_dialog() -> void:
-	if map==null or map.member.is_empty() or scanning or sim!=null:
+	if map==null or not map.member.begins_with("008/") or scanning or sim!=null:
 		report("Open a cartridge map before building a ROM.",GOLD)
 		return
 	var delta: Dictionary = map.changes()
@@ -239,7 +240,7 @@ func _choose_build_file() -> void:
 	choose("build_source" if build_source.is_empty() else "build_output")
 
 func _build_rom(path: String) -> void:
-	if scanning or map==null or map.member.is_empty() or build_source.is_empty():
+	if scanning or map==null or not map.member.begins_with("008/") or build_source.is_empty():
 		return
 	if FileAccess.file_exists(path):
 		report("Choose a new filename. Existing files are protected.",RED)
@@ -260,7 +261,7 @@ func _make_asset_tools() -> void:
 	unlock = ConfirmationDialog.new()
 	unlock.title = "Game Assets"
 	unlock.confirmed.connect(_unlock)
-	unlock.canceled.connect(func(): password_field.clear())
+	unlock.canceled.connect(func(): password_field.clear(); pc_archive="")
 	var panel := VBoxContainer.new()
 	var help := Label.new()
 	help.name = "Details"
@@ -287,7 +288,25 @@ func _make_asset_tools() -> void:
 	tiles_dialog.add_child(tile_list)
 	add_child(tiles_dialog)
 
+func _pc_archive(path: String) -> void:
+	pc_archive = path
+	unlock.title = "PC Game Assets"
+	var help: Label = unlock.find_child("Details",true,false)
+	help.text = "Unlock locally. Keep both archive sets together.\nThe password lasts for this session."
+	unlock.ok_button_text = "Unlock"
+	password_field.clear()
+	unlock.popup_centered(Vector2i(570,161))
+	password_field.grab_focus()
+
+func _pc_file(path: String) -> void:
+	if path.get_extension().to_lower() in ["zip","001"]:
+		confirm(_pc_archive.bind(path))
+	else:
+		confirm(start_scan.bind(path,""))
+
 func _assets() -> void:
+	pc_archive = ""
+	unlock.title = "Game Assets"
 	if not session_key.is_empty():
 		_show_catalog()
 		return
@@ -303,13 +322,15 @@ func _unlock() -> void:
 	if password_field.text.is_empty():
 		report("Enter the Game Assets password to unlock the maps.",GOLD)
 		return
-	var path := Bridge.local_assets()
+	var path := pc_archive if not pc_archive.is_empty() else Bridge.local_assets()
 	pending_key = password_field.text
 	password_field.clear()
-	downloading = not FileAccess.file_exists(path.path_join("Catalog.zip"))
+	downloading = pc_archive.is_empty() and not FileAccess.file_exists(path.path_join("Catalog.zip"))
+	pc_archive = ""
 	start_scan(path,"")
 
 func clear_source() -> void:
+	pc_archive = ""
 	session_key = ""
 	pending_key = ""
 	catalog_rom = ""
@@ -383,7 +404,7 @@ func _exit_tree() -> void:
 
 func confirm(callback: Callable) -> void:
 	if scanning:
-		report("Wait for the cartridge scan to finish.",GOLD)
+		report("Wait for the scan to finish.",GOLD)
 	elif dirty:
 		pending = callback
 		guard.popup_centered()
@@ -603,10 +624,11 @@ func rebuild() -> void:
 		queue_redraw()
 		return
 	if sim==null:
-		put_button("New",220,18,65,func(): confirm(_new_project))
-		put_button("Open",293,18,72,func(): choose("open"))
-		put_button("Game Assets",373,18,106,_assets,true)
-		put_button("ROM",486,18,50,func(): choose("rom"))
+		put_button("New",186,18,51,func(): confirm(_new_project))
+		put_button("Open",243,18,59,func(): choose("open"))
+		put_button("Game Assets",308,18,103,_assets,true)
+		put_button("ROM",417,18,48,func(): choose("rom"))
+		put_button("PC ISO",471,18,65,func(): choose("iso")).tooltip_text="Open a PC ISO or encrypted Data ZIP. Keep both games together for shared art."
 		put_button("Save patch" if map!=null else "Save",543,18,109,save)
 		put_button("Undo",665,18,68,history.bind(false))
 		put_button("Redo",741,18,68,history.bind(true))
@@ -664,7 +686,7 @@ func rebuild() -> void:
 			if not object_index.has(overlay_id):
 				overlay_id=-1
 			var build_button := put_button("Build N64 ROM",853,86,173,_show_build_dialog,true,32)
-			build_button.disabled = map.member.is_empty()
+			build_button.disabled = not map.member.begins_with("008/")
 			build_button.tooltip_text = "Open a verified cartridge map first." if build_button.disabled else "Build a private retail or homebrew cartridge image."
 			put_button("Load patch",891,18,114,func(): choose("patch"))
 			var copy := put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
@@ -919,6 +941,9 @@ func choose(mode: String) -> void:
 			dialog.add_filter("*.n64,*.z64,*.v64","N64 cartridge image")
 			var prefix: String=["Edited-","LoreWars-","Expanded-"][build_mode.selected]
 			dialog.current_file = prefix+map.title.validate_filename()+".n64"
+		"iso":
+			dialog.title = "StarCraft or Brood War  /  Open a PC ISO, Data ZIP or first source part"
+			dialog.add_filter("*.iso,*.ISO,*.zip,*.ZIP,*.001","PC ISO, ZIP or first source part")
 		"rom","build_source":
 			dialog.title = "Open StarCraft 64 USA cartridge"
 			dialog.add_filter("*.z64,*.n64,*.v64,*.zip","Nintendo 64 images or ZIP")
@@ -971,18 +996,22 @@ func _file_chosen(path: String) -> void:
 			choose.call_deferred("build_output")
 		"build_output": _build_rom(path)
 		"rom": confirm(start_scan.bind(path,""))
+		"iso": _pc_file(path)
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
 	if paths.is_empty() or (campaign_dialog!=null and (campaign_dialog.visible or campaign_dialog.preview!=null)) or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
+	if paths[0].get_file().to_lower() in ["starcraft-data.zip","broodwar-data.zip","source-01.zip","source-02.zip","source-01.zip.001","source-02.zip.001"]:
+		_pc_file(paths[0])
+		return
 	match paths[0].get_extension().to_lower():
-		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
+		"z64","v64","n64","zip","iso": confirm(start_scan.bind(paths[0],""))
 		"lorewars","chk": confirm(load_file.bind(paths[0]))
 		"lwpatch":
 			if map!=null:
 				confirm(_load_patch.bind(paths[0]))
-		_: report("Drop a ROM or its ZIP, raw CHK map or lorewars project.",GOLD)
+		_: report("Drop a PC ISO, ROM or ZIP, raw CHK map or LoreWars project.",GOLD)
 
 func load_file(path: String) -> void:
 	if path.get_extension().to_lower()=="chk":
@@ -1067,6 +1096,8 @@ func start_scan(path: String, member: String) -> void:
 	rebuild()
 	if downloading:
 		report("Downloading encrypted Game Assets from GitHub…",GOLD)
+	elif path.get_extension().to_lower()=="iso":
+		report("Reading PC disc locally…",GOLD)
 	elif not key.is_empty():
 		report("Verifying Game Assets and reading the encrypted ZIPs locally…",GOLD)
 	else:
@@ -1108,7 +1139,14 @@ func finish_scan(result: Dictionary) -> void:
 		picker.title = "Game Assets   /   Choose a scenario" if not session_key.is_empty() else "StarCraft 64   /   Choose a scenario"
 		catalog_rom = requested_rom
 		picker_info.text = "%d maps   ·   %d archive entries   ·   %d unsupported candidates" % [available_maps.size(),result.resources,result.skipped]
-		report("Game Assets unlocked. Select a map." if not session_key.is_empty() else "Verified USA cartridge. Choose a map to start editing.",BRAND)
+		if result.get("order")=="pc":
+			picker.title = result.game + "   /   Choose a scenario"
+			picker_info.text = "%d maps   ·   C  Campaign   ·   M  Multiplayer" % available_maps.size()
+			if result.has("note"):
+				picker_info.text += "   ·   " + str(result.note)
+			report("PC data opened read-only. Choose a map.",BRAND)
+		else:
+			report("Game Assets unlocked. Select a map." if not session_key.is_empty() else "Verified USA cartridge. Choose a map to start editing.",BRAND)
 		rebuild()
 		_show_catalog()
 	else:
@@ -1117,7 +1155,9 @@ func finish_scan(result: Dictionary) -> void:
 			report("Resource verification failed.",RED)
 			return
 		var atlas := Atlas.new()
-		if not atlas.decode(result.get("art",{})):
+		if result.get("order")=="pc" and result.get("basic",false):
+			atlas = null
+		elif not atlas.decode(result.get("art",{})):
 			report("Could not read terrain or sprites. The current draft is unchanged.",RED)
 			return
 		if open_scenario(bytes,display_map(result.map),requested_id):
@@ -1126,7 +1166,10 @@ func finish_scan(result: Dictionary) -> void:
 			art = atlas
 			grids = false
 			rebuild()
-			report("Right-click to sample terrain. F5 runs a skirmish. Race selection applies to open starting slots.",BRAND)
+			if result.has("note"):
+				report(result.note,GOLD)
+			else:
+				report("Right-click to sample terrain. F5 runs a skirmish. Race selection applies to open starting slots.",BRAND)
 			if standalone:
 				toggle_test()
 
@@ -1601,7 +1644,7 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 
 func draw_unit_frame(id: int,c: Vector2,side: float,tint := Color.WHITE) -> void:
 	var src: Rect2 = art.frames[id]
-	var scale_by := side/16.0
+	var scale_by := side/float(art.tile_pixels)
 	var dst := Rect2((c-src.size*scale_by*0.5).round(),src.size*scale_by)
 	var visible_dst := dst.intersection(GRID)
 	var clipped := Rect2(src.position+(visible_dst.position-dst.position)/scale_by,visible_dst.size/scale_by)

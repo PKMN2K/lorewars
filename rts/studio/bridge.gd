@@ -69,6 +69,14 @@ static func run(rom: String, member: String, script: String, password := "", dow
 		var packet = JSON.parse_string(output.get_string_from_utf8())
 		if packet is Dictionary and packet.has("error"):
 			return packet
-		if packet is Dictionary and packet.get("revision") == Cart.USA:
+		if not packet is Dictionary:
+			continue
+		if action in ["read","catalog"] and rom.get_extension().to_lower()=="iso":
+			if packet.get("order")=="pc" and packet.get("revision") in ["pc-iso-v1-SC","pc-iso-v1-BW"]:
+				return packet
+		elif action in ["assets","scenario"] and rom.get_extension().to_lower() in ["zip","001"]:
+			if packet.get("order")=="pc" and packet.get("revision") in ["pc-data-v1-SC","pc-data-v1-BW","pc-source-v1-SC","pc-source-v1-BW"]:
+				return packet
+		elif packet.get("revision") == Cart.USA:
 			return packet
 	return {"error":"The reader could not start. Check Python 3.10+ and the backend folder."}

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Run the same GDScript tests inside a release template with a temporary PCK."""
 import argparse
+import getpass
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,6 +40,10 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--assets", type=Path)
     parser.add_argument("--rom", type=Path)
+    parser.add_argument("--pc-iso", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
+                        help="Test two local PC ISO images")
+    parser.add_argument("--pc-archives", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
+                        help="Test two local PC Data ZIPs or source archives")
     args = parser.parse_args()
     run(args.binary)
     run(args.binary, "check_runtime.gd")
@@ -55,9 +60,14 @@ if __name__ == "__main__":
     run(args.binary, "check_triggers.gd", [ROOT / "examples/Last-Crossing.lorewars"])
     run(args.binary, "check_campaign.gd", [ROOT / "examples/Vesper-Signal.lwcampaign"])
     if args.assets:
-        import getpass
         phrase = getpass.getpass("Game Assets password ")
         paths = [args.assets.resolve()]
         if args.rom:
             paths.append(args.rom.resolve())
         run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())
+    if args.pc_iso:
+        run(args.binary, "check_pc.gd", [path.resolve() for path in args.pc_iso])
+    if args.pc_archives:
+        phrase = getpass.getpass("PC archive password ")
+        run(args.binary, "check_pc.gd", [path.resolve() for path in args.pc_archives],
+            (phrase + "\n").encode())

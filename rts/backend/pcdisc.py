@@ -1,0 +1,235 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Read the two supported PC discs locally, without running their installers."""
+from contextlib import ExitStack
+import hashlib
+from pathlib import Path
+import struct
+import tempfile
+
+import graphics as gfx
+from mpq_reader import Archive
+
+DISCS = {
+    "SC": ("StarCraft", b"STARCRAFT", 668573696, "ac1902f768215b34d24ce17a7052c5c0ea9e62e4839670a31b7559c9b1f3ce40"),
+    "BW": ("Brood War", b"BROODWAR", 650532864, "d34df5ccd8f87b1b721e42ffa8e6293ab81f48001e644188c5a661585dbaa5e8"),
+}
+TILES = ("badlands", "platform", "install", "ashworld", "jungle", "desert", "ice", "twilight")
+WEAPON_FIELDS = (2, 4, 1, 2, 4, 4, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 2, 2)
+MOTION_FIELDS = (2, 4, 2, 4, 1, 1, 1)
+
+
+def identify(path):
+    size = path.stat().st_size
+    if not path.is_file() or size not in {v[2] for v in DISCS.values()}:
+        raise ValueError("Choose an unpacked StarCraft or Brood War PC ISO of a supported revision.")
+    with path.open("rb") as stream:
+        stream.seek(16 * 2048)
+        sector = stream.read(72)
+        for key, (_, label, length, digest) in DISCS.items():
+            if size != length or sector[:7] != b"\x01CD001\x01" or sector[40:].rstrip(b" ") != label:
+                continue
+            stream.seek(0)
+            h = hashlib.sha256()
+            while block := stream.read(1024 * 1024):
+                h.update(block)
+            if h.hexdigest() == digest:
+                return key
+            # Accept a matching re-dump with just the seven damaged SC members
+            # replaced. Every other byte, including the archive directory, must match.
+            if key == "SC":
+                stream.seek(0)
+                h = hashlib.sha256()
+                while stream.tell() < 445479090:
+                    buf = stream.read(min(1024 * 1024, 445479090 - stream.tell()))
+                    if not buf:
+                        raise ValueError("Incomplete disc image.")
+                    h.update(buf)
+                stream.seek(467858142)
+                while block := stream.read(1024 * 1024):
+                    h.update(block)
+                if h.hexdigest() == "7f6388fe725da177950179965d5ba0451f7fab2f3d0666209d54c6aed9009e32":
+                    return key
+    raise ValueError("Unsupported PC disc revision. Select one of the original supported ISO images.")
+
+
+def companion(bw_path):
+    for path in bw_path.parent.iterdir():
+        if path.suffix.lower() != ".iso" or path == bw_path or path.is_symlink():
+            continue
+        try:
+            if path.stat().st_size == DISCS["SC"][2] and identify(path) == "SC":
+                return path
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def widen(data, old, new, fields):
+    if len(data) != old * sum(fields) or new < old:
+        raise ValueError("Unexpected PC data layout.")
+    result = bytearray()
+    start = 0
+    for width in fields:
+        end = start + old * width
+        result.extend(data[start:end])
+        result.extend(bytes((new - old) * width))
+        start = end
+    return bytes(result)
+
+
+def tables(fetch):
+    u, f, w = (fetch("arr/" + n + ".dat") for n in ("units", "flingy", "weapons"))
+    if len(u) == 19192:
+        # 1.00 has no per-weapon hit counts or expansion-only byte.
+        # Normalize just the preview tables. Original DATs are never patched.
+        def attack(start):
+            ids = u[start:start+228]
+            return ids.replace(b"\x64", b"\x82") + bytes(int(x != 100) for x in ids)
+        u = u[:5892] + attack(5892) + attack(6120) + u[6348:-456] + bytes(228) + u[-456:]
+        f = widen(f, 184, 209, MOTION_FIELDS)
+        w = widen(w, 100, 130, WEAPON_FIELDS)
+    if (len(u), len(f), len(w)) != (19876, 3135, 5460):
+        raise ValueError("Unsupported PC unit, weapon or movement layout.")
+    return u, f, w
+
+
+def sprites(fetch, units, motion):
+    image, sprite, strings = (fetch("arr/" + n) for n in ("images.dat", "sprites.dat", "images.tbl"))
+    count = struct.unpack_from("<H", strings)[0]
+
+    def resolve(kind):
+        index = struct.unpack_from("<H", motion, units[kind] * 2)[0]
+        picture = struct.unpack_from("<H", sprite, index * 2)[0]
+        entry = struct.unpack_from("<I", image, picture * 4)[0]
+        if not 1 <= entry <= count:
+            return None
+        start = struct.unpack_from("<H", strings, entry * 2)[0]
+        end = strings.find(b"\0", start)
+        if end <= start:
+            return None
+        return "unit/" + strings[start:end].decode("latin1").replace("\\", "/").lower()
+
+    return gfx.pack_sprites(resolve, fetch)
+
+
+def render(fetch, era):
+    stem = "tileset/" + TILES[era] + "."
+    cv5, vf4, vr4, vx4, wpe = (fetch(stem + ext) for ext in ("cv5", "vf4", "vr4", "vx4", "wpe"))
+    if len(wpe) != 1024 or len(vf4) != len(vx4):
+        raise ValueError("Unexpected PC terrain layout.")
+    palette = b"".join(wpe[i:i+3] for i in range(0, 1024, 4))
+    table, floor = gfx.terrain(vr4, vx4, cv5, mini=8)
+    u, f, w = tables(fetch)
+    frames, shapes = sprites(fetch, u, f)
+    play = dict(units=gfx.encoded(u), motion=gfx.encoded(f), weapons=gfx.encoded(w),
+                flags=gfx.encoded(vf4), groups=gfx.encoded(cv5[2::52]))
+    return dict(play=play, tile_pixels=32, table=gfx.encoded(table),
+                terrain=gfx.encoded(gfx.indexed_png(gfx.WIDTH, floor, palette)),
+                frames=frames, names=gfx.unit_labels(fetch("rez/stat_txt.tbl")),
+                units=gfx.encoded(gfx.indexed_png(gfx.WIDTH, shapes, palette, alpha=True)))
+
+
+def layers(stack, folder, disc, key, base_path):
+    def add(arc, name):
+        target = folder / (name + ".mpq")
+        target.write_bytes(arc.read(("v105/" if name == "patch_rt" else "files/") + target.name))
+        return stack.enter_context(Archive(target, False))
+
+    archives = []
+    if key == "BW":
+        archives.extend((add(disc, "patch_rt"), add(disc, "broodat")))
+        if base_path:
+            archives.append(add(stack.enter_context(Archive(base_path, False)), "stardat"))
+    else:
+        archives.append(add(disc, "stardat"))
+
+    def fetch(name):
+        for source in archives:
+            try:
+                return source.read(name)
+            except KeyError:
+                pass
+        raise KeyError(name)
+
+    return fetch
+
+
+def candidates(entries, key):
+    for item in entries:
+        name = item.path.lower()
+        if name.startswith("campaign/") and name.endswith("/staredit/scenario.chk"):
+            cat = "C"
+        elif name.startswith("multimaps/") and name.endswith((".scm", ".scx")):
+            cat = "M"
+        else:
+            continue
+        yield f"{key}-{cat}{item.block:04d}", item
+
+
+def read_chk(disc, item, folder):
+    data = disc.read(item, 16 * 1024 * 1024)
+    if item.path.lower().endswith(".chk"):
+        return data
+    tmp = folder / "multiplayer.map"
+    tmp.write_bytes(data)
+    with Archive(tmp, False) as arc:
+        return arc.read("staredit/scenario.chk", 8 * 1024 * 1024)
+
+
+def map_info(data, item, uid, describe):
+    info = describe(data)
+    path = Path(item.path)
+    if path.suffix.lower() == ".chk":
+        mission = path.parts[-3]
+        if mission == "tutorial":
+            mission = path.parts[-4] + " tutorial"
+        name = mission.replace("exp", "").capitalize()
+        info["title"] = name + ("  /  " + info["title"] if info["title"] not in ("", "Untitled Scenario") else "")
+    elif info["title"] in ("", "Untitled Scenario"):
+        info["title"] = path.stem
+    info.update(id=uid, key=item.block, path=item.path)
+    return info
+
+
+def request(command, path, member, describe):
+    key = identify(path)
+    result = dict(order="pc", revision="pc-iso-v1-" + key, game=DISCS[key][0])
+    if command == "read" and not member:
+        raise ValueError("Choose a PC scenario.")
+    with tempfile.TemporaryDirectory(prefix="lorewars-") as temp, ExitStack() as stack:
+        folder = Path(temp)
+        disc = stack.enter_context(Archive(path))
+        entries = disc.entries()
+        maps, errors = [], []
+        for uid, item in candidates(entries, key):
+            if command == "read" and member != uid:
+                continue
+            try:
+                data = read_chk(disc, item, folder)
+                info = map_info(data, item, uid, describe)
+            except (ValueError, KeyError, struct.error, IndexError) as exc:
+                if command == "read":
+                    raise ValueError("This PC scenario could not be read.") from exc
+                errors.append(item.path)
+                continue
+            if command == "catalog":
+                maps.append(info)
+                continue
+            result.update(map=info, payload=gfx.encoded(data))
+            base = companion(path) if key == "BW" else None
+            if key == "BW" and not base and info["tileset"] < 5:
+                result.update(basic=True, note="Place the StarCraft ISO beside Brood War and reopen for terrain and sprites.")
+            else:
+                fetch = layers(stack, folder, disc, key, base)
+                result["art"] = render(fetch, info["tileset"])
+                if key == "BW" and not base:
+                    result.update(note="Shared sprites need the StarCraft ISO in this folder. Missing units use markers.")
+            return result
+        if command == "read":
+            raise ValueError("This map ID does not belong to the selected disc.")
+        result.update(maps=maps, resources=len(entries), skipped=len(errors), unreadable=errors)
+        if errors:
+            result["note"] = "Unreadable  /  " + ", ".join(Path(p).parts[-3] if p.endswith(".chk") else Path(p).stem for p in errors[:3])
+        elif key == "BW":
+            result["note"] = "Keep the StarCraft ISO in this folder for shared art."
+        return result

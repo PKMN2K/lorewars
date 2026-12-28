@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Synthetic checks. No disc, native reader or copyrighted game data required."""
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+import cartridge
+import graphics
+import pcdisc
+from mpq_reader import Item, _Found, _find_data_type
+
+
+class PCTests(unittest.TestCase):
+    def test_find_data_for_each_bundled_stormlib(self):
+        # Both are x64, but their file name buffers have different lengths.
+        # A shifted block index makes otherwise distinct scenarios look identical.
+        for platform, start in (("win32", 264), ("linux", 1024)):
+            with self.subTest(platform=platform):
+                record = _find_data_type(platform)
+                self.assertEqual(record.base.offset, start)
+                buf = bytearray(4096)
+                buf[:9] = b"map.scx\0\0"
+                struct.pack_into("<Q8I", buf, start, 0, 7, 488, 17902, 1, 8695, 0, 0, 1033)
+                row = record.from_buffer_copy(buf)
+                self.assertEqual(row.name, b"map.scx")
+                self.assertEqual((row.block, row.size, row.locale), (488, 17902, 1033))
+        self.assertEqual(_Found.block.offset, 276 if sys.platform == "win32" else 1036)
+
+    def test_map_ids_are_source_bound(self):
+        items = [Item("campaign/team/tutorial/staredit/scenario.chk", 123, 10),
+                 Item("multimaps/addon/test.scx", 50, 20),
+                 Item("files/dummy.exe", 1, 31), Item("other/stray.scm", 1, 40)]
+        self.assertEqual([x for x, _ in pcdisc.candidates(items, "BW")], ["BW-C0010", "BW-M0020"])
+        self.assertEqual([x for x, _ in pcdisc.candidates(items, "SC")], ["SC-C0010", "SC-M0020"])
+
+    def test_wrong_iso_is_rejected_before_native_load(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "empty.ISO"
+            path.write_bytes(bytes(65536))
+            with self.assertRaises(ValueError):
+                cartridge.request("catalog", path)
+
+    def test_pc_minitile_and_row_stride(self):
+        group = bytes(20) + struct.pack("<16H", 32, *([0] * 15))
+        refs = struct.pack("<16H", 0, 1, *([0] * 14))
+        table, pixels = graphics.terrain(bytes(range(64)), bytes(32 * 32) + refs, group, mini=8)
+        self.assertEqual(table[:2], b"\x20\x00")
+        start = 32 * graphics.WIDTH
+        self.assertEqual(bytes(pixels[start:start+16]), bytes(range(8)) + bytes(range(7, -1, -1)))
+        self.assertEqual(len(pixels), 64 * graphics.WIDTH)
+        with self.assertRaises(ValueError):
+            graphics.terrain(bytes(16), refs, bytes(52), mini=8)
+
+    def test_columns_do_not_shift(self):
+        self.assertEqual(pcdisc.widen(b"abcdef", 2, 3, [1, 2]), b"ab\0cdef\0\0")
+        with self.assertRaises(ValueError):
+            pcdisc.widen(b"a", 2, 3, [1])
+        old = bytearray(19192)
+        old[5892], old[6120] = 4, 100
+        old[14404] = 50
+        original = bytes(old)
+        data = {"arr/units.dat": original, "arr/flingy.dat": bytes(2760), "arr/weapons.dat": bytes(4200)}
+        u, f, w = pcdisc.tables(data.__getitem__)
+        self.assertEqual((len(u), len(f), len(w)), (19876, 3135, 5460))
+        self.assertEqual((u[5892], u[6120], u[6348], u[6576], u[14860]), (4, 1, 130, 0, 50))
+        self.assertEqual(data["arr/units.dat"], original)
+
+
+if __name__ == "__main__":
+    unittest.main()

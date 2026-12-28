@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Reuse the editor's read-only ROM/ZIP scanner, map picker and local file handlers.
+# Reuse the editor's read-only ROM/ZIP/ISO scanner, map picker and local file handlers.
 # The standalone entry point exposes no map editing or write commands.
 extends "studio.gd"
 
@@ -36,7 +36,8 @@ func rebuild() -> void:
 			put_button(["Zerg","Terran","Protoss","Vesper"][i],104+i*117,299,111,choose_race.bind(i),race==i,41)
 		put_button("Start training match",104,365,462,practice,true,50)
 		put_button("Open Game Assets",713,250,433,_assets,true,45)
-		put_button("Choose ROM or ZIP",713,310,433,func(): choose("rom"),false,45)
+		put_button("Choose ROM or ZIP",713,310,212,func(): choose("rom"),false,45)
+		put_button("Open PC ISO",934,310,212,func(): choose("iso"),false,45)
 		put_button("Open project or CHK",713,370,433,func(): choose("open"),false,45)
 		if map==null and project.has("factions"):
 			put_button("Play project again",713,432,230,toggle_test)

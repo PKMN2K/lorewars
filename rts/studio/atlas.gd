@@ -2,6 +2,7 @@
 extends RefCounted
 
 const ERA := ["Badlands","Space Platform","Installation","Ashworld","Jungle","Desert","Ice","Twilight"]
+var tile_pixels := 16
 var terrain: ImageTexture
 var units: ImageTexture
 var frames := {}
@@ -18,6 +19,9 @@ static func texture(data: String) -> ImageTexture:
 	return ImageTexture.create_from_image(image)
 
 func decode(data: Dictionary) -> bool:
+	tile_pixels = int(data.get("tile_pixels",16))
+	if tile_pixels not in [16,32]:
+		return false
 	terrain = texture(data.get("terrain",""))
 	units = texture(data.get("units",""))
 	table = Marshalls.base64_to_raw(data.get("table",""))
@@ -46,4 +50,7 @@ func tile(id: int) -> Rect2:
 	if id<0 or id*2+2>table.size():
 		return Rect2()
 	var idx := table.decode_u16(id*2)
-	return Rect2(idx%64*16,idx/64*16,16,16)
+	var columns := 1024 / tile_pixels
+	if idx >= columns * (terrain.get_height() / tile_pixels):
+		return Rect2()
+	return Rect2(idx%columns*tile_pixels,idx/columns*tile_pixels,tile_pixels,tile_pixels)

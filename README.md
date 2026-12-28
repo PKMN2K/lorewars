@@ -4,7 +4,11 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 **[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
 
-**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/triggers-preview/rts/preview/LoreWars-Triggers.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/main/rts/preview/LoreWars-PC.zip)**. Extract the whole folder. Run `Install-Windows.cmd` on Windows or `python3 install.py` on Linux. The installer downloads the original v0.1.0 runtime, checks its hash and installs the editor and player in a new folder. [Offline setup](rts/preview/README.txt) is also supported.
+
+Select **PC ISO** in LoreWars or **Open PC ISO** in StarCraft 64X to [open local StarCraft and Brood War PC discs or matching encrypted archives](rts/README.md#open-a-starcraft-or-brood-war-pc-disc). Place both games together for shared artwork. PC map editing supports patches, CHK copies and skirmish testing. PC game data stays separate from this download.
+
+Open [Amber Ford](rts/examples/Amber-Ford.lorewars) and press **F10** to edit [harvesting rules and custom resources](rts/README.md#harvesting-and-custom-resources). Press **Ctrl+F11** to open the [Campaign Editor](rts/README.md#campaign-editor) and try [Vesper Signal](rts/examples/Vesper-Signal.lwcampaign).
 
 Open [Last-Crossing.lorewars](rts/examples/Last-Crossing.lorewars) and press **F12** for the [Trigger Editor](rts/README.md#trigger-editor). Set objectives, order reinforcements and design victory or defeat conditions. Press **F5** to defend the Outpost for one minute. Reach the southern bridge for air support. The mission works without a cartridge.
 

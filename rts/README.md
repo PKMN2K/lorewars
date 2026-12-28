@@ -2,6 +2,30 @@
 
 LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCraft 64X player share a skirmish simulation. This preview supports Windows and Linux x64.
 
+## Open a StarCraft or Brood War PC disc
+
+1. Extract this desktop package. Keep its executable, PCK and backend folder together. On Linux, install Python 3.10 or later. Windows includes Python.
+2. If the disc arrived in two pieces, keep both halves together and use 7-Zip to extract the file ending in .7z.001. Repeat for the second disc. Put both unpacked ISO files in one folder. The names can change.
+3. Run **lorewars.exe** on Windows or **./lorewars** on Linux. Click **PC ISO**, select either image and choose a campaign (C) or multiplayer (M) map. You can also drop one ISO on the editor. StarCraft 64X offers the same picker under **Open PC ISO**.
+4. Use **Save patch** to keep an editable set of changes. To reopen it, select the same disc and map, then **Load patch**. **Save CHK copy** writes a separate scenario for edits that fit the original format. A standalone CHK needs its source disc for original artwork. **Maps** returns to the current disc list.
+5. **F5** starts a LoreWars skirmish. PC campaign scripts, original AI, cutscenes and original game executable behavior are outside the skirmish simulator. The unit palette uses static frames. **Build N64 ROM** requires an N64 source.
+
+Only the two supported English disc editions and a matching repair of the damaged region of the base disc are recognized. The reader checks the disc signature and bytes before opening its archives read-only. It never launches an installer or writes to a disc. A temporary directory holds the nested archives during a read and is removed at the end of the operation. No internet connection or archive password is needed for PC ISO mode.
+
+Brood War checks its own folder for a verified StarCraft ISO. It uses its own update and expansion resources first, then the base game for shared artwork. With only the expansion available, base-terrain maps open with colored tiles and missing sprites use markers. The map list reports unreadable entries and leaves those entries out. The two supplied copies yield 96 and 180 usable scenarios. The first Protoss map on the supplied StarCraft copy is unreadable.
+
+### Local encrypted disc archives
+
+If you already have the matching multipart archives, open **PC ISO** and select **source-01.zip.001** for StarCraft or **source-02.zip.001** for Brood War. Enter the archive password locally. You can also drag the first part onto either desktop program. Keep all 101 parts of the first set and all 102 parts of the second together for shared artwork. A byte-for-byte joined source-01.zip or source-02.zip works too.
+
+The desktop downloads exclude PC game data. The reader verifies each part against the bundled manifest and checks the extracted image before parsing. A newly compressed ZIP will have different fingerprints. Allow 1.5 GiB of temporary disk space. The temporary images are removed when each read finishes. Lock clears the session password. The original images remain unchanged, including the damaged region on the first disc.
+
+### Smaller option for local storage
+
+Place **StarCraft-Data.zip** and **BroodWar-Data.zip** together, keeping their original names. Leave both ZIPs closed. Choose **PC ISO** and select either Data ZIP, or drag the ZIP onto the editor. Enter the existing LoreWars Game Assets password. **Game Assets** reopens the unlocked map list. **Lock** clears the session. The editor checks each package before reading its contents in memory.
+
+The two Data ZIPs are sufficient for PC map editing. Matching disc and ZIP scenarios share patch IDs. Music and Movies are separate optional media exports. When no package is unlocked, **Game Assets** still opens the StarCraft 64 archives.
+
 ## Play a skirmish
 
 1. Extract the whole package. Keep both executables, their two matching PCK files and the backend together. Linux needs Python 3.10+ for the cartridge reader. Windows includes its own Python runtime.

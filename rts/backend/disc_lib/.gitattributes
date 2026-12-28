@@ -1,0 +1,4 @@
+*.dll binary
+*.so binary
+Listfile.txt -text -diff
+StormLib-license.txt -text -diff
