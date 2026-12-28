@@ -20,6 +20,26 @@ The session owns actor state. Commands reference stable actor IDs. Time advances
 
 The [US instruction booklet](https://nintendo64.pl/wp-content/uploads/StarCraft-64-USA.pdf) documents the 18-unit selection, grouped orders, automatic harvesting, five-place queues, rally points and Master Build routing. The [MappingCoreLib layouts](https://github.com/TheNitesWhoSay/Chkdraft/tree/fc6c77856c528d959cabdc9b2aa27732128f6d8b) informed the CHK, DAT, CV5 and VF4 readers. [Mining](https://liquipedia.net/starcraft/Mining) and [larva production](https://liquipedia.net/starcraft/Larva_%28Unit%29) provide provisional Brood War frame timings. These are gameplay references. No frame-for-frame N64 equivalence is claimed. The [play guide](README.md#play-a-skirmish) lists current limits.
 
+## N64 export and validation
+
+The desktop reader accepts a single JSON line on its existing pipe, or a saved patch through `--patch`. It loads an exact normalized NTSC-U revision for either target and checks the scenario key and SHA-256. Use a new local path for every output.
+
+```sh
+python3 -IB rts/backend/cartridge.py build "$ROM" 008/008 --patch "$PATCH" --output "$OUT/edited.n64"
+python3 -IB rts/backend/cartridge.py build "$ROM" 008/008 --patch "$PATCH" --target homebrew --output "$OUT/preview.z64"
+LOREWARS_TEST_ROM="$ROM" python3 -B -m unittest discover -s rts/tests -p 'test_*.py'
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_rom_build.gd" -- "$ROM" "$OUT"
+python3 -B rts/tests/audit_rom_build.py "$ROM"
+```
+
+The Godot check needs an existing empty output directory and creates private test files there. It verifies a 5 by 3 change on Tutorial 1, a type and owner change, a new worker, undo, patch reload, a desktop skirmish, both exports and overwrite protection. The optional audit recompresses all 96 scenarios and builds their homebrew data banks in memory. It tests data conversion only.
+
+The editor writes the original scenario patch schema for ordinary changes. Version 4 keeps the version 3 object catalog and adds a nonempty `added` array of `[x, y, type, owner]` records. Coordinates use CHK pixels. Each added unit receives a fresh positive class ID, default health, energy and shields, and no attachment. Existing records retain all other bytes. Both CHK exporters update the UNIT length. A matching TILE section follows MTXM edits.
+
+The retail encoder searches a bounded history for BOLT references. Shared length and distance extensions must come first for the console decoder. Encoding the same data with those extensions last can pass the offline decoder and produce a red screen in the game. Keep the ordering regression test. The rebuilt entry is decoded again before output. Longer uncompressed scenarios change the decoded size in their own directory row. Directory pointers and other payloads stay put. Every write in the normalized image is beyond the boot CRC input at 0x101000. A no-op export in the same byte order is byte-identical.
+
+See the [native runtime build and emulator notes](homebrew/README.md) for the separate RealityDevKit target.
+
 ## Object definitions
 
 [Catalog](studio/catalog.gd) validates the editable data. [Crosswind](examples/Crosswind.lorewars) is a complete schema 3 fixture. A project stores `types`, `weapons`, `upgrades`, `next_id` and `units` alongside the sector name and tiles. A version 3 patch stores those five keys under `objects` alongside the original source fingerprint and layer deltas. The patch's top-level `units` array still contains changes to native records. Object placements are arrays of type ID, owner, tile X and tile Y. Only the overlay uses absolute custom IDs on a CHK. No new ID is written to the 16-bit type field.

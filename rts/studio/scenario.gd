@@ -11,6 +11,7 @@ var original_fog := PackedByteArray()
 var locations_start := -1
 var locations := []
 var original_locations := []
+const MAX_PLACED := 700
 const MAX_FILE := 8 * 1024 * 1024
 const Catalog := preload("res://catalog.gd")
 var objects := Catalog.empty()
@@ -136,19 +137,22 @@ func changes() -> Dictionary:
 	for i in tiles.size():
 		if tiles[i] != original_tiles[i]:
 			delta.terrain.append([i,tiles[i]])
-	for i in units.size():
+	for i in original_units.size():
 		if units[i] != original_units[i]:
 			delta.units.append([i]+units[i])
+	if units.size()>original_units.size():
+		delta.version=4
+		delta.added=units.slice(original_units.size()).duplicate(true)
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or not M.integer(doc.get("version"),1,3) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,4) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
-	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > units.size():
+	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > original_units.size():
 		return false
 	if doc.version==1 and doc.has("objects"):
 		return false
-	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height,int(doc.version))
+	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height,mini(3,int(doc.version)))
 	if next_objects.is_empty():
 		return false
 	var next_tiles := original_tiles.duplicate()
@@ -161,7 +165,7 @@ func apply_changes(doc: Variant) -> bool:
 		next_tiles[int(row[0])] = int(row[1])
 	seen.clear()
 	for row in doc.units:
-		if not row is Array or row.size()!=5 or not M.integer(row[0],0,units.size()-1) or seen.has(int(row[0])):
+		if not row is Array or row.size()!=5 or not M.integer(row[0],0,original_units.size()-1) or seen.has(int(row[0])):
 			return false
 		var idx := int(row[0])
 		seen[idx] = true
@@ -171,6 +175,15 @@ func apply_changes(doc: Variant) -> bool:
 			if not M.integer(row[k+1],0,limit) and row[k+1] != original_units[idx][k]:
 				return false
 			next_units[idx][k] = int(row[k+1])
+	if doc.version==4:
+		if unit_start<=0 or not doc.get("added") is Array or doc.added.is_empty() or original_units.size()+doc.added.size()>MAX_PLACED:
+			return false
+		for row in doc.added:
+			if not row is Array or row.size()!=4 or not M.integer(row[0],0,width*32-1) or not M.integer(row[1],0,height*32-1) or not M.integer(row[2],0,227) or not M.integer(row[3],0,11):
+				return false
+			next_units.append([int(row[0]),int(row[1]),int(row[2]),int(row[3])])
+	elif doc.has("added"):
+		return false
 	var next_fog := original_fog.duplicate()
 	var next_locations := original_locations.duplicate(true)
 	if not doc.get("fog",[]) is Array or not doc.get("locations",[]) is Array or doc.get("fog",[]).size()>fog.size() or doc.get("locations",[]).size()>locations.size():
@@ -211,6 +224,27 @@ func encode() -> PackedByteArray:
 		if locations[i]!=original_locations[i]:
 			for k in 4:
 				result.encode_u32(locations_start+i*L.LOCATION_SIZE+k*4,locations[i][k])
+	if units.size()>original_units.size():
+		var start := unit_start+original_units.size()*L.UNIT_SIZE
+		var extra := PackedByteArray()
+		extra.resize((units.size()-original_units.size())*L.UNIT_SIZE)
+		var taken := {}
+		for i in original_units.size():
+			taken[source.decode_u32(unit_start+i*L.UNIT_SIZE)]=true
+		var uid := 1
+		for i in range(original_units.size(),units.size()):
+			while taken.has(uid):
+				uid+=1
+			var pos := (i-original_units.size())*L.UNIT_SIZE
+			var stock := 5000 if units[i][2]==188 else 1500 if units[i][2] in [176,177,178] else 0
+			extra.encode_u32(pos,uid)
+			extra.encode_u16(pos+L.UNIT_VALID_FIELD_FLAGS,23 if stock else 7)
+			extra.encode_u32(pos+L.UNIT_RESOURCE_AMOUNT,stock)
+			for field in [L.UNIT_HITPOINT_PERCENT,L.UNIT_SHIELD_PERCENT,L.UNIT_ENERGY_PERCENT]:
+				extra[pos+field]=100
+			uid+=1
+		result.encode_u32(unit_start-4,units.size()*L.UNIT_SIZE)
+		result=result.slice(0,start)+extra+result.slice(start)
 	for i in units.size():
 		var pos := unit_start + i*L.UNIT_SIZE
 		for k in 3:

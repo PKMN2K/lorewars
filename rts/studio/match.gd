@@ -166,6 +166,7 @@ func load_scenario(m,art,race: int) -> void:
 	start=starts.get(player,0)
 	# Place footprints first so ground units can be displaced out of them.
 	var first := -1
+	var raw: PackedByteArray=m.encode() if m.units.size()>m.original_units.size() else m.source
 	var links := {}
 	var attached_units := []
 	for building in [true,false]:
@@ -180,7 +181,6 @@ func load_scenario(m,art,race: int) -> void:
 				markers.append([k,record[1]])
 				continue
 			var pos: int=m.unit_start+36*record[0]
-			var raw: PackedByteArray=m.source
 			var flags := raw.decode_u16(pos+14)
 			var amount := raw.decode_u32(pos+20) if flags&16 else -1
 			var id := spawn(k,record[3],record[1],amount)

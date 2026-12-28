@@ -85,11 +85,18 @@ var session_key := ""
 var pending_key := ""
 var downloading := false
 var unit_palette := false
+var build_dialog: ConfirmationDialog
+var build_mode: OptionButton
+var build_note: Label
+var build_source := ""
+var building_rom := false
+var build_name := ""
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_make_asset_tools()
 	if not standalone:
+		_make_build_dialog()
 		object_dialog=ObjectDialog.new()
 		add_child(object_dialog)
 		object_dialog.applied.connect(apply_objects)
@@ -124,6 +131,70 @@ func _ready() -> void:
 	add_child(guard)
 	get_window().files_dropped.connect(_drop)
 	rebuild()
+
+func _make_build_dialog() -> void:
+	build_dialog = ConfirmationDialog.new()
+	build_dialog.title = "Build N64 ROM"
+	build_dialog.ok_button_text = "Choose output…"
+	var panel := VBoxContainer.new()
+	panel.custom_minimum_size.x = 510
+	panel.add_theme_constant_override("separation",12)
+	build_mode = OptionButton.new()
+	build_mode.add_item("Retail cartridge   ·   Edited US ROM")
+	build_mode.add_item("Homebrew   ·   RealityDevKit preview")
+	build_mode.item_selected.connect(_build_details)
+	panel.add_child(build_mode)
+	build_note = Label.new()
+	build_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(build_note)
+	var help := Label.new()
+	help.text = "Choose a new file. Your original ROM stays unchanged.\nUse Save patch separately to keep an editable copy."
+	panel.add_child(help)
+	build_dialog.add_child(panel)
+	build_dialog.confirmed.connect(_choose_build_file)
+	add_child(build_dialog)
+
+func _build_details(index: int) -> void:
+	var delta: Dictionary = map.changes()
+	var summary := "%s   ·   %d tiles changed   ·   %d units edited" % [map.title,delta.terrain.size(),delta.units.size()+delta.get("added",[]).size()]
+	var detail := "Start the original game and select this map. Edits must fit its existing compressed space."
+	if index==1:
+		detail = "Launch this map directly in the native N64 preview. Uses cartridge graphics and data. Campaign scripts and cinematics are unavailable."
+	build_note.text = summary+"\n\n"+detail
+	build_dialog.ok_button_text = "Choose output…" if FileAccess.file_exists(rom) else "Choose US ROM…"
+
+func _show_build_dialog() -> void:
+	if map==null or map.member.is_empty() or scanning or sim!=null:
+		report("Open a cartridge map before building a ROM.",GOLD)
+		return
+	var delta: Dictionary = map.changes()
+	if Catalog.has_content(map.objects) or not map.objects.units.is_empty() or not delta.fog.is_empty() or not delta.locations.is_empty():
+		report("ROMs support terrain and native units. Save a patch first, then undo fog, location or custom object edits.",GOLD)
+		return
+	_build_details(build_mode.selected)
+	build_dialog.popup_centered(Vector2i(550,294))
+
+func _choose_build_file() -> void:
+	build_source = rom if FileAccess.file_exists(rom) else ""
+	choose("build_source" if build_source.is_empty() else "build_output")
+
+func _build_rom(path: String) -> void:
+	if scanning or map==null or map.member.is_empty() or build_source.is_empty():
+		return
+	if FileAccess.file_exists(path):
+		report("Choose a new filename. Existing files are protected.",RED)
+		return
+	var target := "retail" if build_mode.selected==0 else "homebrew"
+	var build := {"target":target,"path":path,"patch":map.changes()}
+	var error := worker.start(Bridge.run.bind(build_source,map.member,Bridge.script_path(),"",false,build))
+	if error!=OK:
+		report("Could not start the ROM builder.",RED)
+		return
+	scanning = true
+	building_rom = true
+	build_name = path.get_file()
+	rebuild()
+	report("Building "+path.get_file()+" from a verified US cartridge…",GOLD)
 
 func _make_asset_tools() -> void:
 	unlock = ConfirmationDialog.new()
@@ -407,8 +478,12 @@ func rebuild() -> void:
 			put_button("Try CHK layers",1063,568,185,func(): confirm(_demo_chk))
 			put_button("Sample map",1063,611,185,func(): confirm(_sample))
 		else:
+			unit_idx=clampi(unit_idx,0,map.units.size()-1) if not map.units.is_empty() else -1
 			if not object_index.has(overlay_id):
 				overlay_id=-1
+			var build_button := put_button("Build N64 ROM",853,86,173,_show_build_dialog,true,32)
+			build_button.disabled = map.member.is_empty()
+			build_button.tooltip_text = "Open a verified cartridge map first." if build_button.disabled else "Build a private retail or homebrew cartridge image."
 			put_button("Load patch",891,18,114,func(): choose("patch"))
 			var copy := put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
 			copy.disabled=Catalog.has_content(map.objects)
@@ -449,7 +524,7 @@ func rebuild() -> void:
 			put_button("Previous",1062,202,89,cycle_unit.bind(-1))
 			put_button("Next",1158,202,89,cycle_unit.bind(1))
 			if unit_idx >= 0:
-				var limits := [map.width*32-1,map.height*32-1,65535,11]
+				var limits := [map.width*32-1,map.height*32-1,227 if unit_idx>=map.original_units.size() else 65535,11]
 				for i in 4:
 					put_spin("u"+str(i),1136,276+i*52,112,Vector2i(0,limits[i]),map.units[unit_idx][i],set_unit_field.bind(i))
 				put_button("Center unit",1062,498,185,_center)
@@ -563,6 +638,30 @@ func set_unit_field(v: int, index: int) -> void:
 	map.units[unit_idx][index] = v
 	record(before)
 
+func add_native_unit(at: Vector2i) -> void:
+	if map==null or not inside(at) or map.unit_start<=0 or map.units.size()>=Scenario.MAX_PLACED:
+		report("A UNIT section and fewer than 700 placements are required.",GOLD)
+		return
+	var row: Array=map.units[unit_idx] if unit_idx>=0 else [0,0,0,0]
+	if row[2]>227 or row[3]>11:
+		report("Choose a native type and owner before placing a unit.",GOLD)
+		return
+	var before := snapshot()
+	map.units.append([at.x*32+16,at.y*32+16,row[2],row[3]])
+	unit_idx=map.units.size()-1
+	record(before)
+	rebuild()
+	report("New placement. Choose a type and owner or press Delete to remove it.",BRAND)
+
+func remove_native_unit() -> void:
+	if unit_idx<map.original_units.size():
+		report("Existing records can be moved or changed. Delete removes new placements only.",GOLD)
+		return
+	var before := snapshot()
+	map.units.remove_at(unit_idx)
+	record(before)
+	rebuild()
+
 func cycle_unit(direction: int) -> void:
 	if map.units.is_empty():
 		return
@@ -603,7 +702,7 @@ func choose(mode: String) -> void:
 	if scanning or sim!=null:
 		return
 	action = mode
-	var saving := mode in ["save","delta","copy"]
+	var saving := mode in ["save","delta","copy","build_output"]
 	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
 	dialog.clear_filters()
 	dialog.current_file = ""
@@ -614,7 +713,12 @@ func choose(mode: String) -> void:
 		"open":
 			dialog.title = "Open project or raw scenario"
 			dialog.add_filter("*.lorewars,*.chk","lorewars projects and CHK maps")
-		"rom":
+		"build_output":
+			dialog.title = "Build a new N64 ROM"
+			dialog.add_filter("*.n64,*.z64,*.v64","N64 cartridge image")
+			var prefix := "LoreWars-" if build_mode.selected==1 else "Edited-"
+			dialog.current_file = prefix+map.title.validate_filename()+".n64"
+		"rom","build_source":
 			dialog.title = "Open StarCraft 64 USA cartridge"
 			dialog.add_filter("*.z64,*.n64,*.v64,*.zip","Nintendo 64 images or ZIP")
 		"save":
@@ -661,11 +765,15 @@ func _file_chosen(path: String) -> void:
 			else:
 				report("Use a new filename and a writable folder. Existing files are protected.",RED)
 		"patch": confirm(_load_patch.bind(path))
+		"build_source":
+			build_source = path
+			choose.call_deferred("build_output")
+		"build_output": _build_rom(path)
 		"rom": confirm(start_scan.bind(path,""))
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (object_dialog!=null and object_dialog.visible) or scanning or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (object_dialog!=null and object_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -762,6 +870,16 @@ func start_scan(path: String, member: String) -> void:
 
 func finish_scan(result: Dictionary) -> void:
 	scanning = false
+	if building_rom:
+		building_rom = false
+		rebuild()
+		if result.has("error"):
+			report(result.error,RED)
+		elif result.has("built"):
+			report("Built "+build_name+"   ·   %d terrain edits   ·   %d unit edits   ·   Original unchanged." % [result.tiles,result.units],BRAND)
+		else:
+			report("The builder did not confirm a verified output.",RED)
+		return
 	rebuild()
 	downloading = false
 	if result.has("error"):
@@ -866,7 +984,7 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if object_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if object_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
@@ -881,6 +999,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_S: save()
 			KEY_O: choose("open")
 			KEY_N: confirm(_new_project)
+	elif event.keycode==KEY_DELETE and map!=null and layer=="Units" and overlay_id<0:
+		remove_native_unit()
 	elif event.keycode == KEY_G:
 		_grid()
 
@@ -950,6 +1070,8 @@ func _gui_input(event: InputEvent) -> void:
 			paint_special(hover)
 		elif overlay_id>=0:
 			place_overlay(hover,right)
+		elif event.shift_pressed and not right:
+			add_native_unit(hover)
 		elif right and unit_idx>=0:
 			var before := snapshot()
 			map.units[unit_idx][0] = hover.x*32+16
@@ -1070,7 +1192,7 @@ func _draw() -> void:
 	var mode := "STANDALONE   /   32 × 22"
 	if map!=null:
 		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]
-	txt(mode,675,110,13,BRAND,351)
+	txt(mode,675,110,13,BRAND,170 if map!=null else 351)
 	if map==null:
 		_draw_standalone_tools()
 	else:
@@ -1080,8 +1202,12 @@ func _draw() -> void:
 	_draw_board()
 	if scanning:
 		box(0,0,1280,711,Color(0.025,0.06,0.09,0.88))
-		txt("Loading resources",490,342,27,BRAND)
-		txt("Fetching encrypted archives…" if downloading else "Checking the archive and reading scenarios…",454,379,16,WHITE)
+		if building_rom:
+			txt("Building N64 ROM",490,342,27,BRAND)
+			txt("Verifying the source, packing data and checking the output…",397,379,16,WHITE)
+		else:
+			txt("Loading resources",490,342,27,BRAND)
+			txt("Fetching encrypted archives…" if downloading else "Checking the archive and reading scenarios…",454,379,16,WHITE)
 	txt(notice,22,741,14,hint_color,1030)
 	if inside(hover):
 		var info := "%d, %d" % [hover.x,hover.y]
@@ -1122,7 +1248,11 @@ func _draw_map_tools() -> void:
 			draw_texture_rect_region(art.terrain,Rect2(151,334,34,34),area)
 	else:
 		txt("Zoom",22,396,14,MUTED)
-	txt("Middle-drag to pan",22,473,13,MUTED)
+	if layer=="Units" and overlay_id<0:
+		txt("Shift+click to add",22,473,13,BRAND)
+		txt("Del removes new units",22,491,13,MUTED)
+	else:
+		txt("Middle-drag to pan",22,473,13,MUTED)
 	txt("Skirmish uses map edits",22,697,13,MUTED)
 	txt("UNIT PROPERTIES",1063,115,13,MUTED)
 	txt("No units" if unit_idx<0 else "Record %d of %d" % [unit_idx+1,map.units.size()],1063,166,18,WHITE)

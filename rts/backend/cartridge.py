@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Private, read-only bridge to the pinned StarCraft64-recomp tools.
+"""Private bridge to the pinned StarCraft64-recomp tools.
 
 Stdout contains one JSON message for the local editor. Do not capture output
 in build logs, especially the in-memory map returned by the 'read' command.
@@ -194,20 +194,37 @@ def request(command, path, member=None, password=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=("catalog", "read", "assets", "scenario", "download"))
+    ap.add_argument("command", choices=("build", "catalog", "read", "assets", "scenario", "download"))
     ap.add_argument("rom", type=Path)
     ap.add_argument("member", nargs="?")
+    ap.add_argument("--output", type=Path)
+    ap.add_argument("--patch", type=Path, help="Saved .lwpatch, otherwise one JSON line on stdin")
+    ap.add_argument("--target", choices=("retail", "homebrew"), default="retail")
     args = ap.parse_args()
     try:
         password = None
         if args.command in ("assets", "scenario"):
             password = sys.stdin.buffer.readline(1024).rstrip(b"\r\n")
-        result = request(args.command, args.rom, args.member, password)
+        if args.command == "build":
+            import rombuild
+            if not args.output:
+                raise ValueError("Specify a new output file with --output.")
+            if args.patch:
+                with args.patch.open("rb") as stream:
+                    line = stream.read(MAX_CHK + 1)
+            else:
+                line = sys.stdin.buffer.readline(MAX_CHK + 1)
+            if not line or len(line) > MAX_CHK:
+                raise ValueError("Invalid or oversized build request.")
+            result = rombuild.build(args.rom, args.member, json.loads(line), args.output, args.target)
+        else:
+            result = request(args.command, args.rom, args.member, password)
     except rom_info.RomError:
         result = {"error": "Unsupported cartridge. A matching StarCraft 64 USA dump is required."}
     except OSError:
-        result = {"error": "Could not read the selected file."}
-    except (ValueError, struct.error, IndexError, KeyError) as error:
+        result = {"error": "Check the ROM, output directory and free space." if args.command == "build"
+                  else "Could not read the selected file."}
+    except (ValueError, struct.error, IndexError, KeyError, bolt_audit.AuditError) as error:
         result = {"error": str(error)}
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return 1 if "error" in result else 0

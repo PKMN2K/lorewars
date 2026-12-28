@@ -59,9 +59,12 @@ def terrain(vr4, vx4, cv5):
     return table, pixels
 
 
-def first_frame(data):
+def first_frame(data, index=0):
     # GRP header, frame box and offsets relative to the start of this frame.
-    count, width, height, x0, y0, w, h, base = struct.unpack_from("<3H4BI", data)
+    count, width, height = struct.unpack_from("<3H", data)
+    if not 0 <= index < count:
+        raise ValueError("Invalid frame index")
+    x0, y0, w, h, base = struct.unpack_from("<4BI", data, 6 + index*8)
     if not (0 < count <= 4096 and 0 < w <= x0 + w <= width <= 256 and
             0 < h <= y0 + h <= height <= 256 and 6 + count * 8 <= base <= len(data)-2*h):
         raise ValueError("Invalid frame dimensions")
@@ -92,7 +95,7 @@ def first_frame(data):
     return width, height, pixels
 
 
-def sprite_sheet(fetch):
+def sprite_sheet(fetch, *, sources=None):
     # Resolve the first image through units -> flingy -> sprites -> images.
     images, units, flingy, sprites = [fetch(f"00C/{i:03X}") for i in range(4)]
     lookup = {}
@@ -120,6 +123,8 @@ def sprite_sheet(fetch):
                 pixels[start:start+w] = frame[i*w:i*w+w]
             rects[grp] = [x, y, w, h]
             x += w
+        if sources is not None:
+            sources[kind] = f"{13 + grp // 256:03X}/{grp % 256:03X}"
         lookup[str(kind)] = rects[grp]
     return lookup, pixels
 

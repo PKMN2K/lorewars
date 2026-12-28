@@ -18,17 +18,21 @@ static func local_assets() -> String:
 		return local
 	return OS.get_user_data_dir().path_join("Game Assets").path_join("v1")
 
-static func run(rom: String, member: String, script: String, password := "", download := false) -> Dictionary:
+static func run(rom: String, member: String, script: String, password := "", download := false, build := {}) -> Dictionary:
 	if not FileAccess.file_exists(script):
 		return {"error":"Keep the backend folder beside the editor."}
 	var action := "catalog" if member.is_empty() else "read"
-	if download:
+	if not build.is_empty():
+		action = "build"
+	elif download:
 		action = "download"
 	elif not password.is_empty():
 		action = "assets" if member.is_empty() else "scenario"
 	var args := ["-I","-B",script,action,rom]
 	if not member.is_empty():
 		args.append(member)
+	if action=="build":
+		args.append_array(["--target",build.target,"--output",build.path])
 	var interpreters := ["python3"]
 	if OS.get_name()=="Windows":
 		var embedded := script.get_base_dir().path_join("python/python.exe")
@@ -43,7 +47,9 @@ static func run(rom: String, member: String, script: String, password := "", dow
 		if child.is_empty():
 			continue
 		var pipe: FileAccess = child.stdio
-		if not download and not password.is_empty():
+		if action=="build":
+			pipe.store_buffer((JSON.stringify(build.patch)+"\n").to_utf8_buffer())
+		elif not download and not password.is_empty():
 			pipe.store_buffer((password+"\n").to_utf8_buffer())
 		var output := PackedByteArray()
 		while output.size() <= MAX_RESPONSE:

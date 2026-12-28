@@ -77,9 +77,11 @@ def pack(args):
     shutil.copyfile(RTS / "chkforge/MappingCoreLib-LICENSE.txt", target / "MappingCoreLib-LICENSE.txt")
     shutil.copyfile(RTS / "README.md", target / "README.md")
     shutil.copyfile(RTS / "examples/Crosswind.lorewars", target / "Crosswind.lorewars")
+    shutil.copyfile(RTS / "examples/Boot-Camp.lwpatch", target / "Boot-Camp.lwpatch")
     backend = target / "backend"
     backend.mkdir()
     for name in ("assets.py", "archives.json", "cartridge.py", "graphics.py", "COPYING", "requirements.txt",
+                 "homebrew.py", "bolt_encode.py", "rombuild.py", "runtime.rdk", "RealityDevKit-LICENSE.md",
                  "recomp/README.md", "recomp/SHA256SUMS"):
         (backend / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(RTS / "backend" / name, backend / name)

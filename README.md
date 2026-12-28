@@ -6,9 +6,11 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 Open **Game Assets** with the archive password or choose **ROM** to read a local US StarCraft 64 image or ZIP. Edit terrain, unit placements, locations and fog in 96 scenarios. Save a patch or a separate CHK. The editor reads its artwork locally and supports an optional [ChkForge](https://github.com/heinermann/ChkForge) workflow.
 
+Choose **[Build N64 ROM](rts/README.md#build-n64-rom)** on a cartridge map to export terrain edits and native unit placements. Keep the retail game or boot the map directly in the [RealityDevKit homebrew preview](rts/homebrew). Both targets use your verified US image locally. [Get the Windows and Linux installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/64x-n64-preview/rts/preview/LoreWars-64X-N64.zip).
+
 Press **F6** in LoreWars to open the [Object Editor](rts/README.md#object-editor). Edit units and buildings, share weapons and design research upgrades for projects and scenario patches. Try [Crosswind](rts/examples/Crosswind.lorewars) to research a weapon upgrade and train a custom aircraft without a cartridge.
 
-Press **F5** in LoreWars to play the current draft, including unsaved CHK edits. Open **StarCraft64X** to play a training skirmish, a saved project or a scenario from your local game data. The two programs share movement, combat, harvesting, building and production rules. See [skirmish controls and limits](rts/README.md#play-a-skirmish). Campaign scripting and ROM rebuilding remain outside this preview. The encrypted game data is separate from the open-source engine and editor licenses.
+Press **F5** in LoreWars to play the current draft, including unsaved CHK edits. Open **StarCraft64X** to play a training skirmish, a saved project or a scenario from your local game data. The two programs share movement, combat, harvesting, building and production rules. See [skirmish controls and limits](rts/README.md#play-a-skirmish). Desktop campaign scripting remains outside this preview. The encrypted game data is separate from the open-source engine and editor licenses.
 
 ---
 
