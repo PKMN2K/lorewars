@@ -10,7 +10,7 @@ const TEMPLATES := ["StarCraft64X.exe","StarCraft64X"]
 # Unmodified v0.1.0 release templates. A local build may also use its own binary.
 const HASHES := ["a67c4f39fb2c74db9624679d6b7ae43b53dbb0e06d27d44267daef25c465db52",
 	"33de5aab26cfb9435e5396e4628c3cc0f3e56ce078bfa85188536599fd0183d0"]
-const CORE := ["standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
+const CORE := ["standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
 	"runtime/economy.gd","runtime/research.gd","runtime/battlefield.gd"]
@@ -59,7 +59,8 @@ static func map_error(doc: Dictionary) -> String:
 		return "Choose a valid .lorewars project."
 	var hq := [false,false]
 	for row in doc.units:
-		if row[0]==0:
+		var pick: int=doc.get("assignments",[-1,-1])[row[1]]
+		if row[0]==0 or (pick>=0 and Model.Catalog.find(doc.factions,pick).hq==row[0]):
 			hq[row[1]]=true
 	if not (hq[0] and hq[1]):
 		return doc.name+" needs an Outpost for each team."
@@ -82,6 +83,7 @@ static func prepare(settings: Dictionary,projects: Array) -> Dictionary:
 	var data := []
 	var total := 0
 	var names := {}
+	var normalized := []
 	for project in projects:
 		var doc := Model.validate(project)
 		var issue := map_error(doc)
@@ -92,12 +94,22 @@ static func prepare(settings: Dictionary,projects: Array) -> Dictionary:
 			return {"error":"Each map needs a unique, single-line name."}
 		names[doc.name.to_lower()]=true
 		doc.source=""
+		normalized.append(doc)
 		var bytes := JSON.stringify(doc).to_utf8_buffer()
 		total+=bytes.size()
 		if bytes.size()>Model.Catalog.LIMIT or total>Bundle.MAX_BYTES:
 			return {"error":"Allow up to 8 MiB per map and 64 MiB total."}
 		data.append(bytes)
 		info.maps.append({"name":doc.name,"bytes":bytes.size(),"sha256":Bundle.digest(bytes)})
+	if settings.has("campaign"):
+		var routes := Bundle.Campaign.validate(settings.campaign,normalized.size())
+		var issue := Bundle.Campaign.issue(routes,normalized)
+		if issue!="":
+			return {"error":issue}
+		info.format=2
+		info.quick_start=false
+		info.allow_races=false
+		info.campaign=routes
 	return {"info":info,"data":data,"bytes":total}
 
 static func notice_path(leaf: String) -> String:
@@ -218,6 +230,15 @@ static func build(folder: String,target: int,template: String,settings: Dictiona
 
 # The installed editor can also package saved projects in non-interactive builds.
 static func from_args(args: PackedStringArray) -> Dictionary:
+	if args.size()==5 and args[0]=="--export-campaign" and args[1].to_lower() in ["windows","linux"]:
+		var source := Bundle.Campaign.read(args[4],Bundle.Campaign.MAX_FILE)
+		if source.get("version")!=1 or not source.get("settings") is Dictionary or not source.settings.has("campaign") or not source.get("projects") is Array:
+			return {"error":"Choose a valid .lwcampaign file."}
+		var platform := 0 if args[1].to_lower()=="windows" else 1
+		var player := default_template(platform) if args[2]=="auto" else args[2]
+		return build(args[3],platform,player,source.settings,source.projects)
+	if not args.is_empty() and args[0]=="--export-campaign":
+		return {"error":"Usage: --export-campaign windows|linux auto|TEMPLATE FOLDER FILE.lwcampaign"}
 	if args.size()<6 or args.size()>5+Bundle.MAX_MAPS or args[1].to_lower() not in ["windows","linux"]:
 		return {"error":"Usage: --export-game windows|linux auto|TEMPLATE FOLDER TITLE MAP.lorewars [MAP.lorewars ...]"}
 	var target := 0 if args[1].to_lower()=="windows" else 1

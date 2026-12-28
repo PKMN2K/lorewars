@@ -116,6 +116,23 @@ Each map allows 32 triggers with up to eight conditions and eight actions each. 
 
 Desktop triggers are separate from the original campaign scripts. They stay in LoreWars project and patch data. Raw CHK and N64 outputs cannot carry them.
 
+## Campaign Editor
+
+Open **Campaign Editor** on the right or press **Ctrl+F11**. **Open campaign…** loads **Vesper-Signal.lwcampaign**. Pick **Play campaign**, choose **Start mission**, read the briefing and press **Deploy**. Select Scout Mara at (7, 14) and send her to the southern crossing at (14, 15) for a shortcut. If she stays home, defend for 45 seconds to reach The Long Watch. Keep Mara and the Beacon alive. In Signal Hill, escort her to (21, 6).
+
+### Build a campaign
+
+1. Open a standalone map in LoreWars. The first visit copies that map, including pending changes. **New** replaces the campaign draft with the open studio map. Save your work before opening a different campaign or closing LoreWars.
+2. Choose **+ Add maps** to include up to 16 standalone projects. Pick unique names. The first map starts the campaign. New maps connect in sequence when the previous victory route has no destination. **Up** and **Down** keep links attached to the same missions. Removing a destination resets affected links to finish or retry.
+3. Double-click a map. Enter a briefing of up to 360 characters and dialogue of up to 400 characters. Choose the victory and defeat destinations. To make a shortcut, set an F12 switch during play and select that switch and its alternate destination. An active switch takes precedence on victory. **Apply chapter** updates the draft.
+4. Pick up to eight heroes per chapter. Place exactly one of each on Blue. Reuse that unit ID and name and select it in both chapters. A survivor brings health, shields and energy, capped by the destination stats. A lost hero has no saved stats. Add an F12 defeat condition on hero loss for a mandatory escort. Keep **Carry completed research** checked to transfer matching upgrades and their unlocks. The upgrade ID, name, target ID and effect must match. Research applies before opening triggers.
+5. **Save campaign…** stores copies of the maps and chapter rules in a single .lwcampaign file. **Save selected map as…** extracts a chapter for F6, F10 or F12 editing. Open that map in LoreWars, edit it, reopen the Campaign Editor, select its chapter and choose **Update from studio**. Check the links and save again.
+6. **Play campaign** tests the full sequence with temporary progress. Use **Editor** to return to the draft. **Export campaign** creates a separate executable with fixed map matchups. Choose a template and output folder as in Export Game. F11 remains available for independent maps.
+
+### Checkpoints and replay
+
+Choose **Return to campaign** after a result to record a checkpoint in the exported game. Defeat retries or follows the chosen fallback with the previous starting state. Leaving early keeps the checkpoint. An unlocked earlier mission can be replayed without changing the active route. **New campaign** asks before clearing progress. Saves are local to the exported game and its content. Progress resumes at mission boundaries. The editor preview never writes a player save.
+
 ## Export Game
 
 Press **F11** or choose **Export Game** while editing a standalone project. The export starts with a copy of the current map, including unsaved changes. To try a two-map game, open **Highwater.lorewars** first.

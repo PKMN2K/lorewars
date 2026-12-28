@@ -6,6 +6,8 @@ var trigger_dialog: TriggerDialog
 const ExportDialog := preload("res://standalone/export_dialog.gd")
 const Exporter := preload("res://standalone/exporter.gd")
 var export_dialog: ExportDialog
+const CampaignDialog := preload("res://standalone/campaign_dialog.gd")
+var campaign_dialog: CampaignDialog
 const FactionDialog := preload("res://faction_dialog.gd")
 const FactionPicker := preload("res://faction_picker.gd")
 var faction_dialog: FactionDialog
@@ -122,6 +124,9 @@ func _ready() -> void:
 		trigger_dialog=TriggerDialog.new()
 		add_child(trigger_dialog)
 		trigger_dialog.applied.connect(apply_triggers)
+		campaign_dialog=CampaignDialog.new()
+		add_child(campaign_dialog)
+		campaign_dialog.exported.connect(func(path): report("Exported campaign   /   "+path,BRAND))
 		export_dialog=ExportDialog.new()
 		add_child(export_dialog)
 		export_dialog.exported.connect(func(path): report("Exported game   /   "+path,BRAND))
@@ -170,7 +175,7 @@ func _ready() -> void:
 	get_window().files_dropped.connect(_drop)
 	rebuild()
 	var args := OS.get_cmdline_user_args()
-	if not standalone and DisplayServer.get_name()=="headless" and not args.is_empty() and args[0]=="--export-game":
+	if not standalone and DisplayServer.get_name()=="headless" and not args.is_empty() and args[0] in ["--export-game","--export-campaign"]:
 		call_deferred("export_from_args",args)
 
 func export_from_args(args: PackedStringArray) -> void:
@@ -504,6 +509,12 @@ func apply_triggers(data: Dictionary) -> void:
 	rebuild()
 	report("Triggers applied. F5 tests the mission. "+("Save patch" if map!=null else "Save")+" to keep it.",BRAND)
 
+func edit_campaign() -> void:
+	if map==null and sim==null and not standalone and not scanning:
+		campaign_dialog.open_draft(project)
+	else:
+		report("Campaigns use standalone .lorewars projects.",GOLD)
+
 func edit_export() -> void:
 	if sim!=null or standalone or scanning:
 		return
@@ -643,7 +654,8 @@ func rebuild() -> void:
 			name_edit.focus_exited.connect(func(): rename_kind(name_edit.text))
 			controls.add_child(name_edit)
 			put_button("Try CHK layers",1063,568,185,func(): confirm(_demo_chk))
-			put_button("Sample map",1063,611,185,func(): confirm(_sample))
+			put_button("Campaign Editor",1063,611,185,edit_campaign,true).tooltip_text="Campaign Editor   /   Ctrl+F11"
+			put_button("Sample map",1063,654,185,func(): confirm(_sample))
 		else:
 			unit_idx=clampi(unit_idx,0,map.units.size()-1) if not map.units.is_empty() else -1
 			if not object_index.has(overlay_id):
@@ -959,7 +971,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (campaign_dialog!=null and (campaign_dialog.visible or campaign_dialog.preview!=null)) or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -1220,7 +1232,7 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or campaign_dialog.visible or campaign_dialog.preview!=null or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
@@ -1228,6 +1240,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	elif event.keycode==KEY_F12:
 		edit_triggers()
+	elif event.keycode==KEY_F11 and (event.ctrl_pressed or event.meta_pressed):
+		edit_campaign()
 	elif event.keycode==KEY_F11:
 		edit_export()
 	elif event.keycode==KEY_F10:
@@ -1488,7 +1502,7 @@ func _draw_standalone_tools() -> void:
 	else:
 		txt(weapon.name,1063,525,13,BRAND,190)
 		txt("F6    Edit shared weapon",1063,546,13,MUTED)
-	txt("F5    Test or return",1063,680,14,GOLD)
+	txt("F5    Test or return",1063,708,14,GOLD)
 
 func _draw_map_tools() -> void:
 	txt("MAP LAYERS",22,115,13,MUTED)

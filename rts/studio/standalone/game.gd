@@ -2,6 +2,17 @@
 # Entry point for a self-contained project game. Only bundled maps can be selected.
 extends Control
 
+signal closed
+var preview_maps := []
+var progress := {}
+var save_path := ""
+var verifying := false
+var briefing: ConfirmationDialog
+var briefing_text: RichTextLabel
+var reset: ConfirmationDialog
+var outcome := ""
+var checkpoint_blocked := false
+const Campaign := preload("res://standalone/campaign.gd")
 const Bundle := preload("res://standalone/bundle.gd")
 const Battlefield := preload("res://runtime/battlefield.gd")
 const Picker := preload("res://faction_picker.gd")
@@ -57,22 +68,25 @@ func button(label: String,rect: Rect2,fn: Callable,primary:=false) -> Button:
 	return b
 
 func _ready() -> void:
-	data=Bundle.manifest()
+	if preview_maps.is_empty():
+		data=Bundle.manifest()
 	var verify := DisplayServer.get_name()=="headless" and "--verify-game" in OS.get_cmdline_user_args()
+	verifying=verify
 	if data.is_empty():
 		issue="The game manifest is missing or damaged."
 		if verify:
 			push_error(issue)
 			get_tree().quit(1)
 		return
-	get_window().title=data.title
+	if preview_maps.is_empty():
+		get_window().title=data.title
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	accent=Bundle.PALETTE[int(data.theme)]
 	add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button("Credits",Rect2(975,46,115,40),credits.popup_centered.bind(Vector2i(900,540)))
-	button("Quit",Rect2(1102,46,110,40),get_tree().quit)
-	start=button("Start match",Rect2(904,663,308,56),start_match,true)
+	button("Quit" if preview_maps.is_empty() else "Editor",Rect2(1102,46,110,40),exit_game)
+	start=button("Start match",Rect2(904,663,308,56),request_start,true)
 	teams=button("Choose races",Rect2(68,555,222,44),show_teams)
 	maps.position=Vector2(68,180)
 	maps.size=Vector2(451,254)
@@ -86,7 +100,7 @@ func _ready() -> void:
 	for i in data.maps.size():
 		maps.add_item("%02d     %s"%[i+1,data.maps[i].name])
 	maps.item_selected.connect(select_map)
-	maps.item_activated.connect(func(i): select_map(i); start_match())
+	maps.item_activated.connect(func(i): select_map(i); request_start())
 	menu.add_child(maps)
 	lineup.title="Choose races"
 	lineup.ok_button_text="Use lineup"
@@ -103,7 +117,10 @@ func _ready() -> void:
 		text.text+="\n"+leaf+"\n\n"+FileAccess.get_file_as_string("res://notices/"+leaf)+"\n"
 	credits.add_child(text)
 	add_child(credits)
-	select_map(0)
+	if data.has("campaign"):
+		setup_campaign()
+	else:
+		select_map(0)
 	if verify:
 		call_deferred("verify_game")
 	elif data.quick_start:
@@ -112,14 +129,20 @@ func _ready() -> void:
 func select_map(index: int) -> void:
 	if index==selected or index<0 or index>=data.maps.size() or game!=null:
 		return
+	if not progress.is_empty() and not verifying and not progress.unlocked.has(str(index)):
+		return
 	selected=index
 	maps.select(index)
-	project=Bundle.read_map(data,index)
+	project=Bundle.read_map(data,index) if preview_maps.is_empty() else preview_maps[index]
 	picks=project.get("assignments",[]).duplicate()
 	sprites.load_book(project)
 	start.disabled=project.is_empty()
 	teams.visible=not picks.is_empty() and data.allow_races
 	issue="The selected map could not be read." if project.is_empty() else ""
+	if not progress.is_empty():
+		start.text="Continue campaign" if selected==progress.current and not progress.complete else "Replay mission"
+		if progress.unlocked.size()==1 and not progress.complete:
+			start.text="Start mission"
 	queue_redraw()
 
 func show_teams() -> void:
@@ -141,6 +164,10 @@ func start_match() -> void:
 	menu.hide()
 	game=Battlefield.new()
 	game.game_title=data.title
+	if not progress.is_empty() and not verifying:
+		game.campaign=true
+		game.carry=progress.unlocked[str(selected)].duplicate(true)
+		game.carry.units=data.campaign[selected].heroes
 	add_child(game)
 	game.departed.connect(return_to_menu)
 	game.open(project,null,null,1,true,picks)
@@ -150,17 +177,24 @@ func start_match() -> void:
 	queue_redraw()
 
 func return_to_menu() -> void:
+	var battle=game.sim
 	game=null
+	if not progress.is_empty() and not verifying:
+		resolve(battle)
 	menu.show()
 	queue_redraw()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if game!=null or credits.visible or lineup.visible or not event is InputEventKey or not event.pressed or event.echo:
+	if game!=null or (briefing!=null and (briefing.visible or reset.visible)) or credits.visible or lineup.visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
-		start_match()
+		request_start()
 	elif event.keycode in [KEY_DOWN,KEY_UP]:
-		select_map(selected+(1 if event.keycode==KEY_DOWN else -1))
+		var direction := 1 if event.keycode==KEY_DOWN else -1
+		var index := selected+direction
+		while index>=0 and index<maps.item_count and maps.is_item_disabled(index):
+			index+=direction
+		select_map(index)
 
 func _process(delta: float) -> void:
 	if game==null and not sprites.bindings.is_empty():
@@ -220,9 +254,9 @@ func _draw() -> void:
 		draw_text(issue,70,360,24,RED,1140)
 		return
 	draw_rect(Rect2(0,634,1280,126),DARK)
-	draw_text(data.title,68,80,44,FG,868)
+	draw_text(data.title,68,80,44,FG,710 if not progress.is_empty() else 868)
 	draw_text(data.creator,69,112,17,accent,870)
-	draw_text("SELECT MAP     /     %02d"%maps.item_count,68,159,14,DIM,450)
+	draw_text(("SELECT MAP     /     %02d" if progress.is_empty() else "CAMPAIGN     /     %02d MISSIONS")%maps.item_count,68,159,14,DIM,450)
 	draw_text("MISSION     /     32 × 22     /     O  Objectives" if project.has("mission") else "BATTLEFIELD     /     32 × 22",590,159,14,DIM,606)
 	if not project.is_empty():
 		preview()
@@ -230,7 +264,10 @@ func _draw() -> void:
 		draw_text("RED    /    CPU",302,479,14,RED,202)
 		draw_text(faction(0),68,514,23,FG,217)
 		draw_text(faction(1),302,514,23,FG,217)
-		if not teams.visible:
+		if not progress.is_empty():
+			draw_text("Campaign complete" if progress.complete else "Current mission    /    "+data.maps[progress.current].name,68,560,17,accent,452)
+			draw_text(outcome if outcome!="" else "Choose an unlocked mission to read its briefing.",68,595,15,DIM,452)
+		elif not teams.visible:
 			draw_text("Teams use this map’s starting forces.",68,581,16,DIM,451)
 	var caption: String=data.tagline if data.tagline!="" else "Select a map and press Enter to start."
 	draw_text(issue if issue!="" else caption,68,682,18,RED if issue!="" else FG,789)
@@ -270,3 +307,101 @@ func verify_game() -> void:
 		await get_tree().process_frame
 	print("Verified standalone game ",JSON.stringify({"title":data.title,"maps":checked,"native":ClassDB.class_exists("RTSScenario")}))
 	get_tree().quit()
+
+func exit_game() -> void:
+	if preview_maps.is_empty():
+		get_tree().quit()
+	else:
+		closed.emit()
+
+func setup_campaign() -> void:
+	briefing=ConfirmationDialog.new()
+	briefing_text=RichTextLabel.new()
+	reset=ConfirmationDialog.new()
+	if preview_maps.is_empty() and not verifying:
+		save_path="user://campaign-"+Bundle.digest(JSON.stringify(data).to_utf8_buffer())+".json"
+		progress=Campaign.load_progress(save_path,data.maps.size())
+		if progress.is_empty() and FileAccess.file_exists(save_path):
+			outcome="Unreadable checkpoint. Start a new campaign to reset it."
+			checkpoint_blocked=true
+	if progress.is_empty():
+		progress=Campaign.initial()
+	reset.title="New campaign"
+	reset.dialog_text="Clear unlocked missions and start again?"
+	reset.confirmed.connect(start_over)
+	add_child(reset)
+	button("New campaign",Rect2(800,46,162,40),reset.popup_centered)
+	briefing.ok_button_text="Deploy"
+	briefing.confirmed.connect(start_match)
+	briefing_text.custom_minimum_size=Vector2(700,370)
+	briefing_text.add_theme_font_size_override("normal_font_size",18)
+	briefing_text.add_theme_constant_override("line_separation",6)
+	briefing.add_child(briefing_text)
+	add_child(briefing)
+	refresh_progress()
+
+func refresh_progress() -> void:
+	for i in maps.item_count:
+		var unlocked: bool=progress.unlocked.has(str(i)) or verifying
+		maps.set_item_disabled(i,not unlocked)
+		maps.set_item_text(i,"%02d     %s"%[i+1,data.maps[i].name if unlocked else "Locked"])
+		maps.set_item_custom_fg_color(i,accent if i==progress.current else FG)
+	selected=-1
+	select_map(progress.current)
+	maps.ensure_current_is_visible()
+
+func start_over() -> void:
+	if not preview_maps.is_empty() or verifying:
+		save_path=""
+	else:
+		save_path="user://campaign-"+Bundle.digest(JSON.stringify(data).to_utf8_buffer())+".json"
+	progress=Campaign.initial()
+	checkpoint_blocked=false
+	outcome=""
+	refresh_progress()
+	save_progress()
+
+func save_progress() -> void:
+	if checkpoint_blocked:
+		issue="Corrupt save preserved. Use New campaign to enable saving."
+		return
+	if not save_path.is_empty() and not Campaign.write_checked(save_path,progress,Campaign.MAX_SAVE):
+		issue="Could not save campaign progress. Check disk space and permissions."
+
+func request_start() -> void:
+	if project.is_empty() or game!=null:
+		return
+	if progress.is_empty():
+		start_match()
+		return
+	var c: Dictionary=data.campaign[selected]
+	briefing.title="Mission %02d    /    %s"%[selected+1,project.name]
+	briefing_text.clear()
+	briefing_text.push_color(accent)
+	briefing_text.add_text("MISSION BRIEFING\n\n")
+	briefing_text.pop()
+	briefing_text.add_text(c.briefing if c.briefing!="" else "Follow the mission objectives.")
+	if c.dialogue!="":
+		briefing_text.push_color(accent)
+		briefing_text.add_text("\n\nTRANSMISSION\n\n")
+		briefing_text.pop()
+		briefing_text.add_text(c.dialogue)
+	if selected!=progress.current or progress.complete:
+		briefing_text.add_text("\n\nReplay    /    Your checkpoint will stay unchanged.")
+	briefing_text.scroll_to_line(0)
+	briefing.popup_centered()
+
+func resolve(sim) -> void:
+	if sim.winner<0:
+		outcome="Mission left early. Checkpoint unchanged."
+		return
+	if selected!=progress.current or progress.complete:
+		outcome="Replay finished. Checkpoint unchanged."
+		return
+	var won: bool=sim.winner==sim.player
+	progress=Campaign.advance(progress,data.campaign,selected,sim)
+	outcome="Victory. Next mission unlocked." if won else "Defeat. Regroup and try again." if progress.current==selected else "Defeat. Falling back to the next mission."
+	if progress.complete:
+		outcome="Victory. Replay any unlocked mission."
+	refresh_progress()
+	save_progress()

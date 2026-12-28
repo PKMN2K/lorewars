@@ -28,6 +28,8 @@ var source := {}
 var scenario
 var art
 var race := 1
+var carry := {}
+var campaign := false
 var assignments := []
 var standalone := false
 var game_title := ""
@@ -71,7 +73,7 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
 	restart()
 
 func restart() -> void:
-	sim=Battle.new(source,scenario,art,race,assignments)
+	sim=Battle.new(source,scenario,art,race,assignments,carry)
 	effects.clear()
 	states_started.clear()
 	sprites.load_book(source if scenario==null else scenario.objects)
@@ -429,6 +431,8 @@ func _draw() -> void:
 	if sim.winner>=0 or paused:
 		box(468,267,344,80,INK)
 		text_at("PAUSED" if sim.winner<0 else "VICTORY" if sim.winner==sim.player else "DEFEAT",503,313,26,CYAN)
+	if campaign and sim.winner>=0:
+		button(Rect2(507,356,266,46),"Return to campaign","leave",-1,true)
 	draw_head()
 	draw_panel()
 

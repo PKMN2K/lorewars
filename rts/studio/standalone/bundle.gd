@@ -2,6 +2,7 @@
 # The menu reads a versioned manifest and numbered project records. No external paths.
 extends RefCounted
 
+const Campaign := preload("res://standalone/campaign.gd")
 const Model := preload("res://model.gd")
 const MANIFEST := "res://game/manifest.json"
 const MAX_MAPS := 16
@@ -38,13 +39,19 @@ static func digest(data: PackedByteArray) -> String:
 
 static func manifest() -> Dictionary:
 	var file := FileAccess.open(MANIFEST,FileAccess.READ)
-	if file==null or file.get_length()>65536:
+	if file==null or file.get_length()>131072:
 		return {}
 	var data: Variant=JSON.parse_string(file.get_as_text())
-	if not data is Dictionary or data.get("format")!=1 or not valid_settings(data):
+	if not data is Dictionary or not Model.integer(data.get("format"),1,2) or not valid_settings(data):
 		return {}
 	if not data.get("maps") is Array or data.maps.is_empty() or data.maps.size()>MAX_MAPS:
 		return {}
+	if (data.format==2)!=data.has("campaign"):
+		return {}
+	if data.has("campaign"):
+		data.campaign=Campaign.validate(data.campaign,data.maps.size())
+		if data.campaign.is_empty():
+			return {}
 	var total := 0
 	for m in data.maps:
 		if not m is Dictionary or not valid_text(m.get("name"),40) or not Model.integer(m.get("bytes"),1,Model.Catalog.LIMIT):

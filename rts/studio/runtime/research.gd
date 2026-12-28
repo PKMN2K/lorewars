@@ -85,8 +85,15 @@ func research_tick(lab: Dictionary) -> void:
 		return
 	var team: int=lab.team
 	var u: Dictionary=upgrades[q.id]
-	levels.get_or_add(team,{})[q.id]=q.level
 	lab.research={}
+	apply_level(team,u,q.level)
+	if visible(lab):
+		effect.emit(u.id,"complete",lab.cell,lab.facing)
+	if team==player:
+		note="%s   /   Level %d complete."%[u.name,q.level]
+
+func apply_level(team: int,u: Dictionary,n: int) -> void:
+	levels.get_or_add(team,{})[u.id]=n
 	# Never mutate the shared base table or the other teams' weapons.
 	var own: Dictionary=team_types.get_or_add(team,{})
 	for kind in types:
@@ -99,7 +106,3 @@ func research_tick(lab: Dictionary) -> void:
 	for a in actors:
 		if a.hp>0 and a.team==team and own.has(a.type):
 			a.data=own[a.type]
-	if visible(lab):
-		effect.emit(u.id,"complete",lab.cell,lab.facing)
-	if team==player:
-		note="%s   /   Level %d complete."%[u.name,q.level]

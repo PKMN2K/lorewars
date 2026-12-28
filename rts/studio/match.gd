@@ -15,7 +15,7 @@ var zones := {}
 var markers := []
 var generated_start := false
 
-func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks: Array=[]) -> void:
+func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks: Array=[],carry: Dictionary={}) -> void:
 	choices=picks.duplicate()
 	if scenario!=null:
 		load_scenario(scenario,art,clampi(race,0,2))
@@ -40,6 +40,7 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks:
 			cpu[team]=true
 	if melee or sandbox:
 		end_by_buildings=true
+	preload("res://standalone/campaign.gd").restore(self,carry)
 	recount()
 	reveal()
 	update_zones()

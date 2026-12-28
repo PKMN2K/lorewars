@@ -52,6 +52,7 @@ if __name__ == "__main__":
     run(args.binary, "check_vesper.gd", [ROOT / "examples/Vesper.lorewars"])
     run(args.binary, "check_export.gd", [ROOT / "examples/Highwater.lorewars", ROOT / "examples/Stormwatch.lorewars"])
     run(args.binary, "check_triggers.gd", [ROOT / "examples/Last-Crossing.lorewars"])
+    run(args.binary, "check_campaign.gd", [ROOT / "examples/Vesper-Signal.lwcampaign"])
     if args.assets:
         import getpass
         phrase = getpass.getpass("Game Assets password ")

@@ -212,3 +212,25 @@ Each package contains both LoreWars and StarCraft64X. The packager uses an expli
 ## Licenses
 
 Godot and the lorewars native module and Godot scripts use the [MIT license](../LICENSE.txt). See [Godot notices](../COPYRIGHT.txt) and the [MappingCoreLib license](chkforge/MappingCoreLib-LICENSE.txt). The separate Python reader, archive builder and BOLT audit use [GPL-3.0-or-later](backend/COPYING). The other pinned recomp tools retain their [original license](backend/recomp/LICENSE). Desktop builds include the license files for pyzipper, PyCryptodome and the Windows embedded Python distribution where used. The external Qt application is separate. Game content retains its own rights.
+
+## Integrated faction rules and campaigns
+
+Enhanced F10 definitions add a per-team rules record to a faction. Schema 8 and patch 10 preserve this record alongside optional trigger, sprite and ability data. The separate schema 4 review variant is recognized by the presence of races and slots. The importer normalizes worker aliases, producer links and research gates before running the existing dependency checks. Standard projects still save with the oldest applicable version.
+
+A version 1 .lwcampaign file contains settings, including ordered campaign routes, and standalone project snapshots. The exporter validates paths through the route graph, checks F12 switch writers and hero placements, strips unrelated fields and emits a format 2 manifest with numbered maps. Chapter 0 is the start. The route value -1 means finish on victory or retry on defeat. Switch 0 disables the alternate. Graph checks cover structural reachability. Authors should also playtest the trigger conditions.
+
+The player keys its checkpoint file by a digest of the manifest including map hashes. Before writing it verifies temporary file contents and uses a rename. On read it checks counts, indices, levels and hero stats. Unreadable saves stay intact until a new campaign is confirmed.
+
+Run the focused tests from the rts directory with Godot 4.8. The release runner also executes both suites.
+
+```sh
+godot --headless --path studio --script "$PWD/tests/check_vesper.gd" -- "$PWD/examples/Vesper.lorewars"
+godot --headless --path studio --script "$PWD/tests/check_campaign.gd" -- "$PWD/examples/Vesper-Signal.lwcampaign"
+```
+
+For a packaged Linux editor, use an existing empty output directory. The Windows target takes the corresponding player template.
+
+```sh
+./lorewars --headless -- --export-campaign linux auto "$PWD/output" "$PWD/Vesper-Signal.lwcampaign"
+./output/Vesper-Signal --headless -- --verify-game --ticks=1440
+```
