@@ -7,6 +7,7 @@ import struct
 import tempfile
 
 import graphics as gfx
+import pcfirst
 from mpq_reader import Archive
 
 DISCS = {
@@ -191,7 +192,18 @@ def map_info(data, item, uid, describe):
     return info
 
 
-def request(command, path, member, describe):
+def scenario(disc, item, folder, uid, describe, source, cache, password, catalog):
+    try:
+        data = read_chk(disc, item, folder)
+        return data, map_info(data, item, uid, describe)
+    except (ValueError, KeyError, struct.error, IndexError):
+        # A readable PC scenario always wins, including on a repaired disc.
+        if uid != pcfirst.MEMBER or item != pcfirst.ORIGINAL:
+            raise
+        return pcfirst.recover(source, cache, password, catalog, describe)
+
+
+def request(command, path, member, describe, *, source=None, cache=None, password=None):
     key = identify(path)
     result = dict(order="pc", revision="pc-iso-v1-" + key, game=DISCS[key][0])
     if command == "read" and not member:
@@ -205,10 +217,12 @@ def request(command, path, member, describe):
             if command == "read" and member != uid:
                 continue
             try:
-                data = read_chk(disc, item, folder)
-                info = map_info(data, item, uid, describe)
+                data, info = scenario(disc, item, folder, uid, describe, source or path,
+                                      cache, password, command == "catalog")
             except (ValueError, KeyError, struct.error, IndexError) as exc:
                 if command == "read":
+                    if uid == pcfirst.MEMBER and isinstance(exc, ValueError):
+                        raise
                     raise ValueError("This PC scenario could not be read.") from exc
                 errors.append(item.path)
                 continue
@@ -216,6 +230,8 @@ def request(command, path, member, describe):
                 maps.append(info)
                 continue
             result.update(map=info, payload=gfx.encoded(data))
+            if info.get("layout_source"):
+                result["note"] = pcfirst.NOTE
             base = companion(path) if key == "BW" else None
             if key == "BW" and not base and info["tileset"] < 5:
                 result.update(basic=True, note="Place the StarCraft ISO beside Brood War and reopen for terrain and sprites.")
@@ -228,7 +244,9 @@ def request(command, path, member, describe):
         if command == "read":
             raise ValueError("This map ID does not belong to the selected disc.")
         result.update(maps=maps, resources=len(entries), skipped=len(errors), unreadable=errors)
-        if errors:
+        if errors == [pcfirst.ORIGINAL.path]:
+            result["note"] = pcfirst.MISSING
+        elif errors:
             result["note"] = "Unreadable  /  " + ", ".join(Path(p).parts[-3] if p.endswith(".chk") else Path(p).stem for p in errors[:3])
         elif key == "BW":
             result["note"] = "Keep the StarCraft ISO in this folder for shared art."

@@ -44,6 +44,8 @@ if __name__ == "__main__":
                         help="Test two local PC ISO images")
     parser.add_argument("--pc-archives", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
                         help="Test two local PC Data ZIPs or source archives")
+    parser.add_argument("--first-strike", type=Path,
+                        help="Test the damaged StarCraft ISO, Data ZIP or first encrypted part with Maps.zip")
     args = parser.parse_args()
     run(args.binary)
     run(args.binary, "check_runtime.gd")
@@ -71,3 +73,7 @@ if __name__ == "__main__":
         phrase = getpass.getpass("PC archive password ")
         run(args.binary, "check_pc.gd", [path.resolve() for path in args.pc_archives],
             (phrase + "\n").encode())
+    if args.first_strike:
+        phrase = (getpass.getpass("Game Assets password ") + "\n").encode()
+        for role in ("editor", "player"):
+            run(args.binary, "check_first_strike.gd", [args.first_strike.resolve(), role], phrase)

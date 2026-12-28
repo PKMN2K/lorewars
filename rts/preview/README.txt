@@ -25,7 +25,11 @@ From the installed folder containing the executables, run the matching command.
 Windows    backend\python\python.exe backend\get_sources.py
 Linux      python3 backend/get_sources.py
 
-This verifies and saves both encrypted sets in Game Assets/Source Files.
+This verifies and saves both encrypted sets in Game Assets/Source Files
+and the First Strike map bank in Game Assets/Maps.zip. If you already
+have the PC archives, add --maps-only to the matching command above.
+Choose SC-C0049 to open First Strike. For the damaged disc, both programs
+use the StarCraft 64 layout with PC graphics and desktop mission rules.
 Choose PC ISO in the editor or Open PC ISO in the player. Select
 source-01.zip.001 for StarCraft or source-02.zip.001 for Brood War.
 Enter the password locally. Allow 1.5 GiB of temporary space.

@@ -4,6 +4,7 @@
 extends "runtime/factions.gd"
 
 const Mission := preload("res://runtime/mission.gd")
+const FirstStrike := preload("res://runtime/first_strike.gd")
 var mission: Mission
 var melee := false
 var ai_enabled := true
@@ -48,6 +49,11 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks:
 	if doc.has("mission") and start_error.is_empty():
 		mission=Mission.new(doc.mission)
 		note="Mission   /   O toggles objectives."
+		mission.evaluate(self)
+	elif (scenario!=null and scenario.member=="SC-C0049" and scenario.digest==FirstStrike.DIGEST
+			and art!=null and art.tile_pixels==32 and start_error.is_empty()
+			and player==7 and allowed.size()==5700 and profiles.is_empty()):
+		mission=FirstStrike.new(self)
 		mission.evaluate(self)
 
 func load_project(p: Dictionary) -> void:

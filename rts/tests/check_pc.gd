@@ -55,7 +55,10 @@ func run() -> void:
 				multi=j
 				break
 		check(multi>0,"both map types found")
-		for i in [0,multi]:
+		# Raw ISO tests need no password. The dedicated First Strike test
+		# exercises the separately locked recovery entry.
+		var campaign := 1 if scene.available_maps[0].get("needs_password",false) else 0
+		for i in [campaign,multi]:
 			scene.catalog_list.select(i)
 			scene.picker.hide()
 			scene._open_member()

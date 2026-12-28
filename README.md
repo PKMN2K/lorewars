@@ -8,6 +8,8 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 The encrypted StarCraft and Brood War archives are in [Game Assets / Source Files](Game%20Assets/Source%20Files). Follow the folder instructions to download both sets together. Select **PC ISO** in LoreWars or **Open PC ISO** in StarCraft 64X, open the matching `.001` file and enter the password locally. Both programs also [read local ISO images](rts/README.md#open-a-starcraft-or-brood-war-pc-disc). The installer excludes game data.
 
+**First Strike** is back in the StarCraft catalog as **SC-C0049**. If the PC entry is unreadable, LoreWars opens the verified StarCraft 64 layout with PC artwork, unit statistics and desktop mission rules. [Add the encrypted map bank](Game%20Assets/Source%20Files#first-strike) to an existing PC download.
+
 Open [Amber Ford](rts/examples/Amber-Ford.lorewars) and press **F10** to edit [harvesting rules and custom resources](rts/README.md#harvesting-and-custom-resources). Press **Ctrl+F11** to open the [Campaign Editor](rts/README.md#campaign-editor) and try [Vesper Signal](rts/examples/Vesper-Signal.lwcampaign).
 
 Open [Last-Crossing.lorewars](rts/examples/Last-Crossing.lorewars) and press **F12** for the [Trigger Editor](rts/README.md#trigger-editor). Set objectives, order reinforcements and design victory or defeat conditions. Press **F5** to defend the Outpost for one minute. Reach the southern bridge for air support. The mission works without a cartridge.

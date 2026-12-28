@@ -8,6 +8,7 @@ import zlib
 import assets
 import graphics
 import pcdisc
+import pcfirst
 from mpq_reader import Item
 
 PACKS = {
@@ -72,19 +73,37 @@ class Data:
         raise KeyError(name)
 
 
-def request(command, path, member, password, describe):
+def request(command, path, member, password, describe, cache=None):
     with ExitStack() as stack:
         pack = Data(stack, path, password)
         key = pack.key
         result = dict(order="pc", revision="pc-data-v1-" + key, game=pcdisc.DISCS[key][0] + "  /  Data")
         maps = []
+        recovery = None
+        if (key == "SC" and pcfirst.ORIGINAL.path in pack.errors
+                and not any(item.block == pcfirst.ORIGINAL.block for item in pack.disc)
+                and (command == "assets" or member == pcfirst.MEMBER)):
+            try:
+                recovery = pcfirst.recover(path, cache, password, command == "assets", describe)
+            except ValueError:
+                if command == "scenario":
+                    raise
+            else:
+                pack.disc.append(pcfirst.ORIGINAL)
+                pack.disc.sort(key=lambda x: x.block)
+                pack.errors.remove(pcfirst.ORIGINAL.path)
         for uid, item in pcdisc.candidates(pack.disc, key):
             if command == "scenario" and uid != member:
                 continue
             src = ("Maps/disc/" + item.path if item.path.endswith(".chk")
                    else "Maps/expanded/" + item.path + "/staredit/scenario.chk")
-            chk = pack.read(src)
-            info = pcdisc.map_info(chk, item, uid, describe)
+            if recovery and uid == pcfirst.MEMBER:
+                chk, info = recovery
+                if command == "scenario":
+                    result["note"] = pcfirst.NOTE
+            else:
+                chk = pack.read(src)
+                info = pcdisc.map_info(chk, item, uid, describe)
             if command == "assets":
                 maps.append(info)
                 continue
@@ -116,7 +135,7 @@ def request(command, path, member, password, describe):
             raise ValueError("This map ID does not belong to the selected archive.")
         result.update(maps=maps, resources=len(pack.records), skipped=len(pack.errors), unreadable=pack.errors)
         if pack.errors:
-            result["note"] = "Unavailable  /  Protoss 01"
+            result["note"] = pcfirst.MISSING
         elif key == "BW":
             result["note"] = "Keep both Data ZIPs together for shared art."
         return result

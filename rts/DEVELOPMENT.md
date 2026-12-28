@@ -202,6 +202,8 @@ python3 -B rts/tests/run_native.py /path/to/lorewars --pc-iso "$SC" "$BW"
 
 Use `--pc-archives` with the two Data ZIPs or first multipart files to exercise the local password prompt. The runner asks for the password on the terminal. The tests open campaign and multiplayer scenarios, check terrain and unit tables, save and reload edits, verify undo, start skirmishes and check the cartridge export guard.
 
+Pass `--first-strike "$SC"` to the native runner with the damaged PC ISO, Data ZIP or first source part. Place the verified `Maps.zip` beside the input or in the parent of `Source Files`. The test checks the editor and standalone player, including PC table hashes, rescue, power, victory and defeat. Recovery is restricted to the unreadable StarCraft campaign block 49. The reader verifies the map bank, cartridge entry 008/01E and classic CHK digest before combining the layout with PC assets. A custom trigger set takes precedence over the built-in mission.
+
 For a separate pass over a private folder of flat CHK files, run the following command. Each scenario is checked for an exact round trip and an editable terrain patch.
 
 ```sh

@@ -41,6 +41,8 @@ static func run(rom: String, member: String, script: String, password := "", dow
 	var args := ["-I","-B",script,action,rom]
 	if not member.is_empty():
 		args.append(member)
+	if rom.get_extension().to_lower() in ["iso","001","zip"] and action!="build":
+		args.append_array(["--cache",local_assets()])
 	if action=="build":
 		args.append_array(["--target",build.target,"--output",build.path])
 	var interpreters := ["python3"]
@@ -81,7 +83,7 @@ static func run(rom: String, member: String, script: String, password := "", dow
 			return packet
 		if not packet is Dictionary:
 			continue
-		if action in ["read","catalog"] and rom.get_extension().to_lower()=="iso":
+		if action in ["read","catalog","scenario"] and rom.get_extension().to_lower()=="iso":
 			if packet.get("order")=="pc" and packet.get("revision") in ["pc-iso-v1-SC","pc-iso-v1-BW"]:
 				return packet
 		elif action in ["assets","scenario"] and rom.get_extension().to_lower() in ["zip","001"]:

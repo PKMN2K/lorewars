@@ -106,6 +106,7 @@ var tile_list: ItemList
 var session_key := ""
 var pending_key := ""
 var pc_archive := ""
+var locked_member := ""
 var downloading := false
 var unit_palette := false
 var build_dialog: ConfirmationDialog
@@ -261,7 +262,7 @@ func _make_asset_tools() -> void:
 	unlock = ConfirmationDialog.new()
 	unlock.title = "Game Assets"
 	unlock.confirmed.connect(_unlock)
-	unlock.canceled.connect(func(): password_field.clear(); pc_archive="")
+	unlock.canceled.connect(func(): password_field.clear(); pc_archive=""; locked_member="")
 	var panel := VBoxContainer.new()
 	var help := Label.new()
 	help.name = "Details"
@@ -288,11 +289,15 @@ func _make_asset_tools() -> void:
 	tiles_dialog.add_child(tile_list)
 	add_child(tiles_dialog)
 
-func _pc_archive(path: String) -> void:
+func _pc_archive(path: String, member := "") -> void:
 	pc_archive = path
+	locked_member = member
 	unlock.title = "PC Game Assets"
 	var help: Label = unlock.find_child("Details",true,false)
 	help.text = "Unlock locally. Keep both archive sets together.\nThe password lasts for this session."
+	if not locked_member.is_empty():
+		unlock.title = "First Strike"
+		help.text = "Enter the Game Assets password for the StarCraft 64 layout.\nThe PC disc supplies the artwork and gameplay tables."
 	unlock.ok_button_text = "Unlock"
 	password_field.clear()
 	unlock.popup_centered(Vector2i(570,161))
@@ -305,6 +310,7 @@ func _pc_file(path: String) -> void:
 		confirm(start_scan.bind(path,""))
 
 func _assets() -> void:
+	locked_member = ""
 	pc_archive = ""
 	unlock.title = "Game Assets"
 	if not session_key.is_empty():
@@ -327,9 +333,12 @@ func _unlock() -> void:
 	password_field.clear()
 	downloading = pc_archive.is_empty() and not FileAccess.file_exists(path.path_join("Catalog.zip"))
 	pc_archive = ""
-	start_scan(path,"")
+	var member := locked_member
+	locked_member = ""
+	start_scan(path,member)
 
 func clear_source() -> void:
+	locked_member = ""
 	pc_archive = ""
 	session_key = ""
 	pending_key = ""
@@ -1086,7 +1095,9 @@ func start_scan(path: String, member: String) -> void:
 		return
 	requested_rom = path
 	requested_id = member
-	var key := pending_key if member.is_empty() else session_key
+	var key := pending_key if member.is_empty() or not pending_key.is_empty() else session_key
+	if not member.is_empty():
+		pending_key = ""
 	if downloading:
 		key = ""
 	var result := worker.start(Bridge.run.bind(path,member,Bridge.script_path(),key,downloading))
@@ -1191,7 +1202,11 @@ func _open_member() -> void:
 	var selection := catalog_list.get_selected_items()
 	if selection.is_empty():
 		return
-	confirm(start_scan.bind(catalog_rom,available_maps[selection[0]].id))
+	var row: Dictionary = available_maps[selection[0]]
+	if row.get("needs_password",false):
+		confirm(_pc_archive.bind(catalog_rom,row.id))
+	else:
+		confirm(start_scan.bind(catalog_rom,row.id))
 
 func cycle_race() -> void:
 	race=(race+1)%3
