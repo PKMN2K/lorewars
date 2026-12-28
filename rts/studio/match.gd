@@ -409,6 +409,8 @@ func acquire(a: Dictionary) -> int:
 	return best
 
 func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
+	a.repeat_shot=a.aim==b.cell and tick-a.fired<=gun.delay+1 and a.fired>=a.travel_end
+	a.air_shot=b.data.flying
 	a.wait=gun.delay
 	a.aim=b.cell
 	a.flash=3

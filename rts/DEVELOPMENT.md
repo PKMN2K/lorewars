@@ -18,7 +18,13 @@ To check a deployed game beyond the default 96 ticks, pass `--headless -- --veri
 
 ## PC project and executable checks
 
-The reader handles source-bound asset requests `SC-T0` through `SC-T4` and `BW-T0` through `BW-T7`. These requests render just a tileset, the unit atlas and the gameplay tables. The [map builder](studio/pc_builder.gd) creates a new CHK with base weapon damage, fog, locations and removable starts. The [PC project reader](studio/standalone/pc_map.gd) checks the scenario and reapplies the normal, source-bound patch. PC project version 1 stores only the map, default race, validated catalog and local assets.
+The reader handles source-bound asset requests `SC-T0` through `SC-T4` and `BW-T0` through `BW-T7`. These requests render a tileset, unit artwork, animation tracks and gameplay tables. The [map builder](studio/pc_builder.gd) creates a new CHK with base weapon damage, fog, locations and removable starts. The [PC project reader](studio/standalone/pc_map.gd) checks the scenario and reapplies the normal, source-bound patch. PC project version 1 stores only the map, default race, validated catalog and local assets.
+
+[PC animation import](backend/pcanim.py) resolves the primary sprite image through the local DATs. It follows each supported IScript entry with bounded jumps, calls and waits. It stores only declarative timing, frame indices, offsets and one level of visual overlays. A track uses cumulative end ticks and an optional loop tick. GRP blocks sharing pixels retain their own pivots. Each 12-byte frame record is a little-endian rectangle (four unsigned words) and a signed x/y offset from the GRP center. Mobile turrets use the subunit link in units.dat and the per-frame LOL mount. Frame 0 faces north. Each directional set has 17 stored headings and uses mirroring for the other 15.
+
+The [shared player](studio/pc_animation.gd) validates frame bounds, track keys, layer references, PNG dimensions and aggregate budgets. The optional `animations` entry in a PC atlas keeps older projects readable. The generated game has no IScript interpreter. Its `--verify-game` command samples actors and both endpoints of every available idle, walk, ground attack, air attack and death track. Counts include aliases of the same image.
+
+Run the synthetic reader tests with `python3 -B -m unittest discover -s rts/tests -p 'test_pcanim.py'`. With the local discs, the PC project tests also check signed pivots, directional mirroring, movement across cells, firing, death, expansion actions, custom clip priority, F8 playback, legacy map upgrades and malformed frames.
 
 The standalone format 3 manifest indexes shared PC atlases separately. A campaign may use the same format. Each numbered map and atlas has a length and digest. The runtime checks both before opening a PC scenario in the shared battlefield. Menu formats 1 and 2 remain available for projects without PC assets. The export does not require a backend process at runtime.
 

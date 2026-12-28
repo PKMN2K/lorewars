@@ -2,6 +2,8 @@
 extends RefCounted
 
 const ERA := ["Badlands","Space Platform","Installation","Ashworld","Jungle","Desert","Ice","Twilight"]
+const Native := preload("res://pc_animation.gd")
+var native: Native
 var packet := {}
 var tile_pixels := 16
 var terrain: ImageTexture
@@ -11,13 +13,13 @@ var play := {}
 var labels := PackedStringArray()
 var table := PackedByteArray()
 
-static func texture(data: String) -> ImageTexture:
+static func texture(data: String,max_height:=16384) -> ImageTexture:
 	var raw := Marshalls.base64_to_raw(data)
 	if raw.size()<33 or raw.slice(0,16).hex_encode()!="89504e470d0a1a0a0000000d49484452":
 		return null
 	var dims := raw.slice(16,24)
 	dims.reverse()
-	if dims.decode_u32(4)!=1024 or dims.decode_u32(0)<1 or dims.decode_u32(0)>16384:
+	if dims.decode_u32(4)!=1024 or dims.decode_u32(0)<1 or dims.decode_u32(0)>max_height:
 		return null
 	var image := Image.new()
 	if image.load_png_from_buffer(raw) != OK:
@@ -28,6 +30,7 @@ static func texture(data: String) -> ImageTexture:
 
 func decode(data: Dictionary) -> bool:
 	packet={}
+	native=null
 	frames={}
 	play={}
 	var pixels: Variant=data.get("tile_pixels",16)
@@ -84,6 +87,13 @@ func decode(data: Dictionary) -> bool:
 		# Retain the indexed PNGs. Never re-encode textures from the display driver.
 		packet={"tile_pixels":32,"names":data.names,"play":clean,"frames":data.frames,
 			"table":data.table,"terrain":data.terrain,"units":data.units}
+		if data.has("animations"):
+			var bank := Native.new()
+			if not bank.decode(data.animations,play.units,texture):
+				packet={}
+				return false
+			packet.animations=data.animations
+			native=bank
 	return true
 
 func tile(id: int) -> Rect2:

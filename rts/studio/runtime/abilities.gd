@@ -83,6 +83,7 @@ func cast(source: int,id: int,at:=-1) -> bool:
 	var travel := ceili(Vector2(delta).length()*32.0/spell.projectile) if spell.projectile else 0
 	caster.energy-=spell.energy
 	caster.cooldowns[id]=tick+spell.cooldown
+	caster.cast_tick=tick
 	if delta!=Vector2i.ZERO:
 		caster.facing=delta
 	effect.emit(id,"cast",caster.cell,caster.facing)

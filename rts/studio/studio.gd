@@ -138,6 +138,7 @@ func _ready() -> void:
 		pc_options=PopupMenu.new()
 		add_child(pc_options)
 		pc_options.add_item("New map with these assets…",0)
+		pc_options.add_item("Import native animations…",7)
 		pc_options.add_item("Save project as…",1)
 		pc_options.add_item("Save patch…",2)
 		pc_options.add_item("Campaign Editor    Ctrl+F11",3)
@@ -224,6 +225,7 @@ func pc_action(id: int) -> void:
 		4: _start_forge()
 		5: _reveal_forge()
 		6: _reload_forge()
+		7: choose("animate")
 
 func show_pc_options() -> void:
 	for id in [4,5,6]:
@@ -393,7 +395,7 @@ func _pc_archive(path: String, member := "") -> void:
 	unlock.title = "PC Game Assets"
 	var help: Label = unlock.find_child("Details",true,false)
 	help.text = "Unlock locally. Keep both archive sets together.\nThe password lasts for this session."
-	if not locked_member.is_empty():
+	if not locked_member.is_empty() and not locked_member.contains("-T"):
 		unlock.title = "First Strike"
 		help.text = "Enter the Game Assets password for the StarCraft 64 layout.\nThe PC disc supplies the artwork and gameplay tables."
 	unlock.ok_button_text = "Unlock"
@@ -594,7 +596,7 @@ func edit_sprites() -> void:
 		var selected := overlay_id
 		if selected<0 and unit_idx>=0:
 			selected=map.units[unit_idx][2]
-		sprite_dialog.open_draft(map.objects,selected,roster)
+		sprite_dialog.open_draft(map.objects,selected,roster,art.native)
 	else:
 		sprite_dialog.open_draft(project if map==null else map.objects,kind if map==null else overlay_id)
 
@@ -1114,8 +1116,10 @@ func choose(mode: String) -> void:
 			dialog.add_filter("*.n64,*.z64,*.v64","N64 cartridge image")
 			var prefix: String=["Edited-","LoreWars-","Expanded-"][build_mode.selected]
 			dialog.current_file = prefix+map.title.validate_filename()+".n64"
-		"iso":
+		"iso","animate":
 			dialog.title = "StarCraft or Brood War  /  Open a PC ISO, Data ZIP or .001 from Source Files"
+			if mode=="animate":
+				dialog.title="Import native animations  /  Choose the matching "+("Brood War" if map.member.begins_with("BW-") else "StarCraft")+" source"
 			dialog.add_filter("*.iso,*.ISO,*.zip,*.ZIP,*.001","PC ISO, ZIP or first source part")
 			var sources := Bridge.source_files()
 			if not sources.is_empty():
@@ -1194,6 +1198,12 @@ func _file_chosen(path: String) -> void:
 		"build_output": _build_rom(path)
 		"rom": confirm(start_scan.bind(path,""))
 		"iso": _pc_file(path)
+		"animate":
+			var entry: String=map.member.left(2)+"-T"+str(map.tileset)
+			if path.get_extension().to_lower()=="iso":
+				start_scan(path,entry)
+			else:
+				_pc_archive(path,entry)
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
@@ -1363,6 +1373,19 @@ func finish_scan(result: Dictionary) -> void:
 			return
 		create_pc_map(creation,atlas)
 		return
+	if requested_id.contains("-T") and map!=null and art!=null and PC.is_pc(map.member):
+		var packet: Dictionary=result.get("art",{})
+		var upgraded := Atlas.new()
+		var original: Dictionary=art.packet.duplicate()
+		original.animations=packet.get("animations")
+		if result.get("entry")!=requested_id or packet.get("table")!=art.packet.table or packet.get("play")!=art.packet.play or not upgraded.decode(original):
+			report("Select the matching PC source. The current map is unchanged.",RED)
+			return
+		art=upgraded
+		dirty=true
+		rebuild()
+		report("Original unit animations imported. Save the project to keep them.",BRAND)
+		return
 	if requested_id.is_empty():
 		if result.get("maps",[]).is_empty():
 			report("No editable CHK maps were recognized in this revision.",GOLD)
@@ -1512,7 +1535,7 @@ func toggle_test() -> void:
 	begin_match(project if map==null else {},map,art)
 
 func _process(_delta: float) -> void:
-	if not standalone and sim==null and not scanning and not sprite_bank.bindings.is_empty():
+	if not standalone and sim==null and not scanning and (not sprite_bank.bindings.is_empty() or (art!=null and art.native!=null)):
 		var prior := int(art_time*24)
 		art_time+=_delta
 		if int(art_time*24)!=prior:
@@ -1889,7 +1912,9 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 		draw_circle(c,8*s,ink)
 		txt(t.name.left(1).to_upper(),c.x-5*s,c.y+5*s,roundi(13*s),frost)
 
-func draw_unit_frame(id: int,c: Vector2,side: float,tint := Color.WHITE) -> void:
+func draw_unit_frame(id: int,c: Vector2,side: float,tint := Color.WHITE,heading:=8,phase:=0) -> void:
+	if art.native!=null and art.native.draw(self,id,"idle",int(art_time*24)+phase,heading,c,side,GRID,tint):
+		return
 	var src: Rect2 = art.frames[id]
 	var scale_by := side/float(art.tile_pixels)
 	var dst := Rect2((c-src.size*scale_by*0.5).round(),src.size*scale_by)
@@ -1987,7 +2012,7 @@ func _draw_board() -> void:
 			if art!=null and art.frames.has(u[2]):
 				var idle := sprite_bank.get_clip(u[2],"idle")
 				if not sprite_bank.draw(self,idle,c,side,int(art_time*24),Vector2i.RIGHT,Color.WHITE,false,GRID):
-					draw_unit_frame(u[2],c,side)
+					draw_unit_frame(u[2],c,side,Color.WHITE,8 if u[3]==0 else 24,i*13)
 				if layer=="Units":
 					draw_arc(c,r+1,0,TAU,20,tint,1.5)
 			else:

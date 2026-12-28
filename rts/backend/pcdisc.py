@@ -8,6 +8,7 @@ import tempfile
 
 import graphics as gfx
 import pcfirst
+import pcanim
 from mpq_reader import Archive
 
 DISCS = {
@@ -94,25 +95,6 @@ def tables(fetch):
     return u, f, w
 
 
-def sprites(fetch, units, motion):
-    image, sprite, strings = (fetch("arr/" + n) for n in ("images.dat", "sprites.dat", "images.tbl"))
-    count = struct.unpack_from("<H", strings)[0]
-
-    def resolve(kind):
-        index = struct.unpack_from("<H", motion, units[kind] * 2)[0]
-        picture = struct.unpack_from("<H", sprite, index * 2)[0]
-        entry = struct.unpack_from("<I", image, picture * 4)[0]
-        if not 1 <= entry <= count:
-            return None
-        start = struct.unpack_from("<H", strings, entry * 2)[0]
-        end = strings.find(b"\0", start)
-        if end <= start:
-            return None
-        return "unit/" + strings[start:end].decode("latin1").replace("\\", "/").lower()
-
-    return gfx.pack_sprites(resolve, fetch)
-
-
 def render(fetch, era):
     stem = "tileset/" + TILES[era] + "."
     cv5, vf4, vr4, vx4, wpe = (fetch(stem + ext) for ext in ("cv5", "vf4", "vr4", "vx4", "wpe"))
@@ -121,10 +103,14 @@ def render(fetch, era):
     palette = b"".join(wpe[i:i+3] for i in range(0, 1024, 4))
     table, floor = gfx.terrain(vr4, vx4, cv5, mini=8)
     u, f, w = tables(fetch)
-    frames, shapes = sprites(fetch, u, f)
+    images = pcanim.Images(fetch, f, u)
+    frames, shapes = gfx.pack_sprites(lambda k: images.path(images.pictures[k]), fetch)
+    animations = {}
+    if len(frames) == 228:
+        animations["animations"] = images.compile(era, palette)
     play = dict(units=gfx.encoded(u), motion=gfx.encoded(f), weapons=gfx.encoded(w),
                 flags=gfx.encoded(vf4), groups=gfx.encoded(cv5[2::52]))
-    return dict(play=play, tile_pixels=32, table=gfx.encoded(table),
+    return dict(play=play, tile_pixels=32, table=gfx.encoded(table), **animations,
                 terrain=gfx.encoded(gfx.indexed_png(gfx.WIDTH, floor, palette)),
                 frames=frames, names=gfx.unit_labels(fetch("rez/stat_txt.tbl")),
                 units=gfx.encoded(gfx.indexed_png(gfx.WIDTH, shapes, palette, alpha=True)))

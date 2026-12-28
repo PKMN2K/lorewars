@@ -27,6 +27,8 @@ var sim
 var source := {}
 var scenario
 var art
+const Native := preload("res://pc_animation.gd")
+var native: Native
 var race := 1
 var carry := {}
 var campaign := false
@@ -66,6 +68,7 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
 	source=p.duplicate(true)
 	scenario=m
 	art=atlas
+	native=atlas.native if atlas!=null else null
 	race=choice
 	standalone=game
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -77,7 +80,7 @@ func restart() -> void:
 	effects.clear()
 	states_started.clear()
 	sprites.load_book(source if scenario==null else scenario.objects)
-	if not sprites.bindings.is_empty() or not sim.abilities.is_empty():
+	if native!=null or not sprites.bindings.is_empty() or not sim.abilities.is_empty():
 		sim.effect.connect(on_effect)
 	clock=0.0
 	paused=false
@@ -495,6 +498,11 @@ func draw_terrain() -> void:
 
 func on_effect(id: int,state: String,at: int,direction: Vector2i) -> void:
 	var c := sprites.get_clip(id,state)
+	if state=="death" and c.is_empty() and native!=null and native.supports(id,state):
+		if effects.size()>=512:
+			effects.pop_front()
+		effects.append({"native":id,"at":at,"direction":direction,"start":sim.tick,"end":sim.tick+native.duration(id,state)})
+		return
 	if c.is_empty() and (not sim.abilities.has(id) or state not in ["cast","impact"]):
 		return
 	if effects.size()>=512:
@@ -506,6 +514,9 @@ func draw_effects() -> void:
 		var fx: Dictionary=effects[i]
 		if sim.tick>=fx.end:
 			effects.remove_at(i)
+		elif fx.has("native"):
+			if sim.vision[fx.at]:
+				native.draw(self,fx.native,"death",sim.tick-fx.start,native.direction(fx.direction),rect_at(fx.native,fx.at).get_center(),scale_px,FIELD)
 		elif sim.vision[fx.at] and fx.clip.is_empty():
 			var t: float=(sim.tick-fx.start)/9.0
 			draw_arc(pos_at(fx.at),scale_px*(0.35+t),0,TAU,40,Color(CYAN,1-t),2)
@@ -589,7 +600,7 @@ func draw_actor(a: Dictionary) -> void:
 	var s := float(scale_px)
 	var id: int=36 if a.type==35 and not a.queue.is_empty() else a.type
 	var selected: bool=a.id in sim.selected or (lead()<0 and a.id==focus)
-	if a.data.flying:
+	if a.data.flying and (native==null or not native.has(id) or sprites.bindings.has(id)):
 		draw_circle(c+Vector2(2,9),s*0.34,Color(INK,0.42))
 	if not a.resource:
 		draw_arc(c,maxf(s*0.43,bounds.size.x*0.48),0,TAU,32,CYAN if selected else color,3 if selected else 1.5)
@@ -601,6 +612,10 @@ func draw_actor(a: Dictionary) -> void:
 		# A visible owner marker survives fully opaque, oversized sprites.
 		draw_circle(c+Vector2(0,s*0.44),3.5,INK)
 		draw_circle(c+Vector2(0,s*0.44),2.5,color)
+	elif native!=null and native.has(id):
+		var pose := native.actor_pose(a,sim.tick)
+		var tint := Color(1,1,1,0.65) if a.left and not native.supports(id,pose.state) else Color.WHITE
+		native.draw(self,id,pose.state,pose.tick,pose.heading,c,s,FIELD,tint,pose.aim)
 	elif art!=null and art.frames.has(id):
 		var src: Rect2=art.frames[id]
 		var size := src.size*s/float(art.tile_pixels)

@@ -366,6 +366,33 @@ func _draw() -> void:
 	draw_text(issue if issue!="" else caption,68,682,18,RED if issue!="" else FG,789)
 	draw_text("Right-click to give orders     ·     B  Build     ·     Space  Pause     ·     Z X V  Abilities",68,715,15,DIM,796)
 
+# An exported game has no editor or reader. Check the same visual paths it
+# draws, including both ends of each track and a sample of deployed actors.
+func animation_check() -> Dictionary:
+	var bank: Battlefield.Native=game.native
+	if bank==null:
+		return {}
+	var report := {"units":bank.pictures.size(),"images":bank.images.size(),"tracks":0,"samples":0}
+	for a in game.sim.actors:
+		if not bank.has(a.type) or a.resource or a.hp<=0:
+			continue
+		var pose := bank.actor_pose(a,game.sim.tick)
+		var layers := bank.poses(a.type,pose.state,pose.tick,pose.heading,pose.aim)
+		if layers.is_empty():
+			return {"error":"Missing native unit frame."}
+		report.samples+=1
+		if report.samples==24:
+			break
+	for kind in bank.pictures.size():
+		for state in ["idle","move","attack","air","death"]:
+			if not bank.supports(kind,state):
+				continue
+			var end := bank.duration(kind,state)
+			if end<1 or bank.poses(kind,state,0,8).is_empty() or bank.poses(kind,state,end-1,24).is_empty():
+				return {"error":"Incomplete native "+state+" animation for unit "+str(kind)}
+			report.tracks+=1
+	return report
+
 # Headless deployment check for authors. Exercise the real menu, match and restart path.
 func verify_game() -> void:
 	var checked := []
@@ -395,6 +422,13 @@ func verify_game() -> void:
 			checked.back().pc={"width":game.sim.width,"height":game.sim.height,"terrain":pc.map.tileset,
 				"frames":game.art.frames.size(),"player":game.sim.player,"race":game.sim.races.get(game.sim.player,-1),
 				"types":game.sim.types.size(),"melee":game.sim.melee,"map_hash":Bundle.digest(pc.map.encode())}
+			if game.native!=null:
+				var report := animation_check()
+				if report.has("error"):
+					push_error(report.error)
+					get_tree().quit(1)
+					return
+				checked.back().pc.animations=report
 		if game.sim.mission!=null:
 			var m=game.sim.mission
 			checked.back().mission={"fired":Array(m.fired),"spawned":m.spawned,"skipped":m.skipped,

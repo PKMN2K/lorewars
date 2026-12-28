@@ -22,6 +22,65 @@ func check(ok: bool,label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 
+func check_animation(editor,expansion: bool) -> void:
+	var bank=editor.art.native
+	check(bank!=null and bank.pictures.size()==228,"PC animations available in editor")
+	if bank==null:
+		return
+	var walk=bank.poses(0,"move",1,8)
+	var mirrored=bank.poses(0,"move",1,24)
+	check(walk.size()==2 and walk[0].shadow and not walk[1].shadow,"Marine casts a separate moving shadow")
+	check(walk[1].index==93 and bank.poses(0,"move",2,8)[1].index==110,"Marine walk uses actual frame banks")
+	check(mirrored[1].flip and not walk[1].flip and walk[1].src==mirrored[1].src and mirrored[1].offset.x==-walk[1].offset.x-walk[1].src.size.x,"opposite headings mirror around GRP origin")
+	check(bank.poses(0,"move",10,8)[1].index==walk[1].index,"walking loops on PC waits")
+	check(bank.poses(0,"death",0,24)[0].index==221 and bank.poses(0,"death",2,8)[0].index==222,"death uses fixed terminal frames")
+	check(bank.poses(0,"attack",3,8).back().index==59 and bank.poses(0,"attack",4,8).back().index==42,"rifle firing and recoil")
+	check(bank.poses(37,"move",1,0).back().index!=bank.poses(37,"move",2,0).back().index,"Zergling stride")
+	check(bank.poses(65,"attack",0,0).back().index!=bank.poses(65,"attack",3,0).back().index,"Zealot attack")
+	var tank=bank.poses(5,"idle",5,8,24)
+	check(tank.size()==3 and tank[0].shadow and not tank[1].flip and tank[2].flip and not bank.image_for(5).mount.is_empty(),"independent tank turret and shadow")
+	check(bank.poses(3,"move",2,16).size()>=3,"Goliath torso")
+	check(bank.poses(12,"move",2,0).size()>=3,"Battlecruiser engines")
+	if expansion:
+		check(bank.supports(34,"cast") and bank.duration(34,"move")==8,"Medic walk and cast")
+		check(bank.supports(103,"burrow") and bank.supports(103,"unburrow"),"Lurker transitions")
+		check(bank.poses(61,"attack",0,8).back().index!=bank.poses(61,"attack",3,8).back().index,"Dark Templar attack")
+		check(bank.poses(60,"move",2,8).size()>=3,"Corsair engine overlay")
+	editor.edit_sprites()
+	var d=editor.sprite_dialog
+	var id:=34 if expansion else 0
+	d.target.select(d.target.get_item_index(id))
+	d.pick_target(d.target.selected)
+	d.state.select(1)
+	d.pick_state(1)
+	check(d.current.is_empty() and d.preview.current.get("native")==id and d.preview.current.state=="move","F8 original track without a custom sheet")
+	d.turn(24)
+	d.step_frame(2)
+	check(d.preview.heading==24 and d.facing.item_count==32 and d.preview.frame==2 and not d.playing,"F8 turn, pause and step")
+	d.toggle()
+	d._process(1.0/24)
+	check(d.preview.frame==3,"F8 playback clock")
+	d.hide()
+
+func check_combat(game) -> void:
+	var sim=game.sim
+	var bank=game.native
+	var a=sim.actors[sim.spawn(0,0,sim.cell(Vector2i(18,20)))]
+	var target=sim.actors[sim.spawn(0,1,sim.cell(Vector2i(19,20)))]
+	sim.shoot(a,target,sim.gun_for(a,target))
+	check(bank.actor_pose(a,sim.tick).state=="attack" and bank.actor_pose(a,sim.tick+9).state=="recover","combat switches to attack and recovery")
+	var flyer=sim.actors[sim.spawn(42,1,sim.cell(Vector2i(20,20)))]
+	sim.shoot(a,flyer,sim.gun_for(a,flyer))
+	check(bank.actor_pose(a,sim.tick).state=="air","air attack follows the target")
+	var walker=sim.actors[sim.spawn(0,0,sim.cell(Vector2i(25,20)))]
+	sim.set_order(walker,"move",sim.cell(Vector2i(33,20)))
+	for _i in 13:
+		sim.step()
+	var pose=bank.actor_pose(walker,sim.tick)
+	check(pose.state=="move" and pose.tick==12,"successive cells retain walk phase")
+	sim.remove_actor(walker)
+	check(game.effects.any(func(e): return e.get("native")==0 and e.end>sim.tick),"death survives removal from the match")
+
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() not in [3,4]:
@@ -68,6 +127,7 @@ func run() -> void:
 		var m=editor.map
 		check(m.original_units.is_empty() and m.units.size()==18 and not m.game_sections.has("TRIG"),"no source mission")
 		check(m.width==64+32*n and m.height==64 and editor.art.frames.size()==228,"dimensions and player artwork")
+		check_animation(editor,n==1)
 		editor._palette()
 		check(editor.tile_list.item_count>500,"whole terrain palette")
 		editor.tiles_dialog.hide()
@@ -115,6 +175,18 @@ func run() -> void:
 		editor.load_file(path)
 		check(editor.map!=null and editor.rom=="" and editor.session_key=="" and editor.available_maps.is_empty(),"open without source")
 		check(editor.map.encode()==m.encode() and editor.map.objects==m.objects and editor.race==(1 if n==0 else 2),"project round trip")
+		if n==0:
+			var legacy=editor.art.packet.duplicate()
+			legacy.erase("animations")
+			var old := PC.Atlas.new()
+			check(old.decode(legacy) and old.native==null,"original static project stays readable")
+			editor.art=old
+			editor.pc_action(7)
+			editor.dialog.hide()
+			editor._file_chosen(args[0])
+			while editor.scanning:
+				await process_frame
+			check(editor.art.native!=null and editor.dirty and editor.map.objects==m.objects and editor.map.encode()==m.encode(),"upgrade old project without replacing its edits")
 		editor.map.tiles[0]=editor.map.tiles[1]
 		editor.edit_export()
 		var d=editor.export_dialog
@@ -132,6 +204,10 @@ func run() -> void:
 		bad=doc.duplicate(true)
 		bad.art.play.flags=""
 		check(PC.unpack(bad).is_empty(),"refuse missing pathing")
+		bad=doc.duplicate(true)
+		var record=bad.art.animations
+		record.images[str(int(record.pictures[0]))].clips.idle.keys[0][1]=99999
+		check(PC.unpack(bad).is_empty(),"reject invalid animation frame")
 		editor.request_pc_map({"entry":m.member,"width":32,"height":48,"starts":false,"name":"Blank","local":true,"reuse":true})
 		check(editor.map.units.is_empty() and editor.map.objects.units.is_empty() and not editor.map.objects.has("mission") and editor.map.objects.has("sprites"),"reuse assets without placements or triggers")
 		editor.dirty=false
@@ -162,6 +238,8 @@ func run() -> void:
 	check(game.sim.types[0].hp==82 and game.sim.types[0].name=="Sentinel" and game.sim.types[0].ground.damage==6,"native settings and PC weapon")
 	check(game.sim.mission.objectives.size()==1 and game.sim.profiles.has(1),"custom mission and faction")
 	check(game.sprites.bindings.has(64) and game.sprites.bindings.has(65536) and game.sim.types.has(65536),"art and roster loaded")
+	check(game.native!=null and game.native.supports(34,"cast"),"standalone reads the expansion animations")
+	check_combat(game)
 	game.restart()
 	check(game.sim.races[0]==2 and game.sim.types[0].hp==82,"restart keeps settings")
 	game.leave()

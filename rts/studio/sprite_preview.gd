@@ -2,6 +2,8 @@
 extends Control
 
 const Sprites := preload("res://sprites.gd")
+const Native := preload("res://pc_animation.gd")
+var native: Native
 var texture: Texture2D
 var current := {}
 var frame := 0
@@ -26,6 +28,9 @@ func _draw() -> void:
 	draw_rect(Rect2(center-Vector2.ONE*step/2,Vector2.ONE*step),pen,false,1)
 	draw_line(Vector2(0,center.y),Vector2(size.x,center.y),Color(pen,0.28))
 	draw_line(Vector2(center.x,0),Vector2(center.x,size.y),Color(pen,0.28))
+	if current.has("native"):
+		native.draw(self,current.native,current.state,frame,heading,center,step*0.58)
+		return
 	if texture==null or current.is_empty():
 		var msg := "Select a sheet or import PNG frames" if texture==null else "Check the frame grid"
 		draw_string(ThemeDB.fallback_font,Vector2(0,center.y+6),msg,HORIZONTAL_ALIGNMENT_CENTER,size.x,16,Color.WHITE)

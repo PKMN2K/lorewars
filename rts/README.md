@@ -7,7 +7,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 1. Launch **lorewars.exe** and choose **PC ISO**. Open a [local image or the first part of an encrypted set](#open-a-starcraft-or-brood-war-pc-disc). Use Brood War with both games together for the expansion units and all eight tilesets. StarCraft has five tilesets.
 2. Select **New PC map…** below the map list. Name the map, pick a tileset and set each dimension from 32 to 256 tiles. Keep the two starting positions for a playable match against the computer. Uncheck that option to build a mission from scratch. Alternatively, open an existing PC map and apply any matching patch before saving.
 3. Choose **Terrain → Tile palette** to paint. In **Units**, open **F7** to place a PC unit or change its statistics. **F6** creates independent custom objects. Select a worker or building as the producer for a type you want to build. Pick the owner, click **Apply changes** and click on the map to place the unit.
-4. Press **F8** to import a PNG sheet or numbered frame sequence. Pick a custom object or a PC slot, choose a state such as Idle or Move, set the grid, frame range, directions and speed, then apply the artwork. Changing a PC slot affects its instances on this map. Unassigned states fall back to the idle clip or the original static frame.
+4. Press **F8** to import a PNG sheet or numbered frame sequence. Pick a custom object or a PC slot, choose a state such as Idle or Move, set the grid, frame range, directions and speed, then apply the artwork. Changing a PC slot affects its instances on this map. Choose **Original PC artwork** to remove a replacement. See [original PC unit animations](#original-pc-unit-animations) for playback and older projects.
 5. Use **F9** for abilities, **F10** for races and resources and **F12** for objectives and events. Press **F5** to play your current edits. Use the race button to set the default race for an open start.
 6. **Save project** writes a portable `.lwpc` with the original scenario, edits, PC artwork, movement and combat tables, and your custom definitions. Reopen it with **Open** or drag it into LoreWars. **Ctrl+Shift+S** saves a map copy. **PC project → New map with these assets…** creates another map with the same tileset and optional custom catalog. Placements, resource nodes, team assignments and objectives start fresh.
 7. Press **F11**. Set a title and add more maps if needed. Choose **Save game project…** to keep the game menu, map order and editable copies of the maps in a `.lwgame` file. Open it later with **Open**. Choose **Edit selected map**, make changes, then use **Ctrl+S** to save to that game project. **F11** returns to the list. The original map files stay separate.
@@ -23,7 +23,18 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 
 **Asset privacy.** PC projects and exports contain readable artwork and game data. They do not copy the disc, game executables or source password. Keep private projects local. Use only content you have permission to share in any game you distribute.
 
-**Runtime scope.** The same [desktop simulation](#what-this-preview-simulates) runs F5 and exported games. Original campaign triggers, cinematics, music and original opponent scripts are outside this build. Create your own rules in F12. PC graphics use static unit frames unless you supply animation clips.
+**Runtime scope.** The same [desktop simulation](#what-this-preview-simulates) runs F5 and exported games. Original campaign triggers, cinematics, music and original opponent scripts are outside this build. Create your own rules in F12.
+
+## Original PC unit animations
+
+Opening a PC map or creating one from a supported local source imports the original graphics and animation tracks. Keep the StarCraft source alongside Brood War so the expansion can load its shared artwork. New saves and exported games include the tracks. They take up additional space in the project budget, separate from the PNG replacement budget.
+
+- **Inspect a unit** by selecting it on the Units layer and pressing **F8**. Select the PC entry and an action. The preview runs at 24 ticks per second. Pause, drag the timeline, step through ticks or choose a facing. Directional artwork has 32 headings. A held pose can occupy several ticks.
+- **Preview orders** with **F5**. Try moving a Marine, firing on a target and moving again. The shared desktop renderer selects walk, stop, ground or air attack, recovery and death tracks. Some units have separate turret mounts, moving shadows or engine overlays. Buildings can have separate construction and production tracks.
+- **Use custom PNGs** for a supported state as before. A matching custom clip takes priority, followed by the custom idle fallback for live units. To restore native artwork for every state, clear all the unit's custom clips, including Idle. The extra native actions in F8 are preview-only.
+- **Upgrade a saved map** by opening the earlier `.lwpc`, choosing **PC project → Import native animations…**, and selecting the matching PC ISO, Data ZIP or first source part. Save after checking F8. In an older `.lwgame`, use **Edit selected map** and **Ctrl+S** for each map, then rebuild with F11. The import preserves placements, triggers, custom artwork and statistics. An older project without animation data still loads with its original still images.
+
+The animation player follows a deterministic selection of the original visual instructions. Random waits and branching idles can differ from retail. Some glow, palette, weapon and layered effects are approximate. A previewable cast, morph or burrow sequence does not add the corresponding gameplay ability. LoreWars still determines movement, damage and attack timing. This update applies to PC projects and leaves cartridge rendering unchanged.
 
 ## Open a StarCraft or Brood War PC disc
 
@@ -31,7 +42,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 2. If the disc arrived in two pieces, keep both halves together and use 7-Zip to extract the file ending in .7z.001. Repeat for the second disc. Put both unpacked ISO files in one folder. The names can change.
 3. Run **lorewars.exe** on Windows or **./lorewars** on Linux. Click **PC ISO**, select either image and choose a campaign (C) or multiplayer (M) map. You can also drop one ISO on the editor. StarCraft 64X offers the same picker under **Open PC ISO**.
 4. Use **Save project** for a portable PC map or **Save patch** to keep just your changes. To reopen it, select the same disc and map, then **Load patch**. **Save CHK copy** writes a separate scenario for edits that fit the original format. A standalone CHK needs its source disc for original artwork. **Maps** returns to the current disc list.
-5. **F5** starts a LoreWars skirmish. PC campaign scripts, original AI, cutscenes and original game executable behavior are outside the skirmish simulator. The unit palette uses static frames. **Build N64 ROM** requires an N64 source.
+5. **F5** starts a LoreWars skirmish. PC campaign scripts, original AI, cutscenes and original game executable behavior are outside the skirmish simulator. The palette uses thumbnails. The map, F8 preview and battlefield play the original unit animations. **Build N64 ROM** requires an N64 source.
 
 Only the two supported English disc editions and a matching repair of the damaged region of the base disc are recognized. The reader checks the disc signature and bytes before opening its archives read-only. It never launches an installer or writes to a disc. A temporary directory holds the nested archives during a read and is removed at the end of the operation. Original ISO scenarios work offline without a password. The optional First Strike recovery uses the Game Assets password.
 
@@ -302,7 +313,7 @@ Missing activity clips fall back to Idle, then to the built-in drawing. Owner ma
 
 ### Manage sheets
 
-**Replace…** updates every clip using the selected sheet, keeping each grid and frame range. An incompatible replacement leaves the draft intact. **Save PNG…** exports the entire sheet to a new file. To detach a clip select **No artwork**. Choose **Sheet library** at the bottom of the object menu to inspect or delete unused sheets. Duplicating an object shares the source sheet but gives the copy independent animation settings.
+**Replace…** updates every clip using the selected sheet, keeping each grid and frame range. An incompatible replacement leaves the draft intact. **Save PNG…** exports the entire sheet to a new file. To detach a clip select **No artwork** or **Original PC artwork**. Choose **Sheet library** at the bottom of the object menu to inspect or delete unused sheets. Duplicating an object shares the source sheet but gives the copy independent animation settings.
 
 Each sheet can be up to 2048 × 2048 pixels and 1,024 cells. A project can hold 128 sheets, 4,096 clips, 4 MiB of encoded PNG data and 8,388,608 decoded pixels. The custom project or patch inside a PC map still has an 8 MiB budget. Artwork is embedded in plain project data, so share only art you intend to distribute. Artwork works on desktop projects, custom scenario objects and PC unit slots. Raw CHK files and N64 builds cannot carry this library.
 

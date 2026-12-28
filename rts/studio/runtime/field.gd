@@ -177,6 +177,8 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
 		"path_version":-1,"move":0,"travel":0,"prev":at,"wait":0,"progress":0,"aim":-1,"flash":0,
 		"energy":t.get("energy_start",0),"energy_fraction":0,"cooldowns":{},"buffs":{},
+		"born":tick,"travel_start":tick,"travel_end":-100000,"cast_tick":-100000,
+		"air_shot":false,"repeat_shot":false,"body_facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,
 		"facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,"fired":-100000,"weapon_fx":-1,
 		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
@@ -370,6 +372,10 @@ func walk(a: Dictionary,goal: int) -> bool:
 	a.stuck=0
 	a.travel=ceili((45.0 if old.distance_squared_to(point(next))>1 else 32.0)/speed_of(a))
 	a.move=a.travel
+	a.body_facing=a.facing
+	if tick>a.travel_end:
+		a.travel_start=tick
+	a.travel_end=tick+a.travel
 	return true
 
 func approach(a: Dictionary,b: Dictionary) -> bool:

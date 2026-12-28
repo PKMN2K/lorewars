@@ -10,6 +10,12 @@ const DIM := Color("a6bbc9")
 const WARN := Color("ffd080")
 const LIBRARY := 2147483647
 const COMPASS := ["E","SE","S","SW","W","NW","N","NE"]
+const Native := preload("res://pc_animation.gd")
+const EXTRA := {"air":"Air attack","repeat":"Repeat attack","air_repeat":"Repeat air attack","cast":"Cast",
+	"recover":"Attack to idle","air_recover":"Air to idle","stop":"Walk to idle","special":"Special 1","special2":"Special 2",
+	"built":"Built","burrow":"Burrow","unburrow":"Unburrow"}
+var native: Native
+var import_button: Button
 var target := OptionButton.new()
 var state := OptionButton.new()
 var sheet := OptionButton.new()
@@ -142,7 +148,8 @@ func _ready() -> void:
 	label(edit,"ARTWORK   /   PNG SHEETS OR NUMBERED FRAMES",ACCENT)
 	menu(edit,sheet,bind_sheet)
 	var files := row(edit)
-	button(files,"Import PNGs…",browse.bind(false)).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	import_button=button(files,"Import PNGs…",browse.bind(false))
+	import_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	replace=button(files,"Replace…",browse.bind(true))
 	replace.tooltip_text="Update every clip using this sheet. Incompatible grids will be rejected."
 	export_png=button(files,"Save PNG…",choose_export)
@@ -197,6 +204,8 @@ func release_hidden() -> void:
 	if visible:
 		return
 	textures.clear()
+	native=null
+	preview.native=null
 	preview.texture=null
 	preview.current={}
 	source={}
@@ -208,7 +217,9 @@ func say(message: String,warn:=false) -> void:
 	status.tooltip_text=message
 	status.add_theme_color_override("font_color",WARN if warn else ACCENT)
 
-func open_draft(doc: Dictionary,id: int,roster: Dictionary={}) -> void:
+func open_draft(doc: Dictionary,id: int,roster: Dictionary={},bank: Native=null) -> void:
+	native=bank
+	preview.native=bank
 	source=doc
 	draft=doc.get("sprites",Sprites.empty()).duplicate(true)
 	groups.clear()
@@ -250,13 +261,27 @@ func pick_target(index: int) -> void:
 	if target.get_item_id(index)!=LIBRARY:
 		for key in groups[target.get_item_id(index)]:
 			state.add_item(key.capitalize())
+		var kind := target.get_item_id(index)
+		if native!=null and native.has(kind):
+			for key in EXTRA:
+				if native.supports(kind,key):
+					state.add_item(EXTRA[key])
+					state.set_item_metadata(state.item_count-1,key)
 	state.disabled=state.item_count==0
 	pick_state(state.selected)
 
 func key_name() -> String:
-	return state.get_item_text(state.selected).to_lower() if state.selected>=0 else ""
+	if state.selected<0:
+		return ""
+	var key=state.get_item_metadata(state.selected)
+	return key if key!=null else state.get_item_text(state.selected).to_lower()
 
 func pick_state(_index: int) -> void:
+	var kind := target.get_selected_id()
+	var extra := key_name() in EXTRA
+	import_button.disabled=extra
+	sheet.disabled=extra
+	sheet.set_item_text(0,"Original PC artwork" if native!=null and native.has(kind) else "No artwork   /   Use default")
 	current=Sprites.clip(draft,target.get_selected_id(),key_name())
 	sheet.select(sheet.get_item_index(current.get("sheet",0)))
 	show_clip()
@@ -322,7 +347,26 @@ func refresh_preview() -> void:
 	elapsed=0.0
 	facing.clear()
 	info.text="The outline represents one map tile."
-	if current.is_empty():
+	var kind := target.get_selected_id()
+	if current.is_empty() and native!=null and native.has(kind) and not state.disabled:
+		var key := key_name()
+		var supported := native.supports(kind,key)
+		var shown := key if supported else "idle"
+		var duration := maxi(1,native.duration(kind,shown))
+		var directional: bool=native.image_for(kind).turn or native.has(native.turrets[kind])
+		preview.current={"native":kind,"state":shown,"count":duration,"fps":24}
+		for d in (32 if directional else 1):
+			facing.add_item((COMPASS[(d/4+6)%8] if d%4==0 else "%.2f°"%(d*11.25)) if directional else "Fixed")
+		preview.heading=mini(preview.heading,facing.item_count-1)
+		facing.select(preview.heading)
+		info.text="Original PC   ·   %d ticks at 24 Hz   ·   %.2f s"%[duration,duration/24.0]
+		if not supported:
+			say("This unit has no "+key+" track. Showing idle artwork.")
+		elif key in EXTRA:
+			say("Additional PC animation. Choose Idle, Move, Attack or Death to assign a PNG replacement.")
+		else:
+			say("Previewing original PC artwork. Import a PNG to override it or choose Original PC artwork to restore it.")
+	elif current.is_empty():
 		if state.disabled:
 			say("Manage sheets here. Choose an object above to assign artwork, or create one in F6.")
 			if preview.texture!=null:
@@ -361,9 +405,9 @@ func display_frame(n: int) -> void:
 	strip_view.queue_redraw()
 
 func _process(delta: float) -> void:
-	if not playing or preview.current.is_empty() or current.is_empty() or current.count<=1:
+	if not playing or preview.current.is_empty() or preview.current.count<=1:
 		return
-	elapsed+=delta*current.fps
+	elapsed+=delta*preview.current.fps
 	if elapsed>=1.0:
 		display_frame(preview.frame+int(elapsed))
 		elapsed-=int(elapsed)
@@ -400,9 +444,12 @@ func draw_strip() -> void:
 		var idx := span.x+i
 		var rect := Rect2(50*i,0,46,46)
 		strip_view.draw_rect(rect,Color("203544"))
-		var src := Sprites.region(preview.current,Vector2i(preview.texture.get_size()),idx,preview.heading)
-		var extent := src.size*(39.0/maxf(src.size.x,src.size.y))
-		strip_view.draw_texture_rect_region(preview.texture,Rect2((rect.get_center()-extent/2).round(),extent),src)
+		if preview.current.has("native"):
+			native.draw(strip_view,preview.current.native,preview.current.state,idx,preview.heading,rect.get_center(),19.0,rect)
+		else:
+			var src := Sprites.region(preview.current,Vector2i(preview.texture.get_size()),idx,preview.heading)
+			var extent := src.size*(39.0/maxf(src.size.x,src.size.y))
+			strip_view.draw_texture_rect_region(preview.texture,Rect2((rect.get_center()-extent/2).round(),extent),src)
 		if idx==preview.frame:
 			strip_view.draw_rect(rect,ACCENT,false,2)
 
