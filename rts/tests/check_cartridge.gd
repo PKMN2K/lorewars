@@ -3,6 +3,7 @@ extends SceneTree
 
 const Atlas := preload("res://atlas.gd")
 const MapData := preload("res://scenario.gd")
+const Catalog := preload("res://catalog.gd")
 const Battle := preload("res://match.gd")
 
 func _initialize() -> void:
@@ -83,6 +84,26 @@ func run() -> void:
 		push_error("Local map start failed. "+editor.notice+" / "+player.notice)
 		quit(1)
 		return
+	# A project-local aircraft on a real map must not touch the cartridge
+	# table, CHK records, stock production menu entries or native placement IDs.
+	var first: int=Catalog.FIRST
+	var custom := Catalog.definition(first,1,true)
+	custom.name="Lookout"
+	var at: Vector2i=player.sim.point(player.sim.nearby(player.sim.start,true))
+	var owner: int=player.sim.player
+	editor.map.objects={"types":[custom],"next_id":first+1,"units":[[first,owner,at.x,at.y]]}
+	var path := OS.get_user_data_dir().path_join("objects-"+str(Time.get_ticks_usec())+".lwpatch")
+	if not editor.map.save_as(path,false):
+		push_error("Could not write test overlay")
+		quit(1)
+		return
+	player.battlefield.leave()
+	player._load_patch(path)
+	DirAccess.remove_absolute(path)
+	if player.sim==null:
+		push_error("Standalone player rejected the local overlay")
+		quit(1)
+		return
 	editor.toggle_test()
 	for view in [editor.battlefield,player.battlefield]:
 		view.restart()
@@ -92,7 +113,9 @@ func run() -> void:
 		editor.sim.step()
 		player.sim.step()
 	valid=valid and editor.sim.actors==player.sim.actors and editor.sim.credits==player.sim.credits
-	valid=valid and editor.map.encode()==player.map.encode()
+	valid=valid and editor.map.encode()==player.map.encode() and player.map.encode()==player.map.source
+	valid=valid and editor.sim.types[first].flying and editor.sim.types[0].hp==40
+	valid=valid and player.sim.actors.any(func(a): return a.type==first and a.team==owner)
 	editor.queue_free()
 	player.queue_free()
 	await process_frame

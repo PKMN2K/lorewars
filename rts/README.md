@@ -55,9 +55,21 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
-## Original RTS sandbox
+## Custom units and buildings
 
-Use **New** for a blank sector or **Sample map** for Twin Reaches. Paint a 32 × 22 map, place an outpost for each team, set the unit names and stats, and save a `.lorewars` project. Press **F5** to start or stop the test. Drag to select, right-click to move or attack, use **F** to select the team, and train units with **Q**, **W** or **E**. Space pauses the match. Each outpost team also starts with a worker. Workers carry finite ore back to an outpost. The four editable types retain the existing file format and use the shared simulation.
+Open **Crosswind.lorewars** in either program to try the included example without game data. In LoreWars press **F5**. Select the blue **Flight Deck** marked **F** a few tiles above the Outpost and queue a **Kestrel** for 30 minerals. The Kestrel can only attack aircraft. The Flight Deck adds four supply.
+
+1. In LoreWars choose **New** for a blank sector or **Sample map** for Twin Reaches. Open **Objects** below the team buttons. For a cartridge or CHK map use **Units → Objects**.
+2. Choose **+ Building**, name it and choose the worker in **Produced by**. Select **+ Unit**, name the unit, choose **Ground** or **Air** and pick the new building as its producer. Use **Placement only** for objects that cannot be made during play.
+3. Set attack targets, hits, damage type, armor, shields, movement, costs and supply. **Requires** adds a separate building prerequisite. Build time uses 24 ticks per second. Each point of attack delay represents a tenth of a second, rounded to the nearest simulation tick.
+4. Choose a team or map owner. **Apply and select brush** commits the entire list to the active draft. Left-click to place the selected type. Right-click removes a placement. In a scenario, choose **Select map units** to restore regular selection and movement controls. Save separately after applying. Ctrl+Z undoes an edit.
+5. Test with **F5**. Choose a worker or producer to build from its menu, or press **B** for Master Build. **More** shows additional pages. Units and buildings use simple shapes with initials until custom artwork is available.
+
+**Standalone sectors** use 32 × 22 tiles. Each team needs an Outpost and starts with a worker. Paint ore for mining and gas for a refinery. Q, W and E train the first three entries in the Outpost menu. Save the map and definitions together as a `.lorewars` project.
+
+**Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
+
+Both applications read version 1 projects and patches. New saves use version 2 and require this update. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions, spells and imported sprite animations are future work.
 
 ## ChkForge
 

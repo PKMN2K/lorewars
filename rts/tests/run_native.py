@@ -42,6 +42,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     run(args.binary)
     run(args.binary, "check_runtime.gd")
+    run(args.binary, "check_objects.gd")
     if args.assets:
         import getpass
         phrase = getpass.getpass("Game Assets password ")

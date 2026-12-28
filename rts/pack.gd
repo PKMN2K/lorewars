@@ -9,7 +9,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var sources := ["project.godot","studio.tscn","studio.gd","atlas.gd","bridge.gd",
-		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","model.gd","scenario.gd",
+		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","catalog.gd","object_dialog.gd","model.gd","scenario.gd",
 		"player.gd","player.tscn","runtime/field.gd","runtime/rules.gd","runtime/economy.gd","runtime/battlefield.gd"]
 	var player := args.size()==2 and args[1]=="--player"
 	if args.size()==2 and args[1]=="--test":

@@ -6,7 +6,6 @@ const Model := preload("res://model.gd")
 const HZ := 24
 const NEUTRAL := 11
 const MAX_GROUP := 18
-const MAX_ACTORS := 16384
 const DIR := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 var width: int
 var height: int
@@ -85,7 +84,7 @@ func init_grid(w: int,h: int,ids,art=null,generated:=false) -> void:
 		if art==null:
 			if sandbox or generated:
 				blocked[i]=int(id in [1,2])
-				unbuildable[i]=int(id in [1,2,3,4])
+				unbuildable[i]=int(id in [1,2,3,4,5])
 			continue
 		if not lookup.has(id):
 			var table: PackedByteArray=art.play.table
@@ -143,7 +142,7 @@ func nearby(at: int,flying:=false,radius:=6,except:=-1) -> int:
 	return -1
 
 func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
-	if not valid(at) or team<0 or team>=12 or not types.has(kind) or actors.size()>=MAX_ACTORS:
+	if not valid(at) or team<0 or team>=12 or not types.has(kind):
 		return -1
 	var t: Dictionary=types[kind]
 	if not t.building:

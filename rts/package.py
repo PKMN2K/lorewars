@@ -76,6 +76,7 @@ def pack(args):
         shutil.copyfile(REPO / name, target / name)
     shutil.copyfile(RTS / "chkforge/MappingCoreLib-LICENSE.txt", target / "MappingCoreLib-LICENSE.txt")
     shutil.copyfile(RTS / "README.md", target / "README.md")
+    shutil.copyfile(RTS / "examples/Crosswind.lorewars", target / "Crosswind.lorewars")
     backend = target / "backend"
     backend.mkdir()
     for name in ("assets.py", "archives.json", "cartridge.py", "graphics.py", "COPYING", "requirements.txt",

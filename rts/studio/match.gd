@@ -21,7 +21,7 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN) -> vo
 	else:
 		load_project(draft)
 	for a in actors:
-		if a.hp<=0 or a.team>=8 or passive.has(a.team) or a.type>=215:
+		if a.hp<=0 or a.team>=8 or passive.has(a.team) or (a.type>=215 and a.type<228):
 			continue
 		participants[a.team]=true
 		if not races.has(a.team) and a.data.race>=0:
@@ -46,17 +46,20 @@ func load_project(p: Dictionary) -> void:
 	label=project.name
 	sandbox=true
 	types=Rules.sandbox(project)
+	index_production(project.types)
 	init_grid(Model.W,Model.H,project.tiles)
 	for row in project.units:
 		var id := spawn(row[0],row[1],row[2]+width*row[3])
 		if id>=0 and row[1]==player:
 			if row[0]==0:
 				start=actors[id].cell
-			elif selected.size()<MAX_GROUP:
+			elif not actors[id].data.building and selected.size()<MAX_GROUP:
 				selected.append(id)
 	for i in tiles.size():
 		if tiles[i]==4 and ground[i]<0:
 			spawn(176,NEUTRAL,i)
+		elif tiles[i]==5 and ground[i]<0:
+			spawn(Rules.GEYSER,NEUTRAL,i)
 	for team in 2:
 		races[team]=Rules.TERRAN
 		for a in actors:
@@ -68,6 +71,7 @@ func load_project(p: Dictionary) -> void:
 func training(race: int) -> void:
 	label="Frontier Basin"
 	types=Rules.basic()
+	index_production([])
 	melee=true
 	var terrain := PackedInt32Array()
 	terrain.resize(44*28)
@@ -101,6 +105,8 @@ func load_scenario(m,art,race: int) -> void:
 	label=m.title
 	types=Rules.from_tables(art) if art!=null else Rules.basic()
 	Rules.overrides(types,m.game_sections)
+	Rules.install(types,m.objects.types)
+	index_production(m.objects.types)
 	init_grid(m.width,m.height,m.tiles,art)
 	var owners: PackedByteArray=m.game_sections.get("OWNR",PackedByteArray())
 	var factions: PackedByteArray=m.game_sections.get("SIDE",PackedByteArray())
@@ -143,6 +149,9 @@ func load_scenario(m,art,race: int) -> void:
 		passive.clear()
 	else:
 		allowed=m.game_sections.get("PUNI",PackedByteArray())
+		for row in m.objects.units:
+			if not passive.has(row[1]) and row[1] not in teams:
+				teams.append(row[1])
 	if not teams.is_empty():
 		player=teams[0]
 		for i in humans:
@@ -200,7 +209,21 @@ func load_scenario(m,art,race: int) -> void:
 			var chosen: int=fixed_race if fixed_race<3 else (race+posmod(team-player,8))%3
 			setup_base(team,chosen,starts[team])
 		note="Melee   /   Eliminate the opposing buildings."
-	else:
+	# Keep extension placements separate from CHK record indices and links.
+	for building in [true,false]:
+		for row in m.objects.units:
+			if types[row[0]].building!=building:
+				continue
+			var at: int=row[2]+row[3]*width
+			if building and not free_cell(point(at)):
+				ignored+=1
+				continue
+			var id := spawn(row[0],row[1],at)
+			if id<0:
+				ignored+=1
+			elif first<0 and row[1]==player:
+				first=actors[id].cell
+	if not melee:
 		if first>=0 and (not starts.has(player) or distance_from_start(first)>14):
 			start=first
 		note="Skirmish only   /   No mission scripts or objectives."
@@ -497,8 +520,12 @@ func ai_step(team: int) -> void:
 			produce(team,Rules.WORKER[race])
 		elif not sandbox and not owns(team,Rules.BARRACKS[race]):
 			cpu_site(team,base,Rules.BARRACKS[race])
+		elif sandbox:
+			for kind in trainable(base):
+				if not types[kind].worker and not types[kind].ground.is_empty() and produce(team,kind,base.id):
+					break
 		else:
-			produce(team,1 if sandbox else Rules.SOLDIER[race])
+			produce(team,Rules.SOLDIER[race])
 	if objective>=0 and (troops.size()>=4 or tick>=HZ*120):
 		for a in troops:
 			if a.order=="idle":
@@ -510,7 +537,7 @@ func check_victory() -> void:
 	var friendly := false
 	var hostile := false
 	for a in actors:
-		if a.hp<=0 or a.team not in participants or a.type>=215 or (end_by_buildings and not a.data.building):
+		if a.hp<=0 or a.team not in participants or (a.type>=215 and a.type<228) or (end_by_buildings and not a.data.building):
 			continue
 		if allied(a.team,player):
 			friendly=true

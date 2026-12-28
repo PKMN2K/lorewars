@@ -176,7 +176,7 @@ func action(op: String,arg:=-1) -> void:
 				ok=sim.cancel(lead())
 			elif op=="convert":
 				ok=sim.convert(lead(),arg)
-			elif master or (sim.sandbox and (lead()<0 or sim.actors[lead()].type!=0)):
+			elif master:
 				ok=sim.global_train(arg,sim.cell(offset+view_size()/2))
 			else:
 				ok=sim.produce(sim.player,arg,lead())
@@ -225,9 +225,12 @@ func _input(e: InputEvent) -> void:
 			KEY_HOME: center(sim.start)
 			KEY_F: sim.select_box(Rect2i(offset,view_size()))
 			KEY_Q,KEY_W,KEY_E:
-				if sim.sandbox:
-					var k: int={KEY_Q:1,KEY_W:2,KEY_E:3}[e.keycode]
-					if not sim.global_train(k,sim.start):
+				if sim.sandbox and sim.winner<0:
+					var slot: int={KEY_Q:0,KEY_W:1,KEY_E:2}[e.keycode]
+					var menu: Array=sim.training_menu[0]
+					if slot>=menu.size():
+						tell("No unit in this outpost slot.")
+					elif not sim.global_train(menu[slot],sim.start):
 						tell(sim.last_error)
 			_:
 				if e.keycode>=KEY_1 and e.keycode<=KEY_4:
@@ -436,6 +439,9 @@ func draw_actor(a: Dictionary) -> void:
 		else:
 			draw_circle(c,s*0.29,color)
 			draw_circle(c+Vector2(2,-1),s*0.15,INK)
+	if a.type>=Battle.Model.Catalog.FIRST and s>=22:
+		draw_circle(c,8,INK)
+		text_at(a.data.name.left(1).to_upper(),c.x-5,c.y+5,13,FG)
 	if a.cargo:
 		draw_circle(c+Vector2(9,-9),4,CYAN if a.is_gas else BLUE)
 	if a.flash>0 and a.aim>=0:
@@ -542,12 +548,16 @@ func draw_panel() -> void:
 func actions() -> Array:
 	var options := []
 	var unique := {}
+	var producers := {}
 	var id := lead()
 	if id>=0 and not master and not sim.actors[id].data.building and sim.actors[id].type!=35:
 		options=[["Move   M","move",-1,""],["Attack   A","attack",-1,""],["Hold   H","hold",-1,""],["Stop   S","stop",-1,""]]
 	for a in sim.actors if master else ([sim.actors[id]] if id>=0 else []):
 		if a.team!=sim.player or a.hp<=0 or a.left or a.disabled:
 			continue
+		if producers.has(a.type):
+			continue
+		producers[a.type]=true
 		var sets := {"train":sim.trainable(a),"build":sim.buildable(a)}
 		if not master and not sim.sandbox:
 			sets.convert=Rules.MORPH.get(a.type,[])+Rules.ADDON.get(a.type,[])

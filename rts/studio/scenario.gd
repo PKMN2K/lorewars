@@ -12,6 +12,8 @@ var locations_start := -1
 var locations := []
 var original_locations := []
 const MAX_FILE := 8 * 1024 * 1024
+const Catalog := preload("res://catalog.gd")
+var objects := Catalog.empty()
 const M := preload("res://model.gd")
 var source := PackedByteArray()
 var digest := ""
@@ -77,6 +79,7 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 		native = reader.decode_chk(data)
 		if native.has("error"):
 			return native.error
+	objects = Catalog.empty()
 	game_sections = play
 	width = w
 	height = h
@@ -113,16 +116,17 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 	return ""
 
 func current() -> Dictionary:
-	return {"tiles":tiles.duplicate(),"units":units.duplicate(true),"fog":fog.duplicate(),"locations":locations.duplicate(true)}
+	return {"objects":objects.duplicate(true),"tiles":tiles.duplicate(),"units":units.duplicate(true),"fog":fog.duplicate(),"locations":locations.duplicate(true)}
 
 func restore(d: Dictionary) -> void:
+	objects = d.objects.duplicate(true)
 	tiles = d.tiles.duplicate()
 	units = d.units.duplicate(true)
 	fog = d.fog.duplicate()
 	locations = d.locations.duplicate(true)
 
 func changes() -> Dictionary:
-	var delta := {"version":1, "source_sha256":digest, "entry":member, "terrain":[], "units":[], "fog":[], "locations":[]}
+	var delta := {"version":2,"objects":objects.duplicate(true), "source_sha256":digest, "entry":member, "terrain":[], "units":[], "fog":[], "locations":[]}
 	for i in fog.size():
 		if fog[i]!=original_fog[i]:
 			delta.fog.append([i,fog[i]])
@@ -138,9 +142,14 @@ func changes() -> Dictionary:
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or doc.get("version") != 1 or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,2) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
 	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > units.size():
+		return false
+	if doc.version==1 and doc.has("objects"):
+		return false
+	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height)
+	if next_objects.is_empty():
 		return false
 	var next_tiles := original_tiles.duplicate()
 	var next_units := original_units.duplicate(true)
@@ -182,6 +191,7 @@ func apply_changes(doc: Variant) -> bool:
 			if not M.integer(row[k+1],0,(height if k%2 else width)*32):
 				return false
 			next_locations[idx][k] = int(row[k+1])
+	objects = next_objects
 	fog = next_fog
 	locations = next_locations
 	tiles = next_tiles
@@ -209,10 +219,14 @@ func encode() -> PackedByteArray:
 	return result
 
 func save_as(path: String, raw: bool) -> bool:
+	if raw and not objects.types.is_empty():
+		return false
 	var ext := "chk" if raw else "lwpatch"
 	if path.get_extension().to_lower() != ext or FileAccess.file_exists(path):
 		return false
 	var content := encode() if raw else JSON.stringify(changes(),"\t").to_utf8_buffer()
+	if content.size()>MAX_FILE:
+		return false
 	var file := FileAccess.open(path,FileAccess.WRITE)
 	if file == null:
 		return false

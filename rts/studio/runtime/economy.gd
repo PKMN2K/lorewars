@@ -5,6 +5,22 @@ const QUEUE_LIMIT := 5
 const SUPPLY_LIMIT := 400 # The tables store half-units.
 const LARVA_PERIOD := 342
 var plans := {}
+var training_menu := {}
+var building_menu := {}
+
+func index_production(rows: Array) -> void:
+	training_menu={} if sandbox else Rules.TRAIN.duplicate(true)
+	building_menu={7:[109,110]} if sandbox else Rules.BUILD.duplicate(true)
+	for t in rows:
+		if t.producer<0:
+			continue
+		var menu := building_menu if t.role>=2 else training_menu
+		var producer_id: int=Rules.LARVA if t.producer in Rules.HATCHERIES else t.producer
+		if not menu.has(producer_id):
+			menu[producer_id]=[]
+		menu[producer_id].append(t.id)
+	if sandbox:
+		training_menu.get_or_add(0,[]).append(7)
 
 func fail(message: String) -> bool:
 	last_error=message
@@ -77,9 +93,14 @@ func owns(team: int,kind: int) -> bool:
 func qualified(team: int,kind: int) -> bool:
 	if not types.has(kind) or team<0 or team>=8:
 		return fail("Unknown type or player.")
+	if types[kind].has("requires"):
+		var need: int=types[kind].requires
+		if need>=0 and not owns(team,need):
+			return fail("Requires "+types[need].name+".")
+		return true
 	if sandbox:
 		return true
-	if allowed.size()==5700 and (allowed[2736+team*228+kind] if allowed[2964+team*228+kind] else allowed[team*228+kind])==0:
+	if kind<228 and allowed.size()==5700 and (allowed[2736+team*228+kind] if allowed[2964+team*228+kind] else allowed[team*228+kind])==0:
 		return fail("Unavailable on this map.")
 	for need in Rules.NEED.get(kind,[]):
 		if not owns(team,need):
@@ -103,16 +124,10 @@ func refund(team: int,kind: int,percent: int) -> void:
 	gas[team]+=types[kind].gas*percent/100
 
 func trainable(a: Dictionary) -> Array:
-	if sandbox:
-		return [1,2,3,7] if a.type==0 else []
-	if a.type in Rules.HATCHERIES:
-		return Rules.TRAIN[Rules.LARVA]
-	return Rules.TRAIN.get(a.type,[])
+	return training_menu.get(Rules.LARVA if a.type in Rules.HATCHERIES else a.type,[])
 
 func buildable(a: Dictionary) -> Array:
-	if sandbox:
-		return [109,0,110] if a.type==7 else []
-	return Rules.BUILD.get(a.type,[])
+	return building_menu.get(a.type,[])
 
 func has_larva(parent: int) -> int:
 	for b in actors:
@@ -196,7 +211,7 @@ func train_tick(a: Dictionary) -> void:
 	var made := []
 	for n in q.count:
 		var dst := nearby(a.cell,types[q.kind].flying,4)
-		if dst<0 or actors.size()>=MAX_ACTORS:
+		if dst<0:
 			for id in made:
 				mark(actors[id],false)
 				actors.pop_back()
@@ -372,7 +387,7 @@ func start_site(a: Dictionary) -> void:
 	var kind: int=plan.type
 	var at: int=plan.cell
 	release_site(a.id,false)
-	if site_error(a.team,kind,at,false)!="" or actors.size()>=MAX_ACTORS:
+	if site_error(a.team,kind,at,false)!="":
 		refund(a.team,kind,100)
 		finish(a)
 		return
@@ -425,7 +440,7 @@ func convert(id: int,kind: int) -> bool:
 	var error := site_error(a.team,kind,at,false)
 	if error!="":
 		return fail(error)
-	if actors.size()>=MAX_ACTORS or not pay(a.team,kind):
+	if not pay(a.team,kind):
 		return false
 	var b: Dictionary=actors[spawn(kind,a.team,at)]
 	b.parent=id

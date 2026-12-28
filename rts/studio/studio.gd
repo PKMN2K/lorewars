@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 extends Control
 
+const Catalog := preload("res://catalog.gd")
+const ObjectDialog := preload("res://object_dialog.gd")
 const Atlas := preload("res://atlas.gd")
 const Model := preload("res://model.gd")
 const Scenario := preload("res://scenario.gd")
@@ -17,7 +19,7 @@ const BRAND := Color("6fe3c1")
 const GOLD := Color("f6c771")
 const BLUE := Color("6ac5ff")
 const RED := Color("ff8569")
-const FIELD := [Color("527d64"),Color("2a617f"),Color("6a716e"),Color("be995e"),Color("9d9359")]
+const FIELD := [Color("527d64"),Color("2a617f"),Color("6a716e"),Color("be995e"),Color("9d9359"),Color("27665b")]
 const MAP_ORIGIN := Vector2(226,135)
 const MAP_SIZE := Vector2(800,550)
 const GRID := Rect2(MAP_ORIGIN,MAP_SIZE)
@@ -30,6 +32,11 @@ var project_path := ""
 var brush := 0
 var brush_side := 0
 var kind := 1
+var object_dialog: ObjectDialog
+var object_index := {}
+var quick_types := []
+var overlay_id := -1
+var overlay_owner := 0
 var terrain_id := 0
 var unit_idx := -1
 var layer := "Terrain"
@@ -81,6 +88,10 @@ var unit_palette := false
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_make_asset_tools()
+	if not standalone:
+		object_dialog=ObjectDialog.new()
+		add_child(object_dialog)
+		object_dialog.applied.connect(apply_objects)
 	get_tree().auto_accept_quit = false
 	controls = Control.new()
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -292,6 +303,47 @@ func put_spin(key: String, x: int, y: int, w: int, limits: Vector2i, value: int,
 	fields[key] = input
 	controls.add_child(input)
 
+func edit_objects() -> void:
+	if map==null:
+		object_dialog.open_draft(project,kind,Vector2i(Model.W,Model.H),brush_side)
+	else:
+		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner)
+
+func apply_objects(data: Dictionary,id: int,owner: int) -> void:
+	var before := snapshot()
+	if map==null:
+		project=data
+		brush_side=owner
+		kind=id
+		brush=id+5
+	else:
+		map.objects=data
+		overlay_id=id
+		overlay_owner=owner
+	record(before)
+	rebuild()
+	if map==null:
+		report("Left-click to place. Right-click to remove.",BRAND)
+	elif id>=0:
+		report("Owner %d   /   Place %s with left-click. Right-click removes a custom object."%[owner,object_index[id].name],BRAND)
+	else:
+		report("Select a map unit or open Objects to add a type.")
+
+func place_overlay(at: Vector2i,erase: bool) -> void:
+	var before := snapshot()
+	var rows: Array=map.objects.units
+	var found := rows.find_custom(func(a): return a[2]==at.x and a[3]==at.y)
+	if erase:
+		if found>=0:
+			rows.remove_at(found)
+	elif found<0:
+		for u in map.units:
+			if Vector2i(int(u[0])/32,int(u[1])/32)==at:
+				report("Choose a free tile away from map units.",GOLD)
+				return
+		rows.append([overlay_id,overlay_owner,at.x,at.y])
+	record(before)
+
 func rebuild() -> void:
 	for child in controls.get_children():
 		controls.remove_child(child)
@@ -309,32 +361,48 @@ func rebuild() -> void:
 		put_button("Undo",665,18,68,history.bind(false))
 		put_button("Redo",741,18,68,history.bind(true))
 		put_button("Grid",817,18,60,_grid,grids)
+		object_index=Catalog.index(project.types if map==null else map.objects.types)
 		if map == null:
+			if not object_index.has(kind):
+				kind=0
+				brush=0
+			var selected_type: Dictionary=object_index[kind]
 			put_button("Save as",889,18,94,func(): choose("save"))
 			put_button("Playtest   F5",1080,18,170,toggle_test,true)
 			if not session_key.is_empty():
 				put_button("Lock",992,18,78,clear_source_and_rebuild)
-			for i in 5:
-				put_button(Model.LABELS[i],54,147+i*42,135,set_brush.bind(i),brush==i)
-			for i in 4:
-				put_button(project.types[i].name,54,410+i*43,135,set_brush.bind(i+5),brush==i+5)
+			for i in Model.LABELS.size():
+				var tool := Model.GAS_BRUSH if i==5 else i
+				put_button(Model.LABELS[i],54,132+i*38,135,set_brush.bind(tool),brush==tool)
+			quick_types=project.types.slice(0,4)
+			if selected_type not in quick_types:
+				quick_types[3]=selected_type
+			for i in quick_types.size():
+				var t: Dictionary=quick_types[i]
+				put_button(t.name,54,410+i*43,135,set_brush.bind(t.id+5),brush==t.id+5).clip_text=true
+			put_button("Objects (%d)"%project.types.size(),21,664,167,edit_objects)
 			put_button("Blue",21,621,80,set_side.bind(0),brush_side==0)
 			put_button("Red",108,621,80,set_side.bind(1),brush_side==1)
 			for i in 5:
-				put_spin(Model.KEYS[i],1144,233+i*55,104,Vector2i(Model.MINIMA[i],Model.MAXIMA[i]),project.types[kind][Model.KEYS[i]],set_stat.bind(i))
+				put_spin(Model.KEYS[i],1144,233+i*55,104,Vector2i(Model.MINIMA[i],Model.MAXIMA[i]),selected_type[Model.KEYS[i]],set_stat.bind(i))
 			var name_edit := LineEdit.new()
 			name_edit.position = Vector2(1061,159)
 			name_edit.size = Vector2(187,36)
 			name_edit.max_length = 16
-			name_edit.text = project.types[kind].name
+			name_edit.text = object_index[kind].name
 			name_edit.text_submitted.connect(func(_n): name_edit.release_focus())
 			name_edit.focus_exited.connect(func(): rename_kind(name_edit.text))
 			controls.add_child(name_edit)
 			put_button("Try CHK layers",1063,568,185,func(): confirm(_demo_chk))
 			put_button("Sample map",1063,611,185,func(): confirm(_sample))
 		else:
+			if not object_index.has(overlay_id):
+				overlay_id=-1
 			put_button("Load patch",891,18,114,func(): choose("patch"))
-			put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
+			var copy := put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
+			copy.disabled=not map.objects.types.is_empty()
+			if copy.disabled:
+				copy.tooltip_text="Custom definitions require Save patch."
 			if not session_key.is_empty():
 				put_button("Lock",1164,18,85,func(): confirm(_lock))
 			elif not available_maps.is_empty():
@@ -347,8 +415,12 @@ func rebuild() -> void:
 				put_spin("tile",22,334,117 if art!=null else 165,Vector2i(0,65535),terrain_id,_set_tile)
 				if art!=null:
 					put_button("Tile palette",22,374,166,_palette,false,30)
-			elif layer=="Units" and art!=null and unit_idx>=0:
-				put_button("Choose unit type",22,336,166,_palette.bind(true))
+			elif layer=="Units":
+				put_button("Objects (%d)"%map.objects.types.size(),22,336,166,edit_objects,overlay_id>=0)
+				if overlay_id>=0:
+					put_button("Select map units",1062,541,185,_map_mode.bind("Units"))
+				elif art!=null and unit_idx>=0:
+					put_button("Choose unit type",1062,541,185,_palette.bind(true))
 			elif layer=="Fog":
 				put_spin("fog",22,334,165,Vector2i(1,8),fog_player+1,func(v): fog_player = v-1; queue_redraw())
 			elif layer=="Locations":
@@ -356,7 +428,9 @@ func rebuild() -> void:
 			put_button("−",22,414,44,_zoom.bind(-1))
 			put_button("Fit",73,414,64,_fit)
 			put_button("+",144,414,44,_zoom.bind(1))
-			put_button("Edit in ChkForge",22,505,166,_start_forge)
+			var forge_button := put_button("Edit in ChkForge",22,505,166,_start_forge)
+			forge_button.disabled=copy.disabled
+			forge_button.tooltip_text=copy.tooltip_text
 			put_button("Skirmish   F5",22,646,166,toggle_test,true)
 			put_button(["Zerg","Terran","Protoss"][race]+"   ›",1062,653,185,cycle_race)
 			put_button("Show copy",22,546,166,_reveal_forge).disabled = forge.working_file.is_empty()
@@ -445,19 +519,20 @@ func set_side(v: int) -> void:
 
 func set_stat(value: int, index: int) -> void:
 	var before := snapshot()
-	project.types[kind][Model.KEYS[index]] = value
+	object_index[kind][Model.KEYS[index]] = value
 	record(before)
 
 func rename_kind(txt: String) -> void:
 	var name_text := txt.strip_edges()
-	if name_text.is_empty() or name_text==project.types[kind].name:
+	if name_text.is_empty() or name_text==object_index[kind].name:
 		return
 	var before := snapshot()
-	project.types[kind].name = name_text
+	object_index[kind].name = name_text
 	record(before)
 	call_deferred("rebuild")
 
 func _map_mode(mode: String) -> void:
+	overlay_id=-1
 	layer = mode
 	rebuild()
 	match layer:
@@ -579,7 +654,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or scanning or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (object_dialog!=null and object_dialog.visible) or scanning or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -632,6 +707,8 @@ func open_scenario(data: PackedByteArray, display_name: String, entry: String) -
 		report(problem,RED)
 		return false
 	map = candidate
+	overlay_id=-1
+	overlay_owner=0
 	art = null
 	tile_list.clear()
 	hover = Vector2i(-1,-1)
@@ -778,7 +855,7 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if object_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
@@ -858,6 +935,8 @@ func _gui_input(event: InputEvent) -> void:
 			drag_from = hover
 			erase_fog = right
 			paint_special(hover)
+		elif overlay_id>=0:
+			place_overlay(hover,right)
 		elif right and unit_idx>=0:
 			var before := snapshot()
 			map.units[unit_idx][0] = hover.x*32+16
@@ -931,7 +1010,9 @@ func _reload_forge() -> void:
 		report("Section sizes changed. Use Open on the ChkForge copy to retain every section.",GOLD)
 		return
 	var before := snapshot()
-	map.restore(candidate.current())
+	var incoming: Dictionary=candidate.current()
+	incoming.objects=before.objects
+	map.restore(incoming)
 	var delta: Dictionary = map.changes()
 	if map.encode()!=candidate.source or not map.apply_changes(delta):
 		map.restore(before)
@@ -997,11 +1078,11 @@ func _draw() -> void:
 
 func _draw_standalone_tools() -> void:
 	txt("TERRAIN",23,115,13,MUTED)
-	for i in 5:
-		tile_icon(i,Vector2(30,164+i*42),10)
+	for i in Model.LABELS.size():
+		tile_icon(i,Vector2(30,149+i*38),10)
 	txt("UNITS & BUILDINGS",23,390,13,MUTED)
-	for i in 4:
-		token(Vector2(31,427+i*43),i,brush_side,0.77)
+	for i in quick_types.size():
+		token(Vector2(31,427+i*43),quick_types[i].id,brush_side,0.77)
 	txt("TEAM",23,605,13,MUTED)
 	txt("TYPE PROPERTIES",1063,115,13,MUTED)
 	txt("Shared by both teams",1063,140,14,WHITE)
@@ -1013,7 +1094,10 @@ func _draw_standalone_tools() -> void:
 
 func _draw_map_tools() -> void:
 	txt("MAP LAYERS",22,115,13,MUTED)
-	txt({"Terrain":"Tile ID","Units":"Pick a unit on the map","Fog":"Player number","Locations":"Location number"}[layer],22,323,14,WHITE)
+	var tool: String={"Terrain":"Tile ID","Units":"Pick a unit on the map","Fog":"Player number","Locations":"Location number"}[layer]
+	if overlay_id>=0:
+		tool="P%d   /   %s"%[overlay_owner,object_index[overlay_id].name]
+	txt(tool,22,323,14,WHITE,168)
 	if art!=null and layer=="Terrain":
 		var area: Rect2 = art.tile(terrain_id)
 		if area.has_area():
@@ -1030,7 +1114,8 @@ func _draw_map_tools() -> void:
 			txt(art.labels[type_id],1063,189,14,BRAND,190)
 		for i in 4:
 			txt(["X  px","Y  px","Type ID","Owner"][i],1063,299+i*52,14,WHITE)
-		txt("Owner IDs run from 0 to 11.",1063,562,13,MUTED)
+		if layer!="Units":
+			txt("Owner IDs run from 0 to 11.",1063,562,13,MUTED)
 	txt("Tileset %d   ·   %d locations" % [map.tileset,map.locations.size()],1063,612,13,MUTED)
 	if art!=null:
 		txt(Atlas.ERA[map.tileset]+"   /   Open slots",1063,642,13,BRAND,190)
@@ -1041,6 +1126,8 @@ func tile_icon(t: int, center: Vector2, r: int) -> void:
 	box(center.x-r,center.y-r,r*2,r*2,FIELD[t])
 	if t==1:
 		draw_line(center-Vector2(r*0.6,0),center+Vector2(r*0.6,0),Color("7cbfc9"),2)
+	elif t==5:
+		draw_circle(center,6,BRAND)
 	elif t==4:
 		poly(center,[[-5,2],[-1,-6],[4,-2],[3,4]],GOLD)
 	elif t==2:
@@ -1051,7 +1138,8 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 	var ink := Color("152731")
 	var frost := base.lightened(0.38)
 	draw_circle(c+Vector2(1,3)*s,11*s,Color(0.03,0.11,0.12,0.43))
-	if k==0:
+	var t: Dictionary=object_index[k]
+	if t.role>=2:
 		poly(c,[[-14,-7],[-6,-14],[7,-14],[14,-7],[14,9],[6,14],[-7,14],[-14,8]],ink,s)
 		poly(c,[[-11,-6],[-6,-11],[6,-11],[11,-6],[11,6],[6,11],[-6,11],[-11,6]],base,s)
 		draw_circle(c,7*s,ink)
@@ -1059,7 +1147,7 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 		for v in [Vector2(-11,-11),Vector2(11,-11),Vector2(-11,11),Vector2(11,11)]:
 			draw_circle(c+v*s,3*s,ink)
 			draw_circle(c+v*s,1.5*s,GOLD)
-	elif k==3:
+	elif t.role==1:
 		poly(c,[[-12,11],[-7,-5],[0,-14],[7,-5],[12,11],[0,6]],ink,s)
 		poly(c,[[-10,8],[-6,-4],[0,-11],[6,-4],[10,8],[0,3]],base,s)
 		poly(c,[[-3,1],[0,-7],[3,1],[0,5]],ink,s)
@@ -1074,6 +1162,10 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 		draw_line(c,muzzle,ink,5*s)
 		draw_line(c,muzzle,frost,2*s)
 		draw_circle(c,3*s,ink)
+
+	if k>=Catalog.FIRST:
+		draw_circle(c,8*s,ink)
+		txt(t.name.left(1).to_upper(),c.x-5*s,c.y+5*s,roundi(13*s),frost)
 
 func _draw_board() -> void:
 	var dims := Vector2i(Model.W,Model.H) if map==null else Vector2i(map.width,map.height)
@@ -1118,6 +1210,9 @@ func _draw_board() -> void:
 						for stripe in 3:
 							box(p.x+stripe*8,p.y,2,25,Color("795d41"))
 						box(p.x,p.y,25,2,GOLD)
+					5:
+						draw_circle(c,9,INSET)
+						draw_circle(c,6,BRAND)
 					4:
 						for z in 3:
 							var base := c+Vector2(z*6-6,3 if z!=1 else -2)
@@ -1165,6 +1260,14 @@ func _draw_board() -> void:
 					txt(str(u[2]),c.x-6,c.y+4,10,INSET)
 			if i==unit_idx and layer=="Units":
 				draw_arc(c,r+4,0,TAU,20,WHITE,2)
+		for a in map.objects.units:
+			var c := start+(Vector2(a[2],a[3])+Vector2(0.5,0.5)-Vector2(offset))*side
+			if GRID.has_point(c):
+				var tint: Color=[RED,BLUE,BRAND,Color("cd78eb"),Color("ff993b"),Color("a07558"),WHITE,GOLD][a[1]]
+				draw_circle(c,side*0.46,INSET)
+				draw_arc(c,side*0.40,0,TAU,16,tint,2)
+				if side>=18:
+					txt(object_index[a[0]].name.left(1).to_upper(),c.x-5,c.y+4,12,tint)
 	else:
 		for a in project.units:
 			token(start+(Vector2(a[2],a[3])+Vector2(0.5,0.5))*side,a[0],a[1],1.0)

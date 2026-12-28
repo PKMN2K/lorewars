@@ -172,18 +172,43 @@ static func basic() -> Dictionary:
 			t.air = t.ground.duplicate()
 	return db
 
+# Compile once per match. Object IDs and authoring order are independent.
+static func install(db: Dictionary,rows: Array) -> void:
+	for src in rows:
+		var race := TERRAN
+		if src.role>=2 and src.producer in WORKER:
+			race=WORKER.find(src.producer)
+		var t := unit(src.name,race,src.hp,src.cost,src.gas,src.time,src.supply*2,src.capacity*2)
+		for key in ["armor","shield","sight","producer","requires"]:
+			t[key]=src[key]
+		var weapon_data := gun(src.damage,src.range*32,roundi(src.delay*2.4),src.hits,src.damage_type+1)
+		if src.targets&1:
+			t.ground=weapon_data
+		if src.targets&2:
+			t.air=weapon_data.duplicate()
+		t.building=src.role>=2
+		t.depot=src.role==3
+		t.flying=src.role==1
+		t.power=t.building and race==PROTOSS
+		t.speed=0 if t.building else src.speed
+		t.size=src.body+1
+		t.machine=race==TERRAN
+		t.acquire=4 if src.id<4 else maxi(4,src.range)
+		db[src.id]=t
+	# Resolve a unit's faction even if its producer comes later in the file.
+	for src in rows:
+		if src.role<2 and db.has(src.producer):
+			var t: Dictionary=db[src.id]
+			t.race=db[src.producer].race
+			t.regen=t.race==ZERG
+			t.machine=t.race==TERRAN
+
 static func sandbox(p: Dictionary) -> Dictionary:
 	var db := basic()
-	for i in p.types.size():
-		var src: Dictionary = p.types[i]
-		var t := unit(src.name,TERRAN,src.hp,src.cost,0,[300,90,144,96][i],2 if i else 0,20 if i==0 else 0)
-		t.ground = gun(src.damage,src.range*32,roundi(src.delay*2.4))
-		t.air = t.ground.duplicate()
-		t.building = i==0
-		t.depot = i==0
-		t.flying = i==3
-		t.speed = [0,5,3,7][i]
-		t.machine = true
-		db[i] = t
-	db[176].w = 1
+	for i in 4:
+		db.erase(i)
+	install(db,p.types)
+	for id in [176,GEYSER,110]:
+		db[id].w=1
+		db[id].h=1
 	return db

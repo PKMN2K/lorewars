@@ -18,6 +18,15 @@ The session owns actor state. Commands reference stable actor IDs. Time advances
 
 The [US instruction booklet](https://nintendo64.pl/wp-content/uploads/StarCraft-64-USA.pdf) documents the 18-unit selection, grouped orders, automatic harvesting, five-place queues, rally points and Master Build routing. The [MappingCoreLib layouts](https://github.com/TheNitesWhoSay/Chkdraft/tree/fc6c77856c528d959cabdc9b2aa27732128f6d8b) informed the CHK, DAT, CV5 and VF4 readers. [Mining](https://liquipedia.net/starcraft/Mining) and [larva production](https://liquipedia.net/starcraft/Larva_%28Unit%29) provide provisional Brood War frame timings. These are gameplay references. No frame-for-frame N64 equivalence is claimed. The [play guide](README.md#play-a-skirmish) lists current limits.
 
+## Object definitions
+
+[Catalog](studio/catalog.gd) validates the editable data. [Crosswind](examples/Crosswind.lorewars) is a complete schema 2 fixture. A project stores `types`, `next_id` and `units` alongside the sector name and tiles. A version 2 patch stores those three keys under `objects` alongside the original source fingerprint and layer deltas. The patch's top-level `units` array still contains changes to native records. Object placements are arrays of type ID, owner, tile X and tile Y. Only the overlay uses absolute custom IDs on a CHK. No new ID is written to the 16-bit type field.
+
+- Starter IDs 0 through 3 preserve legacy sandbox identities. ID 0 is the required headquarters. Custom IDs start at 65536 and are allocated monotonically up to 2147483646. The order of rows only controls presentation and menu order. Never renumber surviving rows after deletion.
+- Roles 0 through 3 mean ground, flying, building and headquarters. Target bits 1 and 2 enable attacks against ground and air. Damage types 0 through 2 mean explosive, concussive and normal. Body sizes 0 through 2 mean small, medium and large. The editor uses whole supply points. The runtime converts to half-points.
+- `producer` is a worker ID for structures or a building ID for troops. The value −1 means placement only. `requires` is a separate structure ID or −1. The validator resolves forward references, rejects cycles and disallows native IDs outside the supported lists. Changes are staged before replacing live state. A schema 1 sector inherits defaults for its four types. A version 1 patch clears any active custom overlay.
+- The runtime compiles the catalog and production menus once per match. Live actor indices grow with the session. They remain separate from definition IDs. The CHK reader retains its 16,384-record input guard, and simulation supply, map dimensions and queue lengths still constrain play. Large catalogs and long matches use more memory.
+
 ## Source repositories
 
 The engine comes directly from [godotengine/godot](https://github.com/godotengine/godot). Lorewars has its own development branch, releases and update schedule. To compare it with its baseline, run the following commands in a full checkout.
@@ -71,10 +80,11 @@ sha256sum -c rts/backend/recomp/SHA256SUMS
 PYTHONPATH=rts/backend/vendor python3 -B -m unittest discover -s rts/tests
 godot --headless --path rts/studio --script "$PWD/rts/tests/check_studio.gd"
 godot --headless --path rts/studio --script "$PWD/rts/tests/check_runtime.gd"
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_objects.gd"
 python3 -B rts/tests/run_native.py /path/to/lorewars
 ```
 
-The native runner executes editor and runtime checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then loads the same map through both front ends and compares results after 96 steps. It tests initialization and early simulation only. No gameplay assets are written by the probe.
+The native runner executes editor, runtime and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, loads the saved patch in the player and compares it to the editor draft after 96 steps. It tests initialization and early simulation only. No gameplay assets are written by the probe.
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 
