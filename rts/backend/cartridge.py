@@ -11,6 +11,10 @@ import json
 from pathlib import Path
 import struct
 import sys
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import assets
 
 TOOLS = Path(__file__).resolve().parent / "recomp" / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -108,10 +112,27 @@ def inventory(image, wanted=None, *, base=BOLT_BASE):
     return dict(maps=maps, skipped=skipped, resources=tree["leaf_count"])
 
 
-def request(command, path, member=None):
+def load_source(path):
     if not path.is_file() or not 64 <= path.stat().st_size <= 64 * 1024 * 1024:
-        raise ValueError("Choose an unpacked Nintendo 64 ROM of up to 64 MiB")
-    order, rom = rom_info.load_ntsc_u(path)
+        raise ValueError("Choose an N64 image or a single-ROM ZIP of up to 64 MiB")
+    if path.suffix.lower() != ".zip":
+        return rom_info.load_ntsc_u(path)
+    try:
+        with zipfile.ZipFile(path) as archive:
+            candidates = [entry for entry in archive.infolist()
+                          if Path(entry.filename).suffix.lower() in {".z64", ".v64", ".n64"}]
+            if len(candidates) != 1 or candidates[0].file_size != 32 * 1024 * 1024:
+                raise ValueError("Expected one 32 MiB N64 image in the ZIP")
+            order, data = rom_info.normalize_rom(archive.read(candidates[0]))
+    except (RuntimeError, zipfile.BadZipFile, EOFError) as exc:
+        raise ValueError("Cannot read the ROM ZIP") from exc
+    if hashlib.sha1(data).hexdigest() != rom_info.NTSC_U_SHA1:
+        raise rom_info.RomError("Unrecognized ZIP contents")
+    return order, data
+
+
+def request(command, path, member=None):
+    order, rom = load_source(path)
     if command == "read" and not member:
         raise ValueError("Choose an archive entry")
     result = inventory(rom, member if command == "read" else None)
