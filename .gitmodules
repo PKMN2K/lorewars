@@ -1,0 +1,3 @@
+[submodule "StarCraft64-recomp"]
+	path = rts/upstream/StarCraft64-recomp
+	url = https://github.com/PKMN2K/StarCraft64-recomp.git

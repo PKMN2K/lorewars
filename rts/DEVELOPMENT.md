@@ -2,6 +2,23 @@
 
 This repository starts from [Godot 4.8 stable](https://github.com/godotengine/godot/tree/6b1d9928daae3867beddb1110a99468b4b09cf34). The upstream workflows are parked in `.github/upstream-workflows`. The native `RTSScenario` class in [modules/lorewars](../modules/lorewars) validates and reads CHK dimensions, terrain and placements. It also supplies deterministic grid routing. The [studio](studio) includes a GDScript fallback for stock Godot.
 
+## Source repositories
+
+The engine comes directly from [godotengine/godot](https://github.com/godotengine/godot). Lorewars has its own development branch, releases and update schedule. To compare it with its baseline, run the following commands in a full checkout.
+
+```sh
+git fetch https://github.com/godotengine/godot.git refs/tags/4.8-stable
+git diff --stat FETCH_HEAD HEAD -- modules/lorewars rts
+```
+
+The cartridge reader comes from [PKMN2K/StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp). Initialize the pinned source checkout for desktop builds with the following command.
+
+```sh
+git submodule update --init -- rts/upstream/StarCraft64-recomp
+```
+
+The packager checks the submodule revision and copies only four committed Python tools and their license. Source archives and offline builds use the verified copies in `rts/backend/recomp`. Updating the fork on GitHub alone leaves the editor on its tested revision. To adopt a new revision, review the five files, update the Git submodule reference, the offline copies and their checksums together, then run the tests below.
+
 ## Run from source
 
 Use Godot 4.8, Python 3.10+ and a desktop OpenGL driver. Run these commands from the repository root. On Windows use `py -3` in place of `python3`.

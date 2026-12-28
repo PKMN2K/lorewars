@@ -12,6 +12,42 @@ REPO = RTS.parent
 EMBED = "76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0"
 
 
+RECOMP_FILES = ("LICENSE", "tools/private_paths.py", "tools/sc64_probe.py",
+                "tools/rom_info.py", "tools/research/bolt_audit.py")
+
+
+def recomp_sources(rts=RTS):
+    """Use the pinned PKMN2K checkout when present. Keep offline builds identical."""
+    vendor = rts / "backend/recomp"
+    checkout = rts / "upstream/StarCraft64-recomp"
+    initialized = (checkout / ".git").exists()
+    if initialized:
+        def rev(root, name):
+            return subprocess.check_output(["git", "-C", root, "rev-parse", "--verify", name],
+                                           text=True).strip()
+
+        commit = rev(rts.parent, "HEAD:rts/upstream/StarCraft64-recomp")
+        if rev(checkout, "HEAD") != commit:
+            raise ValueError("Run git submodule update --init -- rts/upstream/StarCraft64-recomp")
+    checksums = {}
+    for line in (vendor / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split()
+        checksums[name] = digest
+    result = {}
+    for name in RECOMP_FILES:
+        data = (vendor / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != checksums["rts/backend/recomp/" + name]:
+            raise ValueError(f"Unexpected local recomp file {name}")
+        if initialized:
+            # Read the committed blob only. Ignore working files and build outputs.
+            blob = subprocess.check_output(["git", "-C", checkout, "show", f"{commit}:{name}"])
+            if blob != data:
+                raise ValueError(f"Offline copy differs from PKMN2K/StarCraft64-recomp at {name}")
+            data = blob
+        result[name] = data
+    return result
+
+
 def unpack(archive, dest, digest):
     if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
         raise ValueError(f"Unexpected dependency hash for {archive.name}")
@@ -20,6 +56,7 @@ def unpack(archive, dest, digest):
 
 
 def pack(args):
+    sources = recomp_sources()
     windows = args.platform == "windows"
     target = args.output.resolve()
     target.mkdir(parents=True, exist_ok=False)
@@ -38,10 +75,13 @@ def pack(args):
     backend = target / "backend"
     backend.mkdir()
     for name in ("assets.py", "archives.json", "cartridge.py", "graphics.py", "COPYING", "requirements.txt",
-                 "recomp/README.md", "recomp/LICENSE", "recomp/SHA256SUMS", "recomp/tools/private_paths.py",
-                 "recomp/tools/sc64_probe.py", "recomp/tools/rom_info.py", "recomp/tools/research/bolt_audit.py"):
+                 "recomp/README.md", "recomp/SHA256SUMS"):
         (backend / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(RTS / "backend" / name, backend / name)
+    for name, data in sources.items():
+        destination = backend / "recomp" / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
     for line in (RTS / "wheels.sha256").read_text().splitlines():
         digest, path = line.split()
         if path.startswith(args.platform + "/"):

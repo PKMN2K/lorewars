@@ -1,6 +1,6 @@
 # lorewars
 
-A desktop RTS map editor and sandbox built on Godot 4.8. The [first desktop release](https://github.com/PKMN2K/lorewars/releases/tag/v0.1.0) supports Windows and Linux x64.
+Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godotengine/godot/tree/6b1d9928daae3867beddb1110a99468b4b09cf34) for desktop RTS editing and playtesting. Its cartridge tools come from [PKMN2K/StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp). The [first desktop release](https://github.com/PKMN2K/lorewars/releases/tag/v0.1.0) supports Windows and Linux x64.
 
 **[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
 

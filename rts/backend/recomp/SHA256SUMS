@@ -1,3 +1,4 @@
+43ba9404f32b736cd0bf334351254a75cbe12e54dce9b8df9cc3c2d8123413b8  rts/backend/recomp/LICENSE
 4c731ff75db84c57c88f00c3615891ac982a7e1242a0f9452bc2e26ee2dc47a9  rts/backend/recomp/tools/private_paths.py
 dd7eed171a5a6ba4334eb0493efcd3004dc44cef9940fb8358f18b653a77aef7  rts/backend/recomp/tools/rom_info.py
 3ffe28e8fde4fa76e4af4b12debf42722db3a2a68ab0d4d5fe5df13c452088ec  rts/backend/recomp/tools/sc64_probe.py

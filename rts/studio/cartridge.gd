@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Public revision fingerprint from n0madic/StarCraft64-recomp, tools/rom_info.py.
+# Public revision fingerprint from PKMN2K/StarCraft64-recomp, tools/rom_info.py.
 extends RefCounted
 
 const USA := "a36d91b5aac7bb95df0d7de5f9814f5270e25c2b"
