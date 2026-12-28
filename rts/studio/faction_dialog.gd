@@ -10,7 +10,7 @@ const Model := preload("res://model.gd")
 const ACCENT := Color("6fe3c1")
 const DIM := Color("afc6d6")
 const GOLD := Color("ffcd86")
-const PAGES := ["Starting force","Roster","Technology","Team defaults"]
+const PAGES := ["Starting force","Roster","Technology","Team defaults","Construction"]
 var draft := {}
 var selected := {}
 var db := {}
@@ -87,6 +87,8 @@ func _ready() -> void:
 	nav.add_child(list)
 	button(nav,"+ New from objects",create_race.bind(false))
 	button(nav,"+ Starter kit",create_race.bind(true)).tooltip_text="Create five F6 definitions, an upgrade and a race."
+	button(nav,"+ Vesper",add_vesper)
+	button(nav,"Copy with F6 objects",copy_tree)
 	var tools := row(nav)
 	clone_button=button(tools,"Duplicate",duplicate_race)
 	remove_button=button(tools,"Remove",remove_race)
@@ -253,6 +255,7 @@ func render() -> void:
 			0: starting()
 			1: roster()
 			2: technology()
+			4: construction_page()
 			3:
 				line(details,"SAVED MATCHUP",ACCENT)
 				line(details,"Choose a race for owners with a start location or a placed custom HQ." if scenario else "Each Outpost marks a headquarters. Existing placed troops stay on the map.")
@@ -271,6 +274,7 @@ func summary() -> void:
 	for m in selected.members:
 		troops+=m[1]
 	totals.text="%d objects    ·    %d upgrades    ·    %d workers + %d troops"%[selected.members.size(),selected.research.size(),selected.workers,troops]
+	preload("res://project_features.gd").refresh(draft)
 	var issue := Factions.problem(draft)
 	status.text=issue if issue!="" else "Ready to apply. F6 edits shared stats and producers. F8 edits artwork. F9 edits abilities."
 	status.add_theme_color_override("font_color",GOLD if issue!="" else ACCENT)
@@ -403,7 +407,7 @@ func roster() -> void:
 		line(h,origin)
 		rows[id]={"check":box,"count":n,"gate":gate}
 		box.toggled.connect(toggle_member.bind(id))
-	line(details,"Supply depots and refineries are available to all custom workers.")
+	line(details,"Set supply, refineries and builder behavior on the Construction tab.")
 
 func toggle_member(enabled: bool,id: int) -> void:
 	if enabled:
@@ -456,6 +460,7 @@ func toggle_research(enabled: bool,id: int) -> void:
 	summary()
 
 func apply_draft() -> void:
+	preload("res://project_features.gd").refresh(draft)
 	var issue := Factions.problem(draft)
 	if issue!="":
 		status.text=issue
@@ -466,3 +471,75 @@ func apply_draft() -> void:
 		return
 	hide()
 	applied.emit(result)
+
+func add_vesper() -> void:
+	if not room(10):
+		return
+	var title_text := fresh_name("Vesper")
+	var f := Kit.create(draft)
+	f.name=title_text
+	if not scenario and -1 in draft.assignments:
+		draft.assignments[draft.assignments.find(-1)]=f.id
+	page=4
+	refresh(draft.factions.size()-1)
+
+func copy_tree() -> void:
+	if selected.is_empty() or not room(1):
+		return
+	if Kit.independent(draft,selected,fresh_name(selected.name.left(11)+" copy")).is_empty():
+		status.text="No space for a complete copy."
+		return
+	refresh(draft.factions.size()-1)
+
+func set_rule(value: Variant,key: String) -> void:
+	var opts: Dictionary=selected.get("rules",Factions.Extensions.DEFAULTS).duplicate()
+	opts[key]=value
+	if opts==Factions.Extensions.DEFAULTS:
+		selected.erase("rules")
+	else:
+		selected.rules=opts
+	summary()
+
+func construction_page() -> void:
+	var opts: Dictionary=selected.get("rules",Factions.Extensions.DEFAULTS)
+	line(details,"CONSTRUCTION AND SUPPLY",ACCENT)
+	var choices := {"method":{},"terrain":{},"supply":{109:"Standard depot"},"refinery":{110:"Standard refinery"},"soldier":{-1:"Rotate through roster"}}
+	for i in 3:
+		choices.method[i]=Factions.Extensions.METHODS[i]
+		choices.terrain[i]=Factions.Extensions.TERRAIN[i]
+	for m in selected.members:
+		var t: Dictionary=db[m[0]]
+		if t.id in [selected.hq,selected.worker]:
+			continue
+		var label := "%s   #%d"%[t.name,t.id]
+		choices["refinery" if t.role>=2 else "soldier"][t.id]=label
+		if t.capacity:
+			choices.supply[t.id]=label
+	var labels := {"method":"Builder","terrain":"Building sites","supply":"Supply source","refinery":"Gas collector","soldier":"CPU attacker"}
+	for k in labels:
+		var h := row(details)
+		line(h,labels[k],DIM,170)
+		inputs[k]=menu(h,choices[k],opts[k],set_rule.bind(k),280)
+	var cap_row := row(details)
+	line(cap_row,"Supply limit",DIM,170)
+	inputs.cap=number(cap_row,opts.cap,1,200,set_rule.bind("cap"))
+	var finish := CheckBox.new()
+	finish.text="Require the final research level for roster unlocks"
+	finish.button_pressed=opts.finish
+	finish.toggled.connect(set_rule.bind("finish"))
+	details.add_child(finish)
+	button(details,"Link roster producers in shared F6 objects",link_producers)
+	line(details,"Choose roles from the roster. Supply and gas must be available without research or gas.")
+	line(details,"Mobile supply trains at HQ. Power needs a supply building. Creep extends seven tiles from HQ.")
+
+func link_producers() -> void:
+	# Building producer 7 is the generic worker alias resolved per team.
+	for m in selected.members:
+		var t: Dictionary=db[m[0]]
+		if t.id==selected.hq or t.id<Catalog.FIRST:
+			continue
+		if t.id==selected.worker or (t.role<2 and t.producer<0):
+			t.producer=selected.hq
+		elif t.role>=2:
+			t.producer=7
+	render()

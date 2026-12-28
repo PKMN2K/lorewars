@@ -23,6 +23,8 @@ func configure_factions(doc: Dictionary) -> void:
 		var f: Dictionary=db[id].duplicate(true)
 		f.merge({"train":{},"build":[],"labs":{},"titles":{},"army":[],"next_unit":0,
 			"needs_gas":false,"available":{},"gates":{}})
+		f.gate_levels={}
+		f.rules=f.get("rules",Factions.Extensions.DEFAULTS)
 		profiles[team]=f
 		races[team]=f.id
 		credits[team]=f.minerals
@@ -33,13 +35,14 @@ func configure_factions(doc: Dictionary) -> void:
 			var kind: int=row[0]
 			var t: Dictionary=types[kind]
 			# Construction follows the standard worker rules even on scenario overlays.
-			if kind in [f.hq,f.worker] or t.race!=Rules.TERRAN:
+			if kind in [f.hq,f.worker] or t.race!=Rules.TERRAN or t.building:
 				t=t.duplicate(true)
 				t.race=Rules.TERRAN
-				t.power=false
+				t.power=t.building and f.rules.terrain==1 and kind not in [f.hq,f.rules.supply,f.rules.refinery]
 				t.machine=true
 				t.regen=false
 				t.depot=kind==f.hq
+				t.refinery=kind==f.rules.refinery
 				t.worker=kind==f.worker
 				own[kind]=t
 			if kind==f.hq or kind==f.worker or t.producer<0:
@@ -57,13 +60,22 @@ func configure_factions(doc: Dictionary) -> void:
 				f.train.get_or_add(Factions.site(f,t.producer),[]).append(kind)
 		f.train.get_or_add(f.hq,[]).append(f.worker)
 		f.available[f.worker]=true
-		for kind in Factions.UTILITIES:
+		if f.rules.soldier in f.army:
+			f.army.erase(f.rules.soldier)
+			f.army.push_front(f.rules.soldier)
+		if f.rules.supply!=109 or f.rules.refinery!=110:
+			f.build.append(f.hq)
+			f.available[f.hq]=true
+		for kind in [f.rules.supply,f.rules.refinery]:
+			if kind not in Factions.UTILITIES:
+				continue
 			f.build.append(kind)
 			f.available[kind]=true
 		for tech in f.research:
 			var u: Dictionary=upgrades[tech]
 			f.labs.get_or_add(Factions.site(f,u.researcher),[]).append(tech)
 			f.titles[tech]=u.name
+			f.gate_levels[tech]=u.levels
 			if u.gas or u.gas_step:
 				f.needs_gas=true
 

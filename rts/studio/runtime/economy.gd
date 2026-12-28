@@ -11,6 +11,17 @@ const Factions := preload("res://faction_defs.gd")
 var profiles := {}
 var levels := {}
 
+func options(team: int) -> Dictionary:
+	return profiles[team].rules if profiles.has(team) else Factions.Extensions.DEFAULTS
+
+func gas_site(team: int,kind: int) -> bool:
+	return kind in Rules.GAS or kind==options(team).refinery
+
+func construction(team: int,kind: int) -> int:
+	if profiles.has(team):
+		return options(team).method
+	return 0 if types[kind].race==Rules.TERRAN else 2 if types[kind].race==Rules.ZERG else 1
+
 func level(team: int,id: int) -> int:
 	return levels.get(team,{}).get(id,0)
 
@@ -88,7 +99,7 @@ func recount() -> void:
 		var team: int=a.team
 		used[team]+=a.data.supply
 		if not a.left or a.morph>=0:
-			capacity[team]=mini(SUPPLY_LIMIT,capacity[team]+a.data.capacity)
+			capacity[team]=mini(options(team).cap*2,capacity[team]+a.data.capacity)
 		if a.morph>=0:
 			used[team]+=maxi(0,types[a.morph].supply-a.data.supply)
 		for q in a.queue:
@@ -102,6 +113,9 @@ func owns(team: int,kind: int) -> bool:
 			return true
 	return false
 
+func upgrades_required(team: int,tech: int) -> int:
+	return profiles[team].gate_levels[tech] if options(team).finish else 1
+
 func qualified(team: int,kind: int) -> bool:
 	if not types.has(kind) or team<0 or team>=8:
 		return fail("Unknown type or player.")
@@ -109,7 +123,7 @@ func qualified(team: int,kind: int) -> bool:
 		if not profiles[team].available.has(kind):
 			return fail("Outside the "+profiles[team].name+" roster.")
 		var tech := required_tech(team,kind)
-		if tech>=0 and level(team,tech)==0:
+		if tech>=0 and level(team,tech)<upgrades_required(team,tech):
 			return fail("Research "+profiles[team].titles[tech]+" first.")
 		if kind==profiles[team].worker:
 			return true
@@ -261,7 +275,7 @@ func train_tick(a: Dictionary) -> void:
 	recount()
 
 func harvestable(a: Dictionary,b: Dictionary) -> bool:
-	return b.hp>0 and ((b.type in Rules.MINERALS and b.stock>0) or (b.type in Rules.GAS and b.team==a.team and b.left==0))
+	return b.hp>0 and ((b.type in Rules.MINERALS and b.stock>0) or (gas_site(b.team,b.type) and b.team==a.team and b.left==0))
 
 func auto_mine(a: Dictionary) -> void:
 	var best := -1
@@ -286,7 +300,7 @@ func auto_mine(a: Dictionary) -> void:
 				continue
 		var load_count: int=loads.get(b.id,0)
 		var weight := dist+load_count*9
-		if b.type in Rules.GAS:
+		if gas_site(b.team,b.type):
 			if load_count>=3:
 				continue
 			weight=dist+load_count*3-4
@@ -331,7 +345,7 @@ func mine_tick(a: Dictionary) -> void:
 	if not approach(a,node) or (node.miner>=0 and node.miner!=a.id):
 		return
 	node.miner=a.id
-	a.is_gas=node.type in Rules.GAS
+	a.is_gas=gas_site(node.team,node.type)
 	a.hidden=a.is_gas
 	a.progress+=1
 	if a.progress<(37 if a.is_gas else 80):
@@ -351,8 +365,10 @@ func field_covers(team: int,at: int,psi: bool) -> bool:
 			continue
 		var d := (point(at)-point(a.cell)).abs()
 		if psi:
-			if a.type==156 and a.team==team and d.x*d.x*25+d.y*d.y*64<=1600:
+			if a.type==(options(team).supply if profiles.has(team) else 156) and a.team==team and d.x*d.x*25+d.y*d.y*64<=1600:
 				return true
+		elif profiles.has(team) and options(team).terrain==2 and a.team==team and a.type==profiles[team].hq and d.length_squared()<=49:
+			return true
 		elif (a.type in Rules.HATCHERIES or a.type in [143,144,146]) and d.length_squared()<=49:
 			return true
 	return false
@@ -360,7 +376,7 @@ func field_covers(team: int,at: int,psi: bool) -> bool:
 func site_error(team: int,kind: int,at: int,check_fog:=true) -> String:
 	if not valid(at) or not types.has(kind) or not types[kind].building:
 		return "Choose a building site."
-	if kind in Rules.GAS:
+	if gas_site(team,kind):
 		var id := ground[at]
 		if not live(id) or actors[id].type!=Rules.GEYSER or sites.has(at) or (check_fog and not seen[at]):
 			return "Choose an unoccupied geyser."
@@ -370,14 +386,15 @@ func site_error(team: int,kind: int,at: int,check_fog:=true) -> String:
 	if not Rect2i(0,0,width,height).encloses(rect):
 		return "Outside the map."
 	if t.power and not field_covers(team,at,true):
-		return "Requires power from a Pylon."
+		return "Requires power from "+types[options(team).supply].name+"." if profiles.has(team) else "Requires power from a Pylon."
 	for i in cells(rect):
 		if unbuildable[i] or ground[i]>=0 or sites.has(i) or (check_fog and not seen[i]):
 			return "Site is obstructed or unexplored."
 		var creep := field_covers(team,i,false)
-		if t.race==Rules.ZERG and kind!=131 and not creep:
+		var needs_creep: bool=options(team).terrain==2 if profiles.has(team) else t.race==Rules.ZERG
+		if needs_creep and kind!=(profiles[team].hq if profiles.has(team) else 131) and not creep:
 			return "Build on creep."
-		if t.race!=Rules.ZERG and creep:
+		if not needs_creep and creep:
 			return "Creep obstructs this site."
 	if t.depot:
 		for b in actors:
@@ -393,7 +410,7 @@ func build(worker: int,kind: int,at: int) -> bool:
 		return fail("This worker cannot construct that building.")
 	if not qualified(a.team,kind):
 		return false
-	if kind in Rules.GAS and live(ground[at]):
+	if gas_site(a.team,kind) and live(ground[at]):
 		at=actors[ground[at]].cell
 	var error := site_error(a.team,kind,at,a.team==player)
 	if error!="":
@@ -430,7 +447,7 @@ func start_site(a: Dictionary) -> void:
 		finish(a)
 		return
 	var stock := -1
-	if kind in Rules.GAS:
+	if gas_site(a.team,kind):
 		var geyser: Dictionary=actors[ground[at]]
 		stock=geyser.stock
 		remove_actor(geyser)
@@ -439,10 +456,10 @@ func start_site(a: Dictionary) -> void:
 	b.left=b.data.time
 	b.hp=maxi(256,b.hp/10)
 	b.shield=b.shield/10
-	if a.type==7 or profiles.has(a.team):
+	if construction(a.team,kind)==0:
 		set_order(a,"construct",-1,id)
 		b.builder=a.id
-	elif a.type==41:
+	elif construction(a.team,kind)==2:
 		remove_actor(a)
 	else:
 		finish(a)
@@ -499,8 +516,8 @@ func cancel(id: int) -> bool:
 		finish(a)
 	elif a.left:
 		refund(a.team,a.type,75)
-		if a.data.race==Rules.ZERG:
-			spawn(41,a.team,a.cell)
+		if construction(a.team,a.type)==2:
+			spawn(profiles[a.team].worker if profiles.has(a.team) else 41,a.team,a.cell)
 		remove_actor(a)
 	elif not a.queue.is_empty():
 		var q: Dictionary=a.queue.pop_back()
@@ -526,7 +543,7 @@ func construct_tick(b: Dictionary) -> void:
 			finish(b)
 			recount()
 		return
-	if b.data.race==Rules.TERRAN and b.parent<0:
+	if construction(b.team,b.type)==0 and b.parent<0:
 		if not live(b.builder) or actors[b.builder].target!=b.id or distance(actors[b.builder].cell,b)>1:
 			return
 	elif b.parent>=0 and not live(b.parent):
@@ -585,6 +602,6 @@ func remove_actor(a: Dictionary) -> void:
 	selected.erase(a.id)
 	if live(a.builder):
 		finish(actors[a.builder])
-	if a.type in Rules.GAS:
+	if gas_site(a.team,a.type):
 		spawn(Rules.GEYSER,NEUTRAL,a.cell,a.stock)
 	recount()

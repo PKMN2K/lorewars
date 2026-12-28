@@ -14,6 +14,7 @@ func _ready() -> void:
 			"--terran": race=1
 			"--zerg": race=0
 			"--protoss": race=2
+			"--vesper": race=3
 	rebuild()
 	for arg in args:
 		if arg=="--training":
@@ -31,8 +32,8 @@ func rebuild() -> void:
 		controls.remove_child(child)
 		child.queue_free()
 	if sim==null and not scanning:
-		for i in 3:
-			put_button(["Zerg","Terran","Protoss"][i],104+i*158,299,146,choose_race.bind(i),race==i,41)
+		for i in 4:
+			put_button(["Zerg","Terran","Protoss","Vesper"][i],104+i*117,299,111,choose_race.bind(i),race==i,41)
 		put_button("Start training match",104,365,462,practice,true,50)
 		put_button("Open Game Assets",713,250,433,_assets,true,45)
 		put_button("Choose ROM or ZIP",713,310,433,func(): choose("rom"),false,45)

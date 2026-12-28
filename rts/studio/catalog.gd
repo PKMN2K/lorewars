@@ -2,6 +2,7 @@
 # Project IDs never occupy a CHK UNIT field, even when a map uses unknown IDs.
 extends RefCounted
 
+const Extensions := preload("res://race_extensions.gd")
 const Triggers := preload("res://trigger_defs.gd")
 const Factions := preload("res://faction_defs.gd")
 const Skills := preload("res://ability_defs.gd")
@@ -258,6 +259,10 @@ static func read_factions(doc: Dictionary,result: Dictionary,used: Dictionary,sc
 		if row.members.size()>Factions.MAX_MEMBERS or row.research.size()>Factions.MAX_MEMBERS:
 			return false
 		used[f.id]=true
+		if row.has("rules"):
+			f.rules=Extensions.read(row.rules)
+			if f.rules.is_empty():
+				return false
 		f.members=[]
 		f.research=[]
 		for m in row.members:

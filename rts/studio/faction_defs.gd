@@ -2,6 +2,7 @@
 # Race membership is local to a project. Stable IDs link back to F6 definitions.
 extends RefCounted
 
+const Extensions := preload("res://race_extensions.gd")
 const MAX_RACES := 32
 const MAX_MEMBERS := 256
 const MAX_START := 24
@@ -74,7 +75,9 @@ static func problem(doc: Dictionary) -> String:
 		if title=="" or names.has(title):
 			return "Each race needs a different name."
 		names[title]=true
-		var issue := tree_problem(f,db,tech,spells)
+		var issue := Extensions.problem(f,db,index(doc.weapons))
+		if issue=="":
+			issue=tree_problem(f,db,tech,spells)
 		if issue!="":
 			return f.name+" — "+issue
 	return ""
@@ -127,7 +130,7 @@ static func tree_problem(f: Dictionary,db: Dictionary,tech: Dictionary,spells: D
 			needed[id].append(row[2])
 	if count>MAX_START:
 		return "Use up to %d starting workers and troops."%MAX_START
-	if supply>mini(capacity,200):
+	if supply>mini(capacity,f.get("rules",Extensions.DEFAULTS).cap):
 		return "Starting force needs %d supply. Increase HQ capacity in F6 or reduce counts."%supply
 	for id in f.research:
 		if not tech.has(id) or needed.has(id):

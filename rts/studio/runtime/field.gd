@@ -161,7 +161,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 	if resource:
 		team=NEUTRAL
 	if amount<0:
-		amount=1500 if kind in Rules.MINERALS else 5000 if kind==Rules.GEYSER or kind in Rules.GAS else 0
+		amount=1500 if kind in Rules.MINERALS else 5000 if kind==Rules.GEYSER or kind in Rules.GAS or t.get("refinery",false) else 0
 	var a := {"id":id,"type":kind,"team":team,"cell":at,"data":t,"hp":t.hp*256,"shield":t.shield*256,
 		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"is_gas":false,"mine":-1,
 		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,

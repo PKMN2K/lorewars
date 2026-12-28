@@ -35,3 +35,91 @@ static func add(doc: Dictionary,title: String) -> Dictionary:
 	doc.factions.append(f)
 	doc.next_id+=SIZE
 	return f
+
+static func create(doc: Dictionary) -> Dictionary:
+	var n: int=doc.next_id
+	if n+9>Catalog.LAST:
+		return {}
+	Factions.prepare(doc)
+	var f := {"id":n,"name":"Vesper","hq":n+1,"worker":n+2,"supply":n+3,"gas":n+4,
+		"soldier":n+6,"workers":4,"method":1,"terrain":1,"cap":160}
+	var race := Factions.definition(n,f.name,f.hq,f.worker)
+	race.workers=4
+	race.rules={"method":1,"terrain":1,"cap":160,"supply":f.supply,"refinery":f.gas,"soldier":f.soldier,"finish":true}
+	doc.factions.append(race)
+	preload("res://project_features.gd").refresh(doc)
+	var spec := [
+		["Beacon",2,f.worker,{"capacity":8,"cost":280,"hp":790,"shield":160,"time":900}],
+		["Tinker",0,f.hq,{"cost":35,"hp":42,"damage":4,"range":1,"targets":1,"time":144}],
+		["Lantern",2,f.worker,{"capacity":8,"cost":40,"hp":180,"shield":50,"time":108}],
+		["Siphon",2,f.worker,{"cost":55,"hp":290,"time":144}],
+		["Foundry",2,f.worker,{"requires":f.supply,"cost":80,"hp":450,"shield":100,"time":216}],
+		["Warden",0,n+5,{"cost":45,"hp":66,"shield":18,"weapon":n+8,"time":156}],
+		["Moth",1,n+5,{"cost":75,"gas":25,"hp":54,"shield":28,"speed":8,"supply":2,
+			"weapon":n+8,"unlock":n+9,"time":230}]]
+	for i in spec.size():
+		var row: Array=spec[i]
+		var t := Catalog.definition(n+i+1,row[1],not doc.has("schema"))
+		t.name=row[0]
+		t.producer=(-1 if i==0 else 7) if t.role>=2 else row[2]
+		if doc.has("abilities"):
+			t.merge(Skills.DEFAULTS)
+		t.merge(row[3],true)
+		if i>1:
+			race.members.append([t.id,0,t.get("unlock",-1)])
+		t.erase("unlock")
+		doc.types.append(t)
+	var beam := Catalog.weapon(n+8)
+	beam.merge({"name":"Arc needle","damage":8,"range":4,"delay":5},true)
+	doc.weapons.append(beam)
+	var tech := Catalog.upgrade(n+9,n+5,beam.id)
+	tech.merge({"name":"Refraction","levels":1,"requires":f.gas,"amount":3,"cost":55,"gas":20},true)
+	doc.upgrades.append(tech)
+	doc.next_id=n+10
+	race.research.append(tech.id)
+	return race
+
+static func independent(doc: Dictionary,src: Dictionary,title: String) -> Dictionary:
+	var ids := {}
+	for row in src.members:
+		ids[row[0]]=true
+	for id in src.research:
+		ids[id]=true
+	var copies := []
+	for group in ["types","upgrades","weapons","abilities"]:
+		for t in doc.get(group,[]):
+			if not ids.has(t.id) or t.id<Catalog.FIRST:
+				continue
+			copies.append([group,t])
+			for key in ["weapon","air_weapon","slot_z","slot_x","slot_v","target"]:
+				if t.get(key,-1)>=Catalog.FIRST:
+					ids[t[key]]=true
+	if doc.next_id+copies.size()>Catalog.LAST:
+		return {}
+	var f := src.duplicate(true)
+	f.name=title
+	f.id=doc.next_id
+	doc.next_id+=1
+	var remap := {}
+	for row in copies:
+		remap[row[1].id]=doc.next_id
+		doc.next_id+=1
+	for row in copies:
+		var t: Dictionary=row[1].duplicate(true)
+		for key in ["id","producer","requires","weapon","air_weapon","researcher","target","after","unlock","slot_z","slot_x","slot_v"]:
+			if remap.has(t.get(key,-1)):
+				t[key]=remap[t[key]]
+		doc[row[0]].append(t)
+		Catalog.Sprites.copy_object(doc,row[1].id,t.id)
+	for key in ["hq","worker"]:
+		f[key]=remap.get(f[key],f[key])
+	if f.has("rules"):
+		for key in ["supply","refinery","soldier"]:
+			f.rules[key]=remap.get(f.rules[key],f.rules[key])
+	for m in f.members:
+		for i in [0,2]:
+			m[i]=remap.get(m[i],m[i])
+	for i in f.research.size():
+		f.research[i]=remap[f.research[i]]
+	doc.factions.append(f)
+	return f

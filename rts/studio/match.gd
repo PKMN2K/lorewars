@@ -20,7 +20,7 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks:
 	if scenario!=null:
 		load_scenario(scenario,art,clampi(race,0,2))
 	elif draft.is_empty():
-		training(clampi(race,0,2))
+		training(clampi(race,0,3))
 	else:
 		load_project(draft)
 	for a in actors:
@@ -97,13 +97,23 @@ func training(race: int) -> void:
 			elif (x in [14,15,28,29] and y in [12,13,14,15]):
 				terrain[x+44*y]=2
 	init_grid(44,28,terrain,null,true)
+	if race==3:
+		var doc := Model.Catalog.empty()
+		var vesper := preload("res://faction_kit.gd").create(doc)
+		doc.assignments[0]=vesper.id
+		Rules.install(types,doc.types,doc.weapons)
+		index_research(doc.upgrades)
+		configure_factions(doc)
 	for team in 2:
 		var sign_x := 1 if team==0 else -1
 		var p := Vector2i(8,18) if team==0 else Vector2i(35,9)
 		for y in range(-3,4):
 			spawn(176,NEUTRAL,cell(p+Vector2i(-6*sign_x,y)))
 		spawn(188,NEUTRAL,cell(p+Vector2i(sign_x,-7*sign_x)))
-		setup_base(team,race if team==0 else (race+1)%3,cell(p))
+		if team==0 and race==3:
+			deploy_factions({0:cell(p)})
+		else:
+			setup_base(team,race if team==0 else (race+1)%3,cell(p))
 	note="Skirmish   /   Build an army and destroy the opposing structures."
 
 func setup_base(team: int,race: int,at: int) -> void:
@@ -502,14 +512,14 @@ func cpu_site(team: int,base: Dictionary,kind: int) -> bool:
 
 func cpu_gas(team: int,base: Dictionary) -> void:
 	for id in plans:
-		if plans[id].type==Factions.REFINERY and actors[id].team==team:
+		if plans[id].type==options(team).refinery and actors[id].team==team:
 			return
 	var node := -1
 	var score := 17
 	for a in actors:
 		if a.hp<=0:
 			continue
-		if a.team==team and a.type==Factions.REFINERY:
+		if a.team==team and a.type==options(team).refinery:
 			if not a.left:
 				for b in actors:
 					if b.hp>0 and b.team==team and b.mine==a.id:
@@ -523,22 +533,26 @@ func cpu_gas(team: int,base: Dictionary) -> void:
 			score=distance(base.cell,a)
 			node=a.cell
 	if node>=0:
-		var worker := nearest_builder(team,Factions.REFINERY,node)
+		var worker := nearest_builder(team,options(team).refinery,node)
 		if worker>=0:
-			build(worker,Factions.REFINERY,node)
+			build(worker,options(team).refinery,node)
 
 func cpu_faction(team: int,base: Dictionary,workers: int) -> void:
 	var f: Dictionary=profiles[team]
 	if f.needs_gas and workers>1 and gas[team]<100:
 		cpu_gas(team,base)
-	if capacity[team]-used[team]<=4 and capacity[team]<SUPPLY_LIMIT:
-		cpu_site(team,base,Factions.SUPPLY)
+	var supply: int=f.rules.supply
+	if (capacity[team]-used[team]<=4 and capacity[team]<f.rules.cap*2) or (f.rules.terrain==1 and not owns(team,supply)):
+		if types[supply].building:
+			cpu_site(team,base,supply)
+		elif base.queue.is_empty():
+			produce(team,supply,base.id)
 		return
 	if workers<f.workers and base.queue.is_empty() and produce(team,f.worker,base.id):
 		return
 	# Build one of each available structure and research the next legal upgrade.
 	for kind in f.build:
-		if kind in Factions.UTILITIES or owns(team,kind) or not qualified(team,kind):
+		if kind in [f.hq,supply,f.rules.refinery] or owns(team,kind) or not qualified(team,kind):
 			continue
 		if cpu_site(team,base,kind):
 			return

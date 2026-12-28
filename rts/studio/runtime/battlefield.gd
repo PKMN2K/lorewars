@@ -415,7 +415,7 @@ func _draw() -> void:
 			draw_rect(rect_at(plan.type,plan.cell),GOLD,false,2)
 	if mode=="build" and cell_at(cursor)>=0:
 		var at := cell_at(cursor)
-		if build_kind in Rules.GAS and sim.live(sim.ground[at]):
+		if sim.gas_site(sim.player,build_kind) and sim.live(sim.ground[at]):
 			at=sim.actors[sim.ground[at]].cell
 		var color := CYAN if sim.site_error(sim.player,build_kind,at)=="" else RED
 		draw_rect(rect_at(build_kind,at),Color(color,0.32))
@@ -717,7 +717,7 @@ func draw_panel() -> void:
 		if a.data.shield:
 			details+="   ·   %d shields"%ceili(a.shield/256.0)
 		line="Unpowered" if a.disabled else str(a.order).capitalize()
-		if a.resource or a.type in Rules.GAS:
+		if a.resource or sim.gas_site(a.team,a.type):
 			line="%d remaining"%a.stock
 		if a.left:
 			var target: Dictionary=sim.types[a.morph] if a.morph>=0 else a.data

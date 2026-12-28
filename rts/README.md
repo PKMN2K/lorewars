@@ -144,7 +144,7 @@ Open **Highwater.lorewars** and press **F10**. Select a race and inspect **Start
 ### Create a playable race
 
 1. **+ Starter kit** creates an independent Citadel, Tinker, Pikeman, Foundry, Warden and Tempering upgrade. Customize those definitions in **F6** after applying. **+ New from objects** reuses your current definitions instead. **Duplicate** copies a race’s settings while retaining links to shared F6 objects.
-2. Give the race a unique name. In **Starting force**, choose a building for headquarters, a ground worker or the standard worker, 1–12 starting workers and initial minerals and gas. Workers harvest, construct, repair and train at headquarters. Supply depots and refineries are common to custom races.
+2. Give the race a unique name. In **Starting force**, choose a building for headquarters, a ground worker or the standard worker, 1–12 starting workers and initial minerals and gas. Workers harvest, construct, repair and train at headquarters. Custom races start with standard depots and refineries.
 3. In **Roster**, check the allowed objects and set troop counts. A race can deploy up to 24 workers and troops together. The editor compares the starting force with available supply. Existing map placements are additional and can put the team over capacity. Set supply capacity in **F6**.
 4. **Unlock with** requires the first level of an upgrade before a unit can be trained or a structure built. This also adds the upgrade to **Technology**. Include its lab, target and prerequisites. The same definition can have a different unlock on the other team. F6 production links and building requirements still apply. The Outpost and Command Center producer links point to the chosen headquarters. A placement-only troop can join the starting squad.
 5. **Team defaults** sets the saved matchup. Standalone projects use Blue and Red. On scenarios, choose the matching owner ID for each custom start. **Map default** preserves ordinary map behavior. Save the project or patch after applying. Undo and redo cover the whole edit, including starter kit definitions. Removing a race keeps its F6 objects.
@@ -153,7 +153,15 @@ Open **Highwater.lorewars** and press **F10**. Select a race and inspect **Start
 
 **Scenario patches** use a custom headquarters placed for that owner or a start location. A passive owner, a missing start or insufficient room for the starting squad keeps the lineup open and reports the problem. Save a **.lwpatch** and reopen it against its original scenario. These settings apply to desktop play. Raw CHK and cartridge exports cannot store custom races.
 
-The custom computer player builds structures, researches and trains from its own roster. It waits at least 45 seconds before sending an attack group. Standard worker construction and supply rules apply. Custom race definitions belong to the current project or patch. The training lobby continues to use its three built-in races.
+The custom computer player builds structures, researches and trains from its own roster. It waits at least 45 seconds before sending an attack group. Standard worker construction and supply rules apply. Custom race definitions belong to the current project or patch. The training lobby also offers Vesper.
+
+### Construction and Vesper
+
+In **F10** choose **+ Vesper** or open **Vesper.lorewars**. Place a 40-mineral Lantern with a Tinker, then build a Foundry in its field and train Wardens. Build a Siphon on gas, send a worker to harvest, then research Refraction at the Foundry to unlock Moths. Losing power pauses training and research. StarCraft 64X also offers Vesper in training with **--training --vesper**.
+
+**Construction** sets builder behavior, power or creep, the supply limit, gas and supply roles, the first CPU attacker and final-level research gates. Choose roles from the roster. **Link roster producers** edits shared F6 records in this draft. **Duplicate** keeps shared definitions. **Copy with F6 objects** creates separate custom definitions, weapons, upgrades, equipped spells and clip assignments. Built-in objects and sheet images stay shared.
+
+Enhanced races use project schema 8 and patch version 10. Opening an earlier Vesper review file converts its version 4 race data in memory. Save a new copy to keep it. Starting minerals are per race. Ore nodes hold 1,500 minerals, harvested eight at a time after 80 mining ticks plus travel. F12 triggers can grant minerals or test balances.
 
 ## Ability Editor
 

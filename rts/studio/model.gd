@@ -59,9 +59,13 @@ static func integer(n: Variant, lo: int, hi: int) -> bool:
 # Rebuild from allowed fields. Do not carry executable paths or arbitrary
 # user-provided keys from imported files into exported projects.
 static func validate(p: Variant) -> Dictionary:
-	if not p is Dictionary or not integer(p.get("schema"),1,7) or not p.get("name") is String:
+	if not p is Dictionary or not integer(p.get("schema"),1,8) or not p.get("name") is String:
 		return {}
-	if (p.schema==7)!=p.has("mission") or (p.schema<7 and (p.schema==6)!=p.has("factions")):
+	if p.schema==4 and p.has("races"):
+		p=Catalog.Extensions.migrate(p)
+		if p.is_empty():
+			return {}
+	if (p.schema<8 and (p.schema==7)!=p.has("mission")) or (p.schema<7 and (p.schema==6)!=p.has("factions")):
 		return {}
 	if p.schema<6 and (p.schema==5)!=p.has("abilities"):
 		return {}
@@ -82,7 +86,7 @@ static func validate(p: Variant) -> Dictionary:
 			for key in KEYS+["name"]:
 				result.types[i][key]=p.types[i].get(key)
 	var catalog := Catalog.read_types(result,false) if p.schema==1 else Catalog.read_types(p,false,mini(3,int(p.schema)))
-	if catalog.is_empty():
+	if catalog.is_empty() or (p.schema==8)!=Catalog.Extensions.enabled(catalog):
 		return {}
 	result.merge(catalog,true)
 	if p.has("mission"):
