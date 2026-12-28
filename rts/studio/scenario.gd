@@ -30,6 +30,20 @@ var original_units := []
 var title := ""
 var member := ""
 var game_sections := {}
+const Retail := preload("res://retail.gd")
+var base_sections := {}
+var retail := {}
+var section_offsets := {}
+var available_names := []
+
+func set_retail(edits: Variant) -> String:
+	var result := Retail.prepare(base_sections,edits,available_names)
+	if result.has("error"):
+		return result.error
+	retail=result.rows
+	game_sections=result.play
+	return ""
+
 
 static func fingerprint(data: PackedByteArray) -> String:
 	var ctx := HashingContext.new()
@@ -54,12 +68,12 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 		pos += 8
 		if size > data.size() - pos:
 			return "Map section extends past the file."
-		if tag in ["VER ", "DIM ", "ERA ", "UNIT", "MTXM", "TILE", "MRGN", "MASK"]:
+		if tag in ["VER ", "DIM ", "ERA ", "UNIT", "MTXM", "TILE", "MRGN", "MASK", "UNIS", "UNIx", "STR "]:
 			if offsets.has(tag):
 				return "Layered sections are unsupported."
 			offsets[tag] = pos
 			lengths[tag] = size
-		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","TRIG"]:
+		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","TRIG","STR "]:
 			play[tag] = data.slice(pos,pos+size) if tag!="TRIG" else size
 		pos += size
 	if lengths.get("DIM ") != 4 or lengths.get("ERA ",2) != 2 or lengths.get("VER ",2) != 2:
@@ -81,7 +95,10 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 		if native.has("error"):
 			return native.error
 	objects = Catalog.empty()
-	game_sections = play
+	base_sections=play
+	section_offsets=offsets
+	available_names=Retail.free_names(data,offsets["STR "],play["STR "]) if play.has("STR ") else []
+	set_retail([])
 	width = w
 	height = h
 	source = data.duplicate()
@@ -117,9 +134,10 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 	return ""
 
 func current() -> Dictionary:
-	return {"objects":objects.duplicate(true),"tiles":tiles.duplicate(),"units":units.duplicate(true),"fog":fog.duplicate(),"locations":locations.duplicate(true)}
+	return {"retail":retail.duplicate(true),"objects":objects.duplicate(true),"tiles":tiles.duplicate(),"units":units.duplicate(true),"fog":fog.duplicate(),"locations":locations.duplicate(true)}
 
 func restore(d: Dictionary) -> void:
+	set_retail(d.get("retail",{}).values())
 	objects = d.objects.duplicate(true)
 	tiles = d.tiles.duplicate()
 	units = d.units.duplicate(true)
@@ -143,10 +161,17 @@ func changes() -> Dictionary:
 	if units.size()>original_units.size():
 		delta.version=4
 		delta.added=units.slice(original_units.size()).duplicate(true)
+	if not retail.is_empty():
+		delta.version=5
+		delta.retail=[]
+		var ids := retail.keys()
+		ids.sort()
+		for id in ids:
+			delta.retail.append(retail[id].duplicate())
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or not M.integer(doc.get("version"),1,4) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,5) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
 	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > original_units.size():
 		return false
@@ -175,7 +200,7 @@ func apply_changes(doc: Variant) -> bool:
 			if not M.integer(row[k+1],0,limit) and row[k+1] != original_units[idx][k]:
 				return false
 			next_units[idx][k] = int(row[k+1])
-	if doc.version==4:
+	if doc.version==4 or (doc.version==5 and doc.has("added")):
 		if unit_start<=0 or not doc.get("added") is Array or doc.added.is_empty() or original_units.size()+doc.added.size()>MAX_PLACED:
 			return false
 		for row in doc.added:
@@ -204,6 +229,13 @@ func apply_changes(doc: Variant) -> bool:
 			if not M.integer(row[k+1],0,(height if k%2 else width)*32):
 				return false
 			next_locations[idx][k] = int(row[k+1])
+	if doc.version==5:
+		if not doc.get("retail") is Array or doc.retail.is_empty():
+			return false
+	elif doc.has("retail"):
+		return false
+	if not set_retail(doc.get("retail",[])).is_empty():
+		return false
 	objects = next_objects
 	fog = next_fog
 	locations = next_locations
@@ -224,6 +256,13 @@ func encode() -> PackedByteArray:
 		if locations[i]!=original_locations[i]:
 			for k in 4:
 				result.encode_u32(locations_start+i*L.LOCATION_SIZE+k*4,locations[i][k])
+	if not retail.is_empty():
+		for key in Retail.SIZES:
+			if game_sections.has(key):
+				var bytes: PackedByteArray = game_sections[key]
+				var offset: int = section_offsets[key]
+				for i in bytes.size():
+					result[offset+i]=bytes[i]
 	if units.size()>original_units.size():
 		var start := unit_start+original_units.size()*L.UNIT_SIZE
 		var extra := PackedByteArray()
@@ -250,6 +289,15 @@ func encode() -> PackedByteArray:
 		for k in 3:
 			result.encode_u16(pos+L.UNIT_XC+k*2,units[i][k])
 		result[pos+L.UNIT_OWNER] = units[i][3]
+	if not retail.is_empty() and game_sections.has("STR "):
+		var names: PackedByteArray = game_sections["STR "]
+		var old: int = base_sections["STR "].size()
+		if names.size()!=old:
+			var at: int = section_offsets["STR "]
+			if at>unit_start:
+				at+=(units.size()-original_units.size())*L.UNIT_SIZE
+			result.encode_u32(at-4,names.size())
+			result=result.slice(0,at)+names+result.slice(at+old)
 	return result
 
 func save_as(path: String, raw: bool) -> bool:

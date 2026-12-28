@@ -56,7 +56,7 @@ def terrain(fetch, era, layer, mask, player):
     return palette, cells, images
 
 
-def roster(fetch, override, frame_base):
+def roster(fetch, override, frame_base, strings=b""):
     u, f, w = (fetch(f"00C/{i:03X}") for i in (1, 2, 7))
     names = graphics.unit_labels(fetch("00A/004"))
     sources = {}
@@ -97,6 +97,11 @@ def roster(fetch, override, frame_base):
             i, min(12, max(1, (speed+128)//256)) if speed > 1 else 4)
         custom = len(override) in (4048, 4168) and override[i] == 0
         if custom:
+            sid = u16(override, 3192+2*i)
+            if sid and len(strings) >= 2+2*sid and sid <= u16(strings, 0):
+                label = strings[u16(strings, sid*2):].split(b"\0", 1)[0]
+                if label and all(32 <= b <= 126 for b in label):
+                    name = label.decode("ascii")
             hp, shields, armor = u32(override, 228+4*i)//256, u16(override, 1140+2*i), override[1596+i]
             time, cost, gas = (u16(override, col+2*i) for col in (1824, 2280, 2736))
         else:
@@ -172,7 +177,7 @@ def bank(fetch, data, member):
     grid = HEADER.size + len(palette) + 228 * TYPE_SIZE + len(records)
     art = grid + len(cells)
     sprites = art + len(tiles)
-    types, frames = roster(fetch, layers.get(b"UNIx", layers.get(b"UNIS", b"")), sprites)
+    types, frames = roster(fetch, layers.get(b"UNIx", layers.get(b"UNIS", b"")), sprites, layers.get(b"STR ", b""))
     size = (sprites + len(frames) + 15) & ~15
     if size > MAX_BANK:
         raise ValueError("This map's graphics exceed the 2 MiB homebrew data budget.")

@@ -3,6 +3,7 @@ extends Control
 
 const ObjectTemplates := preload("res://object_templates.gd")
 const Catalog := preload("res://catalog.gd")
+const RetailUnits := preload("res://retail_units.gd")
 const ObjectDialog := preload("res://object_dialog.gd")
 const Atlas := preload("res://atlas.gd")
 const Model := preload("res://model.gd")
@@ -34,6 +35,9 @@ var brush := 0
 var brush_side := 0
 var kind := 1
 var object_dialog: ObjectDialog
+var retail_dialog: RetailUnits
+var retail_brush := -1
+var retail_owner := 0
 var object_index := {}
 var quick_types := []
 var overlay_id := -1
@@ -91,6 +95,8 @@ var build_note: Label
 var build_source := ""
 var building_rom := false
 var build_name := ""
+var rom_storage := {}
+const BUILD_TARGETS := ["retail","homebrew","expanded"]
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -100,6 +106,9 @@ func _ready() -> void:
 		object_dialog=ObjectDialog.new()
 		add_child(object_dialog)
 		object_dialog.applied.connect(apply_objects)
+		retail_dialog=RetailUnits.new()
+		add_child(retail_dialog)
+		retail_dialog.applied.connect(apply_retail)
 	get_tree().auto_accept_quit = false
 	controls = Control.new()
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -140,11 +149,14 @@ func _make_build_dialog() -> void:
 	panel.custom_minimum_size.x = 510
 	panel.add_theme_constant_override("separation",12)
 	build_mode = OptionButton.new()
-	build_mode.add_item("Retail cartridge   ·   Edited US ROM")
+	build_mode.add_item("Retail cartridge   ·   Original size (32 MiB)")
 	build_mode.add_item("Homebrew   ·   RealityDevKit preview")
+	build_mode.add_item("Expanded retail   ·   Relocated map (64 MiB)")
 	build_mode.item_selected.connect(_build_details)
 	panel.add_child(build_mode)
 	build_note = Label.new()
+	build_note.custom_minimum_size.x=510
+	build_note.size.x=510
 	build_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(build_note)
 	var help := Label.new()
@@ -157,7 +169,13 @@ func _make_build_dialog() -> void:
 func _build_details(index: int) -> void:
 	var delta: Dictionary = map.changes()
 	var summary := "%s   ·   %d tiles changed   ·   %d units edited" % [map.title,delta.terrain.size(),delta.units.size()+delta.get("added",[]).size()]
-	var detail := "Start the original game and select this map. Edits must fit its existing compressed space."
+	if not map.retail.is_empty():
+		summary+="   ·   Slots edited  %d"%map.retail.size()
+	var detail := "Start the original game and choose this map. Its compressed data must fit the original slot."
+	if index==2:
+		detail = "Places the map in a new 32 MiB bank. Original map bytes stay intact. Unit IDs and console memory limits still apply."
+	if index!=1 and not rom_storage.is_empty():
+		summary+="\nMap slot   %d bytes     ·     Trailing zeros   %d bytes (reserved)"%[rom_storage.stored_bytes,rom_storage.trailing_zeros]
 	if index==1:
 		detail = "Launch this map directly in the native N64 preview. Uses cartridge graphics and data. Campaign scripts and cinematics are unavailable."
 	build_note.text = summary+"\n\n"+detail
@@ -172,7 +190,7 @@ func _show_build_dialog() -> void:
 		report("ROMs support terrain and native units. Save a patch first, then undo fog, location or custom object edits.",GOLD)
 		return
 	_build_details(build_mode.selected)
-	build_dialog.popup_centered(Vector2i(550,294))
+	build_dialog.popup_centered(Vector2i(585,342))
 
 func _choose_build_file() -> void:
 	build_source = rom if FileAccess.file_exists(rom) else ""
@@ -184,7 +202,7 @@ func _build_rom(path: String) -> void:
 	if FileAccess.file_exists(path):
 		report("Choose a new filename. Existing files are protected.",RED)
 		return
-	var target := "retail" if build_mode.selected==0 else "homebrew"
+	var target: String=BUILD_TARGETS[build_mode.selected]
 	var build := {"target":target,"path":path,"patch":map.changes()}
 	var error := worker.start(Bridge.run.bind(build_source,map.member,Bridge.script_path(),"",false,build))
 	if error!=OK:
@@ -294,7 +312,7 @@ func _palette(show_units := false) -> void:
 		var icon := AtlasTexture.new()
 		icon.atlas = art.units if show_units else art.terrain
 		icon.region = area
-		var label := "%d   %s" % [t,art.labels[t]] if show_units else str(t)
+		var label := "%d   %s" % [t,unit_label(t)] if show_units else str(t)
 		var idx := tile_list.add_item(label,icon)
 		tile_list.set_item_metadata(idx,t)
 		if t==(map.units[unit_idx][2] if show_units else terrain_id):
@@ -375,6 +393,38 @@ func put_spin(key: String, x: int, y: int, w: int, limits: Vector2i, value: int,
 	fields[key] = input
 	controls.add_child(input)
 
+func unit_label(id: int) -> String:
+	if map.retail.has(id) and not map.retail[id][7].is_empty():
+		return map.retail[id][7]
+	return art.labels[id] if art!=null and id>=0 and id<art.labels.size() else "Type %d"%id
+
+func edit_retail() -> void:
+	if map==null or sim!=null or scanning:
+		return
+	var id := retail_brush
+	var team := retail_owner
+	if id<0 and unit_idx>=0:
+		id=map.units[unit_idx][2]
+		team=map.units[unit_idx][3]
+	retail_dialog.open_draft(map,art,id,team)
+
+func apply_retail(rows: Array,id: int,team: int) -> void:
+	var before := snapshot()
+	var error: String=map.set_retail(rows)
+	if not error.is_empty():
+		report(error,RED)
+		return
+	record(before)
+	overlay_id=-1
+	retail_brush=id
+	retail_owner=team
+	layer="Units"
+	rebuild()
+	if id>=0:
+		report("Place %s for owner %d with left-click. Right-click or Esc stops placing."%[unit_label(id),team],BRAND)
+	else:
+		report("%d edited retail slots on this map. Save patch to keep these changes."%map.retail.size(),BRAND)
+
 func edit_objects() -> void:
 	if map==null:
 		object_dialog.open_draft(project,kind,Vector2i(Model.W,Model.H),brush_side)
@@ -390,6 +440,7 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 		kind=id
 		brush=id+5
 	else:
+		retail_brush=-1
 		map.objects=data
 		if id>=0:
 			layer="Units"
@@ -503,7 +554,8 @@ func rebuild() -> void:
 					put_button("Tile palette",22,374,166,_palette,false,30)
 			elif layer=="Units":
 				put_button("Object Editor    F6",22,336,166,edit_objects,true)
-				if overlay_id>=0:
+				put_button("Retail Units    F7",22,375,166,edit_retail,retail_brush>=0,30)
+				if overlay_id>=0 or retail_brush>=0:
 					put_button("Select map units",1062,541,185,_map_mode.bind("Units"))
 				elif art!=null and unit_idx>=0:
 					put_button("Choose unit type",1062,541,185,_palette.bind(true))
@@ -585,6 +637,7 @@ func history(forward: bool) -> void:
 	dst.append(snapshot())
 	var value: Dictionary = src.pop_back()
 	if map!=null:
+		retail_brush=-1
 		map.restore(value)
 	else:
 		project = value
@@ -618,6 +671,7 @@ func rename_kind(txt: String) -> void:
 	call_deferred("rebuild")
 
 func _map_mode(mode: String) -> void:
+	retail_brush=-1
 	overlay_id=-1
 	layer = mode
 	rebuild()
@@ -638,11 +692,22 @@ func set_unit_field(v: int, index: int) -> void:
 	map.units[unit_idx][index] = v
 	record(before)
 
+func occupied(at: Vector2i) -> bool:
+	for existing in map.units:
+		if Vector2i(int(existing[0])/32,int(existing[1])/32)==at:
+			return true
+	return false
+
 func add_native_unit(at: Vector2i) -> void:
 	if map==null or not inside(at) or map.unit_start<=0 or map.units.size()>=Scenario.MAX_PLACED:
 		report("A UNIT section and fewer than 700 placements are required.",GOLD)
 		return
 	var row: Array=map.units[unit_idx] if unit_idx>=0 else [0,0,0,0]
+	if retail_brush>=0:
+		row=[0,0,retail_brush,retail_owner]
+		if occupied(at):
+			report("That tile already has a unit. Pick another tile.",GOLD)
+			return
 	if row[2]>227 or row[3]>11:
 		report("Choose a native type and owner before placing a unit.",GOLD)
 		return
@@ -651,6 +716,9 @@ func add_native_unit(at: Vector2i) -> void:
 	unit_idx=map.units.size()-1
 	record(before)
 	rebuild()
+	if retail_brush>=0:
+		report("Placed %s. Click to place another, or press Esc to select units."%unit_label(retail_brush),BRAND)
+		return
 	report("New placement. Choose a type and owner or press Delete to remove it.",BRAND)
 
 func remove_native_unit() -> void:
@@ -665,6 +733,8 @@ func remove_native_unit() -> void:
 func cycle_unit(direction: int) -> void:
 	if map.units.is_empty():
 		return
+	retail_brush=-1
+	overlay_id=-1
 	unit_idx = posmod(unit_idx+direction,map.units.size())
 	layer = "Units"
 	_center()
@@ -716,7 +786,7 @@ func choose(mode: String) -> void:
 		"build_output":
 			dialog.title = "Build a new N64 ROM"
 			dialog.add_filter("*.n64,*.z64,*.v64","N64 cartridge image")
-			var prefix := "LoreWars-" if build_mode.selected==1 else "Edited-"
+			var prefix: String=["Edited-","LoreWars-","Expanded-"][build_mode.selected]
 			dialog.current_file = prefix+map.title.validate_filename()+".n64"
 		"rom","build_source":
 			dialog.title = "Open StarCraft 64 USA cartridge"
@@ -773,7 +843,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (object_dialog!=null and object_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	match paths[0].get_extension().to_lower():
 		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
@@ -813,6 +883,7 @@ func _load_patch(path: String) -> void:
 		return
 	var before := snapshot()
 	if map.apply_changes(JSON.parse_string(file.get_as_text())):
+		retail_brush=-1
 		record(before)
 		rebuild()
 		report("Patch applied to the source map. Undo restores your previous draft.",BRAND)
@@ -826,6 +897,8 @@ func open_scenario(data: PackedByteArray, display_name: String, entry: String) -
 		report(problem,RED)
 		return false
 	map = candidate
+	retail_brush=-1
+	rom_storage = {}
 	overlay_id=-1
 	overlay_owner=0
 	art = null
@@ -876,7 +949,12 @@ func finish_scan(result: Dictionary) -> void:
 		if result.has("error"):
 			report(result.error,RED)
 		elif result.has("built"):
-			report("Built "+build_name+"   ·   %d terrain edits   ·   %d unit edits   ·   Original unchanged." % [result.tiles,result.units],BRAND)
+			var detail := "%d MiB   ·   %d terrain edits   ·   %d unit edits"%[int(result.size)/1048576,result.tiles,result.units]
+			if result.get("retail",0):
+				detail+="   ·   Slots edited  %d"%result.retail
+			if result.built=="expanded":
+				detail+="   ·   Map moved to 0x%08X"%int(result.storage.output_offset)
+			report("Built "+build_name+"   ·   "+detail+"   ·   Original unchanged.",BRAND)
 		else:
 			report("The builder did not confirm a verified output.",RED)
 		return
@@ -913,6 +991,7 @@ func finish_scan(result: Dictionary) -> void:
 			return
 		if open_scenario(bytes,display_map(result.map),requested_id):
 			rom = requested_rom
+			rom_storage = result.get("storage",{})
 			art = atlas
 			grids = false
 			rebuild()
@@ -984,12 +1063,16 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if object_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if standalone or object_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F7:
+		edit_retail()
+	elif event.keycode==KEY_ESCAPE and map!=null and retail_brush>=0:
+		_map_mode("Units")
 	elif event.keycode==KEY_F6:
 		edit_objects()
 	elif event.ctrl_pressed or event.meta_pressed:
@@ -1070,6 +1153,11 @@ func _gui_input(event: InputEvent) -> void:
 			paint_special(hover)
 		elif overlay_id>=0:
 			place_overlay(hover,right)
+		elif retail_brush>=0:
+			if right:
+				_map_mode("Units")
+			else:
+				add_native_unit(hover)
 		elif event.shift_pressed and not right:
 			add_native_unit(hover)
 		elif right and unit_idx>=0:
@@ -1147,6 +1235,7 @@ func _reload_forge() -> void:
 	var before := snapshot()
 	var incoming: Dictionary=candidate.current()
 	incoming.objects=before.objects
+	incoming.retail=before.retail
 	map.restore(incoming)
 	var delta: Dictionary = map.changes()
 	if map.encode()!=candidate.source or not map.apply_changes(delta):
@@ -1241,14 +1330,19 @@ func _draw_map_tools() -> void:
 	var tool: String={"Terrain":"Tile ID","Units":"Pick a unit on the map","Fog":"Player number","Locations":"Location number"}[layer]
 	if overlay_id>=0:
 		tool="P%d   /   %s"%[overlay_owner,object_index[overlay_id].name]
+	elif retail_brush>=0:
+		tool="P%d   /   %s"%[retail_owner,unit_label(retail_brush)]
 	txt(tool,22,323,14,WHITE,168)
 	if art!=null and layer=="Terrain":
 		var area: Rect2 = art.tile(terrain_id)
 		if area.has_area():
 			draw_texture_rect_region(art.terrain,Rect2(151,334,34,34),area)
-	else:
+	elif layer!="Units":
 		txt("Zoom",22,396,14,MUTED)
-	if layer=="Units" and overlay_id<0:
+	if layer=="Units" and retail_brush>=0:
+		txt("Click to place",22,473,13,BRAND)
+		txt("Esc stops placing",22,491,13,MUTED)
+	elif layer=="Units" and overlay_id<0:
 		txt("Shift+click to add",22,473,13,BRAND)
 		txt("Del removes new units",22,491,13,MUTED)
 	else:
@@ -1258,8 +1352,8 @@ func _draw_map_tools() -> void:
 	txt("No units" if unit_idx<0 else "Record %d of %d" % [unit_idx+1,map.units.size()],1063,166,18,WHITE)
 	if unit_idx>=0:
 		var type_id: int = map.units[unit_idx][2]
-		if art!=null and type_id<art.labels.size():
-			txt(art.labels[type_id],1063,189,14,BRAND,190)
+		if (art!=null and type_id<art.labels.size()) or map.retail.has(type_id):
+			txt(unit_label(type_id),1063,189,14,BRAND,190)
 		for i in 4:
 			txt(["X  px","Y  px","Type ID","Owner"][i],1063,299+i*52,14,WHITE)
 		if layer!="Units":
@@ -1314,6 +1408,14 @@ func token(c: Vector2,k: int,side: int,s: float) -> void:
 	if k>=Catalog.FIRST:
 		draw_circle(c,8*s,ink)
 		txt(t.name.left(1).to_upper(),c.x-5*s,c.y+5*s,roundi(13*s),frost)
+
+func draw_unit_frame(id: int,c: Vector2,side: float,tint := Color.WHITE) -> void:
+	var src: Rect2 = art.frames[id]
+	var scale_by := side/16.0
+	var dst := Rect2((c-src.size*scale_by*0.5).round(),src.size*scale_by)
+	var visible_dst := dst.intersection(GRID)
+	var clipped := Rect2(src.position+(visible_dst.position-dst.position)/scale_by,visible_dst.size/scale_by)
+	draw_texture_rect_region(art.units,visible_dst,clipped,tint)
 
 func _draw_board() -> void:
 	var dims := Vector2i(Model.W,Model.H) if map==null else Vector2i(map.width,map.height)
@@ -1393,12 +1495,7 @@ func _draw_board() -> void:
 			var r := clampf(side*0.36,1.6,12)
 			var tint: Color = [RED,BLUE,BRAND,Color("cd78eb"),Color("ff993b"),Color("a07558"),WHITE,GOLD,Color("66ed73"),Color("dfddaa"),Color("68d8ef"),MUTED][clampi(u[3],0,11)]
 			if art!=null and art.frames.has(u[2]):
-				var src: Rect2 = art.frames[u[2]]
-				var scale_by := side/16.0
-				var dst := Rect2((c-src.size*scale_by*0.5).round(),src.size*scale_by)
-				var visible_dst := dst.intersection(GRID)
-				var clipped := Rect2(src.position+(visible_dst.position-dst.position)/scale_by,visible_dst.size/scale_by)
-				draw_texture_rect_region(art.units,visible_dst,clipped)
+				draw_unit_frame(u[2],c,side)
 				if layer=="Units":
 					draw_arc(c,r+1,0,TAU,20,tint,1.5)
 			else:
@@ -1420,4 +1517,11 @@ func _draw_board() -> void:
 		for a in project.units:
 			token(start+(Vector2(a[2],a[3])+Vector2(0.5,0.5))*side,a[0],a[1],1.0)
 	if inside(hover):
-		draw_rect(Rect2(start+Vector2(hover-offset)*side,Vector2.ONE*side),WHITE,false,1.5)
+		var tile := Rect2(start+Vector2(hover-offset)*side,Vector2.ONE*side)
+		var border := WHITE
+		if map!=null and retail_brush>=0 and layer=="Units":
+			border=RED if occupied(hover) else BRAND
+			draw_rect(tile,Color(border,0.24))
+			if art!=null and art.frames.has(retail_brush):
+				draw_unit_frame(retail_brush,tile.get_center(),side,Color(1,1,1,0.65))
+		draw_rect(tile,border,false,1.5)

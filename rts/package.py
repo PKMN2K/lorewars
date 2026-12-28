@@ -77,6 +77,7 @@ def pack(args):
     shutil.copyfile(RTS / "chkforge/MappingCoreLib-LICENSE.txt", target / "MappingCoreLib-LICENSE.txt")
     shutil.copyfile(RTS / "README.md", target / "README.md")
     shutil.copyfile(RTS / "examples/Crosswind.lorewars", target / "Crosswind.lorewars")
+    shutil.copyfile(RTS / "examples/Vanguard.lwpatch", target / "Vanguard.lwpatch")
     shutil.copyfile(RTS / "examples/Boot-Camp.lwpatch", target / "Boot-Camp.lwpatch")
     backend = target / "backend"
     backend.mkdir()

@@ -99,6 +99,14 @@ static func overrides(types: Dictionary, sections: Dictionary) -> void:
 		if i>227 or data[i]!=0:
 			continue
 		var t: Dictionary = types[i]
+		var table: PackedByteArray = sections.get("STR ",PackedByteArray())
+		var sid := data.decode_u16(3192+2*i)
+		if sid and table.size()>=2+sid*2 and sid<=table.decode_u16(0):
+			var offset := table.decode_u16(2*sid)
+			if offset>=2+2*table.decode_u16(0) and offset<table.size():
+				var label := table.slice(offset).get_string_from_ascii().strip_edges()
+				if not label.is_empty():
+					t.name=label
 		t.hp = maxi(1,data.decode_u32(228+4*i)/256)
 		t.shield = data.decode_u16(1140+2*i) if t.shield else 0
 		t.armor = data[1596+i]

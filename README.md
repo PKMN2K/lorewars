@@ -6,7 +6,9 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 Open **Game Assets** with the archive password or choose **ROM** to read a local US StarCraft 64 image or ZIP. Edit terrain, unit placements, locations and fog in 96 scenarios. Save a patch or a separate CHK. The editor reads its artwork locally and supports an optional [ChkForge](https://github.com/heinermann/ChkForge) workflow.
 
-Choose **[Build N64 ROM](rts/README.md#build-n64-rom)** on a cartridge map to export terrain edits and native unit placements. Keep the retail game or boot the map directly in the [RealityDevKit homebrew preview](rts/homebrew). Both targets use your verified US image locally. [Get the Windows and Linux installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/64x-n64-preview/rts/preview/LoreWars-64X-N64.zip).
+**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/retail-units-preview/rts/preview/LoreWars-Retail-Units.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+
+Press **F7** on a map to open [Retail Units](rts/README.md#retail-units). Find an unplaced hero, customize its name and stats, and place it alongside existing troops. Try [Vanguard](rts/examples/Vanguard.lwpatch) on Tutorial 1. Use **[Build N64 ROM](rts/README.md#build-n64-rom)** for a private 32 MiB or expanded 64 MiB cartridge copy, or boot the map directly in the [RealityDevKit homebrew preview](rts/homebrew). All three targets use your verified US image locally.
 
 Press **F6** in LoreWars to open the [Object Editor](rts/README.md#object-editor). Edit units and buildings, share weapons and design research upgrades for projects and scenario patches. Try [Crosswind](rts/examples/Crosswind.lorewars) to research a weapon upgrade and train a custom aircraft without a cartridge.
 

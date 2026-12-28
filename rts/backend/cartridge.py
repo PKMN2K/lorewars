@@ -89,6 +89,12 @@ def describe(data):
                 tileset=meta.get("tileset", 0) & 7, sha256=hashlib.sha256(data).hexdigest())
 
 
+def image_space(image):
+    # A supplemental bank follows BOLT. Even zero bytes may be referenced.
+    # Report the suffix as a measurement, never as permission to overwrite it.
+    return dict(image_bytes=len(image), trailing_zeros=len(image)-len(image.rstrip(b"\0")))
+
+
 def inventory(image, wanted=None, *, base=BOLT_BASE):
     tree = bolt_audit.audit(image, base)
     maps = []
@@ -104,13 +110,14 @@ def inventory(image, wanted=None, *, base=BOLT_BASE):
         except (ValueError, struct.error):
             skipped += 1
             continue
-        meta.update(id=row["path"], key=row["key"])
+        meta.update(id=row["path"], key=row["key"], offset=row["rom_offset"],
+                    stored_bytes=row["stored_bytes_consumed"])
         if wanted is not None:
             return dict(map=meta, payload=base64.b64encode(data).decode("ascii"))
         maps.append(meta)
     if wanted is not None:
         raise ValueError("Missing or unsupported map entry")
-    return dict(maps=maps, skipped=skipped, resources=tree["leaf_count"])
+    return dict(maps=maps, skipped=skipped, resources=tree["leaf_count"], storage=image_space(image))
 
 
 def load_source(path):
@@ -132,7 +139,7 @@ def load_source(path):
     return order, data
 
 
-def rom_entry(rom, member):
+def rom_entry(rom, member, *, layout=None):
     # After the exact revision check, resolve only the requested two-level
     # path. The full archive audit is performed when building the catalog.
     assets.bundle_for(member)
@@ -141,7 +148,8 @@ def rom_entry(rom, member):
         idx = int(part, 16)
         if not 0 <= idx < count:
             raise ValueError("Invalid resource number")
-        flags, _, _, kind, length, relative, key = struct.unpack_from(">4B3I", rom, table + idx*16)
+        entry = table + idx*16
+        flags, _, _, kind, length, relative, key = struct.unpack_from(">4B3I", rom, entry)
         table = BOLT_BASE + relative
         if not BOLT_BASE <= table < len(rom) or bool(key) != (depth == 1):
             raise ValueError("Invalid resource table")
@@ -149,11 +157,14 @@ def rom_entry(rom, member):
     if not 0 < length <= MAX_CHK:
         raise ValueError("Invalid resource length")
     if flags & 8:
-        data = rom[table:table+length]
+        end = table + length
+        data = rom[table:end]
         if len(data) != length:
             raise ValueError("Truncated resource")
     else:
-        data, _ = bolt_audit.decode(rom, table, len(rom), length)
+        data, end = bolt_audit.decode(rom, table, len(rom), length)
+    if layout is not None:
+        layout.update(entry=entry, offset=table, stored_bytes=end-table, raw=bool(flags & 8))
     return data, f"{key:08X}"
 
 
@@ -184,8 +195,10 @@ def request(command, path, member=None, password=None):
         if command == "read":
             if not member or not member.startswith("008/"):
                 raise ValueError("Choose an archive entry")
-            data, key = rom_entry(rom, member)
+            storage = image_space(rom)
+            data, key = rom_entry(rom, member, layout=storage)
             result = read_map(lambda k: data if k == member else rom_entry(rom, k)[0], member, key)
+            result["storage"] = storage
         else:
             result = inventory(rom)
     result.update(order=order, revision=rom_info.NTSC_U_SHA1)
@@ -199,7 +212,7 @@ def main():
     ap.add_argument("member", nargs="?")
     ap.add_argument("--output", type=Path)
     ap.add_argument("--patch", type=Path, help="Saved .lwpatch, otherwise one JSON line on stdin")
-    ap.add_argument("--target", choices=("retail", "homebrew"), default="retail")
+    ap.add_argument("--target", choices=("retail", "expanded", "homebrew"), default="retail")
     args = ap.parse_args()
     try:
         password = None

@@ -127,6 +127,22 @@ func run() -> void:
 	valid=valid and editor.sim.types[first].flying and editor.sim.types[0].hp==40
 	valid=valid and player.sim.level(owner,tech.id)==1 and editor.sim.levels==player.sim.levels
 	valid=valid and player.sim.actors.any(func(a): return a.type==first and a.team==owner and a.data.air.damage==gun.damage+tech.amount)
+	# Verify that the same programs can apply a native variant without overlay objects.
+	player.battlefield.leave()
+	editor.battlefield.leave()
+	editor.map.objects=Catalog.empty()
+	var problem: String=editor.map.set_retail([[20,275,0,4,390,95,25,"Vanguard"]])
+	var variant := OS.get_user_data_dir().path_join("native-"+str(Time.get_ticks_usec())+".lwpatch")
+	if not problem.is_empty() or not editor.map.save_as(variant,false):
+		push_error("Could not write native variant")
+		quit(1)
+		return
+	player._load_patch(variant)
+	DirAccess.remove_absolute(variant)
+	editor.toggle_test()
+	valid=valid and player.sim!=null and editor.sim.types[20]==player.sim.types[20]
+	valid=valid and player.sim.types[20].name=="Vanguard" and player.sim.types[20].hp==275
+	valid=valid and editor.map.encode()==player.map.encode() and editor.map.encode()!=editor.map.source
 	editor.queue_free()
 	player.queue_free()
 	await process_frame

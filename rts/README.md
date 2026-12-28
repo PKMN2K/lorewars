@@ -49,22 +49,34 @@ The programs share a fixed-step simulation with terrain-aware ground movement, f
 
 The map view uses the cartridge's static terrain and primary unit frames. Owner rings appear on the Units layer. Some multi-part units need additional overlays. The editor preserves existing triggers, strings and other unsupported data. Desktop playtesting omits campaign triggers. The editor cannot author triggers, remove original unit records or open SCM/SCX archives.
 
+## Retail Units
+
+Open **Tutorial 1** and load [Vanguard.lwpatch](examples/Vanguard.lwpatch) to try the example. The blue infantry unit just southwest of the tank uses slot 20 with 275 HP and 4 armor. It leaves the standard Marine slot alone. Select the new unit in Boot Camp to see the name and health.
+
+1. On a cartridge map choose **Units → Retail Units** or press **F7**. Search by slot ID or name. Select **Unplaced heroes** to find candidates for a variant. The count is the number of current placements. Triggers and production can still use a slot with zero placements.
+2. Select a slot. Enter an optional map name of up to 22 printable ASCII characters. Adjust hit points, shields on supported units, armor, build time in ticks, mineral cost and gas cost. **Copy stats from…** copies numbers and keeps the target slot's art, weapons, abilities and production rules. **Restore original** removes that slot's pending changes and existing patch overrides.
+3. **Apply changes** commits all edited slots as one undoable step. **Cancel** discards the draft. A change affects every instance of the type on this scenario. To place more units, choose the owner and **Apply & place**. Left-click to place repeatedly. A red tile marks an occupied center. Check terrain and multi-tile footprints yourself. Right-click or press Esc to stop placing.
+4. Press **F5** to test. Save a patch to reopen in LoreWars or StarCraft 64X. You can also save a CHK copy. For an offline introduction, try **Try CHK layers** with the smaller reference roster. Bare files without unit settings support placement only.
+
+The editor reuses existing IDs. Extra cartridge storage does not expand the 228-entry unit table. Use **F6** for custom desktop objects with independent IDs. Those definitions cannot be exported to the original game.
+
 ## Build N64 ROM
 
-**Try the emulator test map.** Open Tutorial 1 from the verified US ROM. Choose **Load patch** and select `Boot-Camp.lwpatch` from the installed folder. The patch paints 15 tiles, replaces a unit with a blue Siege Tank and adds an SCV. Choose **Build N64 ROM** to export either target.
+**Try the emulator test map.** Open Tutorial 1 from the verified US ROM. Choose **Load patch** and select `Boot-Camp.lwpatch` from the installed folder. The patch paints 15 tiles, replaces a unit with a blue Siege Tank and adds an SCV. Choose **Build N64 ROM** to export a private image.
 
 1. Open **ROM** and select an original US image or a ZIP containing one image. Choose a scenario. For a first test, use **Tutorial 1** (008/008), the Boot Camp mission.
 2. Paint in **Terrain**. Under **Units**, choose a unit and right-click to move it. Shift-click an empty tile to add one with fresh placement data. Use **Choose unit type** or edit the owner and pixel coordinates. Avoid obstructing scripted landing sites and spawning units on impassable ground.
 3. Choose **Build N64 ROM** above the map. Select a target below. If the scenario came from **Game Assets**, choose the matching original US image when prompted. A project or bare CHK has no cartridge identity.
 4. Choose a **new** filename. The extension sets the byte order. Use `.n64` for little-endian words, `.z64` for big-endian or `.v64` for swapped bytes. The builder checks the source and the written file and refuses to overwrite anything. Save the editable patch separately.
-5. Open the output in an N64 emulator. Use a separate save directory for edited cartridges because they share the retail header. Keep generated images private. Both contain content from your own cartridge.
+5. Open the output in an N64 emulator. Use a separate save directory for edited cartridges because they share the retail header. Keep generated images private. All three outputs contain content from your own cartridge.
 
 | Target | What boots | Limits |
 | --- | --- | --- |
-| Retail cartridge | The 32 MiB game. Start the edited scenario through the normal menus. | Only the selected map changes. Its recompressed data must fit its existing archive slot. If it exceeds the limit, reduce the edits. Existing triggers can still change or remove units. |
+| Retail cartridge | The 32 MiB game. Start the edited scenario through the normal menus. | Only the selected map changes. Its recompressed data must fit its existing archive slot. If it exceeds the limit, choose Expanded retail. Existing triggers can still change or remove units. |
+| Expanded retail | A 64 MiB copy of the game with the selected map stored at 0x02000000. Open the same mission through its normal menu. | Preserves the old compressed map and original trailing zeros. Console RAM and gameplay limits still apply. Tested on Boot Camp in Mupen64Plus-Next, unverified on hardware. |
 | Homebrew | A 4 MiB native RealityDevKit image that starts directly on the selected map. | Preview of movement, selection, sight, basic combat, mining and limited training. Boot Camp has an initial transport landing. General campaign scripting, complete AI, menus, full animation, audio and saves are missing. |
 
-Both targets support terrain and existing or newly placed native units. Native types run from 0 through 227 and owner IDs from 0 through 11. Some types are special markers or subunits. The current export limit is 700 total placement records, including resources and starts. The runtime can have tighter gameplay limits. Save fog, location and Object Editor changes in a patch and undo those changes before building. A patch with appended units uses version 4. Older versions of the editor cannot read it.
+All three targets support terrain, native placements and Retail Units settings. Native types run from 0 through 227 and owner IDs from 0 through 11. Some types are special markers or subunits. The current export limit is 700 total placement records, including resources and starts. The runtime can have tighter gameplay limits. Save fog, location and Object Editor changes in a patch and undo those changes before building. Patches with appended units use version 4. Retail Units edits require version 5. Use this build or newer to read them.
 
 **Homebrew controller** — Move the cursor with the stick or D-pad. Pan with the C buttons or at the edges. A selects a friendly unit or issues a move, attack or mine order. B deselects, R cycles through your units, L centers the view, Z stops a unit or trains a basic unit at a supported building and Start pauses or resumes. Use ParaLLEl N64 with Angrylion and cxd4 for the tested setup. The tested Mupen64Plus-Next build ran the edited retail ROM but failed during RealityDevKit startup.
 
@@ -107,7 +119,7 @@ Map templates are read-only starting points. **Duplicate** copies basic stats in
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read earlier project and patch versions. New saves use version 3, or version 4 for patches with appended native units. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions, spells and imported sprite animations are future work.
+Both applications read earlier project and patch versions. New saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions, spells and imported sprite animations are future work.
 
 ## ChkForge
 

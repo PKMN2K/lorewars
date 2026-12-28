@@ -22,21 +22,24 @@ The [US instruction booklet](https://nintendo64.pl/wp-content/uploads/StarCraft-
 
 ## N64 export and validation
 
-The desktop reader accepts a single JSON line on its existing pipe, or a saved patch through `--patch`. It loads an exact normalized NTSC-U revision for either target and checks the scenario key and SHA-256. Use a new local path for every output.
+The desktop reader accepts a single JSON line on its existing pipe, or a saved patch through `--patch`. It loads an exact normalized NTSC-U revision for all targets and checks the scenario key and SHA-256. Use a new local path for every output.
 
 ```sh
 python3 -IB rts/backend/cartridge.py build "$ROM" 008/008 --patch "$PATCH" --output "$OUT/edited.n64"
+python3 -IB rts/backend/cartridge.py build "$ROM" 008/008 --patch "$PATCH" --target expanded --output "$OUT/expanded.n64"
 python3 -IB rts/backend/cartridge.py build "$ROM" 008/008 --patch "$PATCH" --target homebrew --output "$OUT/preview.z64"
 LOREWARS_TEST_ROM="$ROM" python3 -B -m unittest discover -s rts/tests -p 'test_*.py'
 godot --headless --path rts/studio --script "$PWD/rts/tests/check_rom_build.gd" -- "$ROM" "$OUT"
 python3 -B rts/tests/audit_rom_build.py "$ROM"
 ```
 
-The Godot check needs an existing empty output directory and creates private test files there. It verifies a 5 by 3 change on Tutorial 1, a type and owner change, a new worker, undo, patch reload, a desktop skirmish, both exports and overwrite protection. The optional audit recompresses all 96 scenarios and builds their homebrew data banks in memory. It tests data conversion only.
+The Godot check needs an existing empty output directory and creates private test files there. It verifies a 5 by 3 change on Tutorial 1, a type and owner change, a new worker, undo, patch reload, a desktop skirmish, the F7 hero filter and Vanguard sample, all three export targets and overwrite protection. The optional audit recompresses all 96 scenarios and builds their homebrew data banks in memory. It tests data conversion only.
 
 The editor writes the original scenario patch schema for ordinary changes. Version 4 keeps the version 3 object catalog and adds a nonempty `added` array of `[x, y, type, owner]` records. Coordinates use CHK pixels. Each added unit receives a fresh positive class ID, default health, energy and shields, and no attachment. Existing records retain all other bytes. Both CHK exporters update the UNIT length. A matching TILE section follows MTXM edits.
 
-The retail encoder searches a bounded history for BOLT references. Shared length and distance extensions must come first for the console decoder. Encoding the same data with those extensions last can pass the offline decoder and produce a red screen in the game. Keep the ordering regression test. The rebuilt entry is decoded again before output. Longer uncompressed scenarios change the decoded size in their own directory row. Directory pointers and other payloads stay put. Every write in the normalized image is beyond the boot CRC input at 0x101000. A no-op export in the same byte order is byte-identical.
+Version 5 adds a nonempty `retail` array. Each unique row is `[type, hp, shields, armor, ticks, minerals, gas, name]`. The `added` array is optional. Both [the editor](studio/retail.gd) and [the builder](backend/rombuild.py) write the map's UNIS and UNIx settings when present. Weapon columns stay intact. A blank name preserves the original name reference. Names are appended to STR in type order, assigning empty string IDs from high to low. The allocator excludes any ID occurring as a little-endian byte pair anywhere outside that table. It refuses the edit if a name cannot be stored safely. Rebuilds always start with the original map.
+
+The retail encoder searches a bounded history for BOLT references. Shared length and distance extensions must come first for the console decoder. Encoding the same data with those extensions last can pass the offline decoder and produce a red screen in the game. Keep the ordering regression test. The rebuilt entry is decoded again before output. Longer uncompressed scenarios change the decoded size in their own directory row. Original-size builds keep directory pointers fixed. Expanded builds copy the 32 MiB input into a 64 MiB image and relocate the selected map to the second half. The entry retains its flags and key. Only its decoded size and BOLT-relative offset can change in the first half. Every write in the normalized image is beyond the boot CRC input at 0x101000. An original-size no-op export in the same byte order is byte-identical.
 
 See the [native runtime build and emulator notes](homebrew/README.md) for the separate RealityDevKit target.
 
@@ -110,7 +113,7 @@ godot --headless --path rts/studio --script "$PWD/rts/tests/check_editor.gd"
 python3 -B rts/tests/run_native.py /path/to/lorewars
 ```
 
-The native runner executes editor, runtime and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It tests initialization and early simulation only. No gameplay assets are written by the probe.
+The native runner executes editor, runtime, Retail Units and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 

@@ -54,5 +54,18 @@ static func make() -> PackedByteArray:
 		for k in 4:
 			rects.encode_u32(rect[0]*20+k*4,rect[k+1]*32)
 	data.append_array(chunk("MRGN",rects))
-	data.append_array(chunk("STR ",PackedByteArray([1,0,4,0])+("Dry Run".to_ascii_buffer())+PackedByteArray([0])))
+	var settings := PackedByteArray()
+	settings.resize(4168)
+	for id in 228:
+		settings[id]=1
+	data.append_array(chunk("UNIx",settings))
+	var names := PackedByteArray()
+	names.resize(515)
+	names.encode_u16(0,256)
+	for id in range(1,257):
+		names.encode_u16(2*id,514)
+	names.encode_u16(2,515)
+	names.append_array("Dry Run".to_ascii_buffer())
+	names.append(0)
+	data.append_array(chunk("STR ",names))
 	return data

@@ -44,6 +44,7 @@ if __name__ == "__main__":
     run(args.binary, "check_runtime.gd")
     run(args.binary, "check_objects.gd")
     run(args.binary, "check_editor.gd")
+    run(args.binary, "check_retail.gd")
     if args.assets:
         import getpass
         phrase = getpass.getpass("Game Assets password ")
