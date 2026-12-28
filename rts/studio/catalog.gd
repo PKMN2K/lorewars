@@ -2,6 +2,7 @@
 # Project IDs never occupy a CHK UNIT field, even when a map uses unknown IDs.
 extends RefCounted
 
+const Skills := preload("res://ability_defs.gd")
 const Sprites := preload("res://sprites.gd")
 const FIRST := 65536
 const LAST := 2147483646
@@ -48,7 +49,7 @@ static func quote(u: Dictionary,n: int) -> Dictionary:
 		"time":u.time+n*u.time_step,"left":u.time+n*u.time_step}
 
 static func has_content(doc: Dictionary) -> bool:
-	return doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
+	return doc.has("abilities") or doc.has("sprites") or not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
 
 static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 	var building := role>=2
@@ -83,6 +84,9 @@ static func is_building(id: int,db: Dictionary,scenario: bool) -> bool:
 	return (db.has(id) and db[id].role>=2) or (scenario and FACTORIES.has(id))
 
 static func combat_error(doc: Dictionary,scenario: bool) -> String:
+	var issue := Skills.problem(doc)
+	if not issue.is_empty():
+		return issue
 	var db := index(doc.types)
 	var guns := index(doc.weapons)
 	var tech := index(doc.upgrades)
@@ -144,7 +148,32 @@ static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 		"producer":[-1,LAST],"requires":[-1,LAST]})
 	if version==3:
 		fields.merge({"weapon":[-1,LAST],"air_weapon":[-1,LAST]})
+	if doc.has("abilities"):
+		if version!=3 or not doc.abilities is Array or doc.abilities.is_empty() or doc.abilities.size()>1024:
+			return {}
+		fields.merge(Skills.CASTER)
+		result.abilities=[]
+		for row in doc.abilities:
+			var a := record(row,Skills.FIELDS,FIRST,result.next_id-1)
+			if a.is_empty() or used.has(a.id) or not row.get("steps") is Array or row.steps.is_empty() or row.steps.size()>Skills.MAX_STEPS:
+				return {}
+			used[a.id]=true
+			a.steps=[]
+			for item in row.steps:
+				if not item is Dictionary:
+					return {}
+				var effect := {}
+				for key in Skills.STEP:
+					if not integer(item.get(key),Skills.STEP[key][0],Skills.STEP[key][1]):
+						return {}
+					effect[key]=int(item[key])
+				a.steps.append(effect)
+			result.abilities.append(a)
 	for row in doc.types:
+		if row is Dictionary and not doc.has("abilities"):
+			for key in Skills.CASTER:
+				if row.has(key):
+					return {}
 		var t := record(row,fields,0,result.next_id-1)
 		if t.is_empty():
 			return {}
@@ -237,10 +266,16 @@ static func in_use(doc: Dictionary,id: int) -> bool:
 	for a in doc.units:
 		if a[0]==id:
 			return true
+	for a in doc.get("abilities",[]):
+		if a.unlock==id:
+			return true
 	for u in doc.upgrades:
 		if id in [u.researcher,u.target,u.after,u.requires]:
 			return true
 	for t in doc.types:
+		for key in Skills.SLOTS:
+			if t.get(key,-1)==id:
+				return true
 		if id in [t.producer,t.requires,t.weapon,t.air_weapon]:
 			return true
 	return false

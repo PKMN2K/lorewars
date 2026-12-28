@@ -203,6 +203,11 @@ static func install(db: Dictionary,rows: Array,weapons: Array) -> void:
 		for key in ["armor","shield","sight","producer","requires"]:
 			t[key]=src[key]
 		t.id=src.id
+		if src.has("slot_z") and maxi(src.slot_z,maxi(src.slot_x,src.slot_v))>=0:
+			t.slots=[src.slot_z,src.slot_x,src.slot_v]
+			t.energy_max=src.energy_max
+			t.energy_start=src.energy_start
+			t.regen_energy=src.regen
 		var primary: Dictionary=guns.get(src.weapon,src)
 		var secondary: Dictionary=guns.get(src.air_weapon,primary)
 		if primary.targets&1:

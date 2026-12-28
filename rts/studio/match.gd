@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Single, fixed-step simulation for the editor and the desktop player.
 # No Node, wall clock, random state, input polling or renderer in the rules.
-extends "runtime/research.gd"
+extends "runtime/abilities.gd"
 
 var melee := false
 var ai_enabled := true
@@ -48,6 +48,7 @@ func load_project(p: Dictionary) -> void:
 	types=Rules.sandbox(project)
 	index_production(project.types)
 	index_research(project.upgrades)
+	abilities=Model.Catalog.index(project.get("abilities",[]))
 	init_grid(Model.W,Model.H,project.tiles)
 	for row in project.units:
 		var id := spawn(row[0],row[1],row[2]+width*row[3])
@@ -108,6 +109,7 @@ func load_scenario(m,art,race: int) -> void:
 	Rules.overrides(types,m.game_sections)
 	Rules.install(types,m.objects.types,m.objects.weapons)
 	index_research(m.objects.upgrades)
+	abilities=Model.Catalog.index(m.objects.get("abilities",[]))
 	index_production(m.objects.types)
 	init_grid(m.width,m.height,m.tiles,art)
 	var owners: PackedByteArray=m.game_sections.get("OWNR",PackedByteArray())
@@ -363,25 +365,6 @@ func acquire(a: Dictionary) -> int:
 					score=d
 	return best
 
-func hit(b: Dictionary,amount: int,kind: int) -> void:
-	# HP and shields use 1/256 points. Armor is applied to each hit.
-	if b.hp<=0 or b.invulnerable or amount<=0:
-		return
-	var absorbed := mini(b.shield,amount)
-	b.shield-=absorbed
-	amount-=absorbed
-	if amount<=0:
-		return
-	if kind!=4:
-		amount-=b.data.armor*256
-	if kind==1:
-		amount=amount*[4,2,3,4][clampi(b.data.size,0,3)]/4
-	elif kind==2:
-		amount=amount*[4,4,2,1][clampi(b.data.size,0,3)]/4
-	b.hp=maxi(0,b.hp-maxi(128,amount))
-	if b.hp<=0:
-		remove_actor(b)
-
 func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	a.wait=gun.delay
 	a.aim=b.cell
@@ -394,6 +377,7 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 			effect.emit(a.weapon_fx,"muzzle",a.cell,a.facing)
 		if visible(b):
 			effect.emit(a.weapon_fx,"impact",b.cell,a.facing)
+	var damage := damage_of(a,gun)
 	for n in gun.hits:
 		if gun.effect in [2,3,24] and gun.radii[2]>0:
 			for c in actors:
@@ -402,9 +386,9 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 				var dist := 0 if c.id==b.id else gap(c,b)
 				if dist<=gun.radii[2]:
 					var scale := 256 if dist<=gun.radii[0] else 128 if dist<=gun.radii[1] else 64
-					hit(c,gun.damage*scale,gun.kind)
+					hit(c,damage*scale,gun.kind)
 		else:
-			hit(b,gun.damage*256,gun.kind)
+			hit(b,damage*256,gun.kind)
 	if a.type in [13,47,50,85] and a.hp>0:
 		remove_actor(a)
 
@@ -564,6 +548,7 @@ func step() -> void:
 	if winner>=0:
 		return
 	tick+=1
+	ability_tick()
 	if tick%6==1:
 		reveal()
 		update_zones()

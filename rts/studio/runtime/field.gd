@@ -166,6 +166,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"is_gas":false,"mine":-1,
 		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
 		"path_version":-1,"move":0,"travel":0,"prev":at,"wait":0,"progress":0,"aim":-1,"flash":0,
+		"energy":t.get("energy_start",0),"energy_fraction":0,"cooldowns":{},"buffs":{},
 		"facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,"fired":-100000,"weapon_fx":-1,
 		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
@@ -292,6 +293,23 @@ func path_to(a: Dictionary,at: int,avoid_units: bool) -> PackedInt32Array:
 	mask[a.cell]=0
 	return route(mask,a.cell,at)
 
+func bonus(a: Dictionary,op: int) -> int:
+	var total := 0
+	for key in a.buffs:
+		var effect_data: Dictionary=a.buffs[key]
+		if effect_data.op==op:
+			total+=effect_data.amount
+	return total
+
+func speed_of(a: Dictionary) -> int:
+	return clampi(a.data.speed+bonus(a,5)-bonus(a,7),1,32) if a.data.speed else 0
+
+func armor_of(a: Dictionary) -> int:
+	return clampi(a.data.armor+bonus(a,4)-bonus(a,8),0,255)
+
+func damage_of(a: Dictionary,gun: Dictionary) -> int:
+	return mini(65535,gun.damage+bonus(a,6))
+
 func walk(a: Dictionary,goal: int) -> bool:
 	if not valid(goal) or not a.data.speed or a.move>0 or goal==a.cell:
 		return false
@@ -340,7 +358,7 @@ func walk(a: Dictionary,goal: int) -> bool:
 	a.cell=next
 	mark(a,true)
 	a.stuck=0
-	a.travel=ceili((45.0 if old.distance_squared_to(point(next))>1 else 32.0)/a.data.speed)
+	a.travel=ceili((45.0 if old.distance_squared_to(point(next))>1 else 32.0)/speed_of(a))
 	a.move=a.travel
 	return true
 

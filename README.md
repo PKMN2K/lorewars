@@ -4,9 +4,11 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 **[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
 
-**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/sprites-preview/rts/preview/LoreWars-Sprites.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
+**[Download the Windows and Linux x64 installer](https://raw.githubusercontent.com/PKMN2K/lorewars/builds/abilities-preview/rts/preview/LoreWars-Abilities.zip)**. Extract the folder and run `Install-Windows.cmd` or `python3 install.py`. The installer verifies and updates a fresh copy of the original desktop release.
 
-Open [Afterglow.lorewars](rts/examples/Afterglow.lorewars) in the editor and press **F8** for the [Sprite and Animation Manager](rts/README.md#sprite-and-animation-manager). Import a transparent PNG sheet or a numbered frame sequence, preview directions, and assign artwork to units, buildings, weapons and upgrades. Press **F5** to see the result. The project includes its artwork and runs without a cartridge.
+Open [Stormwatch.lorewars](rts/examples/Stormwatch.lorewars) and press **F9** for the [Ability Editor](rts/README.md#ability-editor). Adjust a spell, equip it on a unit or building and press **Apply changes**. Use **F5** to play. Select a blue Rover, press **Z** and click a red Target Beacon. **X** heals nearby allies and **V** boosts speed and damage. This example runs without a cartridge.
+
+Open [Afterglow.lorewars](rts/examples/Afterglow.lorewars) in the editor and press **F8** for the [Sprite and Animation Manager](rts/README.md#sprite-and-animation-manager). Import a transparent PNG sheet or a numbered frame sequence, preview directions, and assign artwork to units, buildings, weapons, upgrades and abilities. Press **F5** to see the result. The project includes its artwork and runs without a cartridge.
 
 Open **Game Assets** with the archive password or choose **ROM** to read a local US StarCraft 64 image or ZIP. Edit terrain, unit placements, locations and fog in 96 scenarios. Save a patch or a separate CHK. The editor reads its artwork locally and supports an optional [ChkForge](https://github.com/heinermann/ChkForge) workflow.
 

@@ -58,9 +58,9 @@ static func integer(n: Variant, lo: int, hi: int) -> bool:
 # Rebuild from allowed fields. Do not carry executable paths or arbitrary
 # user-provided keys from imported files into exported projects.
 static func validate(p: Variant) -> Dictionary:
-	if not p is Dictionary or not integer(p.get("schema"),1,4) or not p.get("name") is String:
+	if not p is Dictionary or not integer(p.get("schema"),1,5) or not p.get("name") is String:
 		return {}
-	if (p.schema==4)!=p.has("sprites"):
+	if (p.schema==5)!=p.has("abilities") or (p.schema<5 and (p.schema==4)!=p.has("sprites")):
 		return {}
 	if p.name.length() > 40 or p.name.strip_edges().is_empty() or p.get("source", "") not in ["",Cart.USA]:
 		return {}
@@ -80,7 +80,9 @@ static func validate(p: Variant) -> Dictionary:
 	if catalog.is_empty():
 		return {}
 	result.merge(catalog,true)
-	if result.has("sprites"):
+	if result.has("abilities"):
+		result.schema=5
+	elif result.has("sprites"):
 		result.schema=4
 	result.name = p.name
 	result.source = p.get("source","")

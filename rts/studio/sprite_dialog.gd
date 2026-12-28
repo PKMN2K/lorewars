@@ -216,7 +216,7 @@ func open_draft(doc: Dictionary,id: int) -> void:
 	target.clear()
 	last_sheet=0
 	replace_id=0
-	for item in doc.types+doc.weapons+doc.upgrades:
+	for item in doc.types+doc.weapons+doc.upgrades+doc.get("abilities",[]):
 		target.add_item("%s   /   %s"%[Sprites.category(item).capitalize(),item.name],item.id)
 		groups[item.id]=Sprites.states(item)
 		if item.id==id:

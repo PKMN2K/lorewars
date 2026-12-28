@@ -9,8 +9,12 @@ var art_dialog: SpriteDialog
 var art_button: Button
 const Catalog := preload("res://catalog.gd")
 const Model := preload("res://model.gd")
-const PAGES := ["Units","Buildings","Weapons","Upgrades"]
-const SINGULAR := ["Unit","Building","Weapon","Upgrade"]
+const Skills := preload("res://ability_defs.gd")
+const EffectList := preload("res://effect_list.gd")
+var effects: EffectList
+var presets := MenuButton.new()
+const PAGES := ["Units","Buildings","Weapons","Upgrades","Abilities"]
+const SINGULAR := ["Unit","Building","Weapon","Upgrade","Ability"]
 const GROUPS := ["Starter objects","Custom objects","Map templates"]
 const ACCENT := Color("6fe3c1")
 const DIM := Color("9fb7c8")
@@ -125,6 +129,12 @@ func _ready() -> void:
 	revert_button=button(edits,"Revert",revert_object)
 	revert_button.tooltip_text="Restore the gameplay fields. Manage artwork separately."
 	delete_button=button(edits,"Remove",remove_object)
+	presets.text="+ New from preset"
+	presets.tooltip_text="Add an independent, editable ability."
+	for i in Skills.PRESETS.size():
+		presets.get_popup().add_item(Skills.PRESETS[i],i)
+	presets.get_popup().id_pressed.connect(add_ability)
+	nav.add_child(presets)
 	nav.add_child(owner_box)
 	var pane := VBoxContainer.new()
 	pane.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -207,12 +217,14 @@ func open_draft(data: Dictionary,id: int,board: Vector2i,team: int,source: Array
 	popup_centered(Vector2i(1100,658))
 
 func category(t: Dictionary) -> int:
+	if t.has("steps"):
+		return 4
 	if t.has("role"):
 		return 1 if t.role>=2 else 0
 	return 3 if t.has("researcher") else 2
 
 func table() -> String:
-	return ["types","types","weapons","upgrades"][page]
+	return ["types","types","weapons","upgrades","abilities"][page]
 
 func switch_page(index: int) -> void:
 	collect()
@@ -230,13 +242,14 @@ func refresh(preferred:=-1,reset_search:=true) -> void:
 	if reset_search:
 		search.clear()
 	var query := search.text.strip_edges().to_lower().trim_prefix("#")
-	var counts := [0,0,0,0]
+	var counts := [0,0,0,0,0]
+	presets.visible=page==4
 	entries.clear()
 	nodes.clear()
 	tree.clear()
 	var root := tree.create_item()
 	var folders := {}
-	for t in draft.types+draft.weapons+draft.upgrades+templates:
+	for t in draft.types+draft.weapons+draft.upgrades+draft.get("abilities",[])+templates:
 		var section := category(t)
 		if t.id>=0:
 			counts[section]+=1
@@ -254,7 +267,7 @@ func refresh(preferred:=-1,reset_search:=true) -> void:
 		node.set_metadata(0,t.id)
 		nodes[t.id]=node
 		entries[t.id]=t
-	for i in 4:
+	for i in PAGES.size():
 		tabs[i].text="%s   %d"%[PAGES[i],counts[i]]
 		tabs[i].set_pressed_no_signal(i==page)
 	new_button.text="+ New "+SINGULAR[page].to_lower()
@@ -311,7 +324,7 @@ func field(key: String,caption: String,control: Control) -> void:
 	captions[key]=label
 
 func number(key: String,caption: String) -> void:
-	var limits: Array=[Catalog.STATS,Catalog.STATS,Catalog.WEAPON_FIELDS,Catalog.UPGRADE_FIELDS][page][key]
+	var limits: Array=Skills.CASTER[key] if Skills.CASTER.has(key) else [Catalog.STATS,Catalog.STATS,Catalog.WEAPON_FIELDS,Catalog.UPGRADE_FIELDS,Skills.FIELDS][page][key]
 	var n := SpinBox.new()
 	n.min_value=limits[0]
 	n.max_value=limits[1]
@@ -367,6 +380,7 @@ func type_fields() -> void:
 	var workers := Catalog.WORKERS if scenario else {7:"Worker"}
 	choices("producer","Produced by",{-1:"Placement only"}.merged(workers if building else factories()))
 	choices("requires","Requires",{-1:"None"}.merged(factories(t.id)))
+	caster_fields()
 	section("Stats and production")
 	number("hp","Health")
 	number("shield","Shields")
@@ -392,6 +406,101 @@ func type_fields() -> void:
 		if not w.is_empty():
 			label_for(details,"%s   ·   %d × %d damage   ·   %d tiles   ·   %s"%[w.name,w.hits,w.damage,w.range,Catalog.TARGETS[w.targets]],DIM)
 
+func caster_fields() -> void:
+	if selected.id<0:
+		return
+	section("Abilities   /   Z, X and V")
+	if draft.has("abilities"):
+		var menu := {-1:"Empty"}.merged(named(draft.abilities))
+		for i in Skills.SLOTS.size():
+			choices(Skills.SLOTS[i],"Ability "+Skills.KEYS[i],menu)
+		number("energy_max","Max energy")
+		number("energy_start","Start energy")
+		number("regen","Energy / sec")
+	var bar := HBoxContainer.new()
+	details.add_child(bar)
+	var create := button(bar,"+ Create and equip",create_equipped)
+	create.tooltip_text="Add a new ability in the first empty slot."
+	var edit := button(bar,"Edit abilities",switch_page.bind(4))
+	edit.tooltip_text="Open the shared library of abilities."
+
+func create_equipped() -> void:
+	collect()
+	if draft.next_id>Catalog.LAST:
+		status.text="The project has used every available ID."
+		return
+	for slot in Skills.SLOTS:
+		if selected.get(slot,-1)<0:
+			Skills.prepare(draft)
+			selected[slot]=draft.next_id
+			insert(Skills.definition(draft.next_id))
+			return
+	status.text="Clear one of the three ability slots first."
+
+func add_ability(preset: int) -> void:
+	collect()
+	if draft.next_id>Catalog.LAST:
+		status.text="The project has used every available ID."
+		return
+	Skills.prepare(draft)
+	insert(Skills.definition(draft.next_id,preset))
+
+func ability_fields() -> void:
+	enumeration("aim","Target",Skills.AIMS)
+	enumeration("layer","Affects",Skills.LAYERS)
+	number("reach","Range (tiles)")
+	number("energy","Energy cost")
+	number("cooldown","Cooldown ticks")
+	number("projectile","Shot px/tick")
+	inputs.projectile.tooltip_text="Zero resolves instantly. A positive speed delays impact by travel time."
+	choices("unlock","Research first",{-1:"None"}.merged(named(draft.upgrades)))
+	preview=label_for(details,"",ACCENT)
+	preview.clip_text=true
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation",8)
+	details.add_child(bar)
+	var list := OptionButton.new()
+	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	list.fit_to_longest_item=false
+	list.add_item("Equip on a unit or building…")
+	for t in draft.types:
+		var taken := false
+		var free := -1
+		for i in Skills.SLOTS.size():
+			if t[Skills.SLOTS[i]]==selected.id:
+				taken=true
+			if free<0 and t[Skills.SLOTS[i]]<0:
+				free=i
+		if not taken and free>=0:
+			list.add_item("%s    ·    %s    #%d"%[t.name,Skills.KEYS[free],t.id])
+			list.set_item_metadata(list.item_count-1,[t.id,free])
+	list.disabled=list.item_count<=1
+	list.item_selected.connect(func(index):
+		if index>0:
+			var pair: Array=list.get_item_metadata(index)
+			equip(pair[0],pair[1]))
+	bar.add_child(list)
+	label_for(bar,"Change slots on Units or Buildings.",DIM,13)
+	section("Effects   /   24 ticks per second")
+	label_for(details,"Point targets use nearby allies, nearby enemies or the caster. Areas center on impact.",DIM,13)
+	effects=EffectList.new()
+	effects.sequence=selected.steps
+	effects.add_theme_constant_override("separation",7)
+	details.add_child(effects)
+	effects.rebuild()
+
+func equip(id: int,slot: int) -> void:
+	collect()
+	var unit := Catalog.find(draft.types,id)
+	if unit.is_empty() or slot<0 or slot>=Skills.SLOTS.size() or unit[Skills.SLOTS[slot]]>=0:
+		return
+	for key in Skills.SLOTS:
+		if unit[key]==selected.id:
+			return
+	unit[Skills.SLOTS[slot]]=selected.id
+	display(selected)
+	status.text="Equipped %s on %s   /   %s"%[selected.name,unit.name,Skills.KEYS[slot]]
+
 func attack_fields() -> void:
 	var targets := {1:"Ground",2:"Air",3:"Both"}
 	if page!=2:
@@ -414,6 +523,11 @@ func update_preview() -> void:
 		var frames := roundi(selected.delay*2.4)
 		preview.text="%d damage per volley   ·   %d ticks   ·   %.1f damage/s before armor"%[
 			selected.hits*selected.damage,frames,selected.hits*selected.damage*24.0/frames]
+	elif page==4:
+		var travel := "Instant" if not selected.projectile or selected.aim==Skills.SELF else "%d px/tick"%selected.projectile
+		preview.text="%d energy   ·   %.2f s cooldown   ·   %s   ·   %s"%[selected.energy,selected.cooldown/24.0,travel,Skills.AIMS[selected.aim]]
+		inputs.reach.editable=selected.aim!=Skills.SELF
+		inputs.projectile.editable=selected.aim!=Skills.SELF
 	elif page==3:
 		preview_level.max_value=selected.levels
 		var n := int(preview_level.value)-1
@@ -459,6 +573,7 @@ func upgrade_fields() -> void:
 
 func display(t: Dictionary) -> void:
 	selected=t
+	effects=null
 	update_art_button()
 	preview=null
 	preview_level=null
@@ -471,7 +586,7 @@ func display(t: Dictionary) -> void:
 	var readonly: bool=t.is_empty() or t.id<0
 	clone_button.disabled=t.is_empty()
 	delete_button.disabled=readonly or t.id==0
-	revert_button.disabled=readonly or Catalog.find(original[table()],t.id).is_empty()
+	revert_button.disabled=readonly or Catalog.find(original.get(table(),[]),t.id).is_empty()
 	extra_button.visible=not readonly and page<2
 	tech_button.visible=not readonly and page<3
 	references.text=""
@@ -482,7 +597,7 @@ func display(t: Dictionary) -> void:
 	if page<2 and not readonly:
 		brush_id=t.id
 	heading.text=t.name+("    /    Template" if readonly else "    /    #%d"%t.id)
-	status.text="Duplicate a template to edit its basic stats. Art and special behaviors stay with the source." if readonly else "Apply saves all four tabs to the draft. Use Save or Save patch to write the file."
+	status.text="Duplicate a template to edit its basic stats. Art and special behaviors stay with the source." if readonly else "Apply saves all five tabs to the draft. Use Save or Save patch to write the file."
 	section("General")
 	var edit := LineEdit.new()
 	edit.text=t.name
@@ -498,8 +613,10 @@ func display(t: Dictionary) -> void:
 		section("Weapon profile")
 		attack_fields()
 		preview=label_for(details,"",ACCENT)
-	else:
+	elif page==3:
 		upgrade_fields()
+	else:
+		ability_fields()
 	update_preview()
 	if not readonly:
 		for key in inputs:
@@ -508,6 +625,12 @@ func display(t: Dictionary) -> void:
 		for other in draft.types:
 			if t.id in [other.producer,other.requires,other.weapon,other.air_weapon]:
 				links.append(other.name)
+			for slot in Skills.SLOTS:
+				if t.id==other.get(slot,-1):
+					links.append(other.name)
+		for a in draft.get("abilities",[]):
+			if a.unlock==t.id:
+				links.append(a.name)
 		for u in draft.upgrades:
 			if t.id in [u.researcher,u.target,u.requires,u.after]:
 				links.append(u.name)
@@ -515,8 +638,8 @@ func display(t: Dictionary) -> void:
 		references.tooltip_text=references.text
 
 func mark_field(key: String) -> void:
-	var baseline := Catalog.find(original[table()],selected.id)
-	var changed: bool=baseline.is_empty() or selected[key]!=baseline[key]
+	var baseline := Catalog.find(original.get(table(),[]),selected.id)
+	var changed: bool=not baseline.has(key) or selected[key]!=baseline[key]
 	captions[key].add_theme_color_override("font_color",WARN if changed else DIM)
 
 func name_changed(value: String) -> void:
@@ -538,6 +661,8 @@ func option_changed(key: String) -> void:
 	update_preview()
 
 func collect() -> void:
+	if effects!=null:
+		effects.collect()
 	if selected.is_empty() or selected.id<0:
 		return
 	for key in inputs:
@@ -555,6 +680,8 @@ func insert(t: Dictionary) -> void:
 	if draft.next_id>Catalog.LAST:
 		status.text="The project has used every available ID."
 		return
+	if t.has("role") and draft.has("abilities"):
+		t.merge(Skills.DEFAULTS)
 	t.id=draft.next_id
 	draft.next_id+=1
 	page=category(t)
@@ -573,6 +700,7 @@ func add_current() -> void:
 		0,1: insert(Catalog.definition(draft.next_id,0 if page==0 else 2,scenario))
 		2: insert(Catalog.weapon(draft.next_id))
 		3: add_upgrade()
+		4: add_ability(0)
 
 func add_upgrade(target:=-1) -> void:
 	var sites := factories()
@@ -620,9 +748,11 @@ func duplicate_object() -> void:
 	insert(t)
 
 func revert_object() -> void:
-	var base := Catalog.find(original[table()],selected.id)
+	var base := Catalog.find(original.get(table(),[]),selected.id)
 	if not base.is_empty():
-		selected.merge(base,true)
+		selected.merge(base.duplicate(true),true)
+		if selected.has("role") and draft.has("abilities") and not base.has("slot_z"):
+			selected.merge(Skills.DEFAULTS,true)
 		refresh(selected.id)
 
 func remove_object() -> void:
@@ -633,13 +763,14 @@ func remove_object() -> void:
 		return
 	Sprites.remove_object(draft,id)
 	draft[table()].erase(selected)
+	Skills.clean(draft)
 	if brush_id==id:
 		brush_id=-1
 	refresh()
 
 func apply_draft() -> void:
 	collect()
-	for t in draft.types+draft.weapons+draft.upgrades:
+	for t in draft.types+draft.weapons+draft.upgrades+draft.get("abilities",[]):
 		if t.name.is_empty():
 			status.text="Enter a name for object #%d."%t.id
 			return

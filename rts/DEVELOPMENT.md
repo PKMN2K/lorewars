@@ -2,9 +2,21 @@
 
 This repository starts from [Godot 4.8 stable](https://github.com/godotengine/godot/tree/6b1d9928daae3867beddb1110a99468b4b09cf34). The upstream workflows are parked in `.github/upstream-workflows`. The native `RTSScenario` class in [modules/lorewars](../modules/lorewars) validates and reads CHK dimensions, terrain and placements. It also supplies deterministic grid routing. The [studio](studio) includes a GDScript fallback for stock Godot.
 
+## Desktop abilities
+
+[Stormwatch](examples/Stormwatch.lorewars) exercises all four presets. [Ability definitions](studio/ability_defs.gd) provide field ranges, templates and link checks. The [Object Editor](studio/object_dialog.gd) stages up to eight [effects](studio/effect_list.gd) per spell. Projects use schema 5 and scenario patches use version 7 when the catalog contains abilities. Both allow optional sprites. A patch can still include native placements and retail edits. Removing the last ability drops the caster fields and restores the earlier format.
+
+The catalog allows up to 1,024 abilities in the shared ID space. Each type stores three slot IDs with −1 for empty, plus maximum energy, initial energy and whole points regenerated per second. Only equipped types instantiate an energy pool. Invalid references, duplicate slots, missing steps, impossible costs and incompatible point targets fail validation before the live document changes.
+
+[Ability execution](studio/runtime/abilities.gd) validates both caster and target before payment. It stores cooldown deadlines and timed modifiers on the actor. Traveling and delayed jobs use stable actor IDs, integer tick deadlines and a shared limit of 512 pending casts. The arrival tick uses the ceiling of initial distance in pixels divided by speed. Later steps are relative to the previous step. Buff keys combine spell ID and step index. Derived stats leave the research and base tables intact.
+
+```sh
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_abilities.gd" -- "$PWD/rts/examples/Stormwatch.lorewars"
+```
+
 ## Desktop sprites
 
-[Sprites](studio/sprites.gd) validates the optional sprite library on the project or patch object catalog. Standalone schema 4 and scenario patch version 6 require this library. Version 6 keeps the version 3 object graph plus optional `added` and `retail` rows. Without sheets the original schema is retained. [Afterglow](examples/Afterglow.lorewars) exercises all four object categories.
+[Sprites](studio/sprites.gd) validates the optional sprite library on the project or patch object catalog. Standalone schema 4 and scenario patch version 6 require this library. Version 6 keeps the version 3 object graph plus optional `added` and `retail` rows. Without sheets or abilities the original schema is retained. [Afterglow](examples/Afterglow.lorewars) covers units, buildings, weapons and upgrades.
 
 Each sheet carries a numeric ID, display name and a base64 PNG. The loader bounds bytes, header dimensions and total pixels before decoding. Paths never enter the project. Each clip is unique by object ID and state. Its zero-based source cell is `first + direction * count + frame`. The editor displays first frames starting at one. The frame clock uses 24 simulation ticks per second. Construction maps the remaining build time to a single traversal. Attack, death, weapon and research effects use the existing simulation events. The view bounds transient effects to 512 and clears them on restart.
 
@@ -26,7 +38,7 @@ Both programs use the same desktop template, the same gameplay scripts and the s
 | [economy.gd](studio/runtime/economy.gd) | Worker trips, resource accounting, construction, morphs and queues. |
 | [rules.gd](studio/runtime/rules.gd) | Decode local data tables, apply map overrides and supply a small fallback roster. |
 | [research.gd](studio/runtime/research.gd) | Team-specific research, costs, cancellation, derived stats and inherited bonuses. |
-| [object_dialog.gd](studio/object_dialog.gd) | Four-tab definition editor and draft lifecycle. [Object templates](studio/object_templates.gd) supply read-only stat presets for scenario maps. |
+| [object_dialog.gd](studio/object_dialog.gd) | Five-tab definition editor and draft lifecycle. [Object templates](studio/object_templates.gd) supply read-only stat presets for scenario maps. |
 | [battlefield.gd](studio/runtime/battlefield.gd) | Shared desktop input, clock, minimap, viewport, placement preview and command panel. |
 
 The session owns actor state. Commands reference stable actor IDs. Time advances only through `step()`. Rendering interpolates the most recent move and does not alter the simulation. CHK coordinates use 32 pixels per tile while the atlas contains 16-pixel images. VF4 walk flags are aggregated per tile. At least eight of sixteen minitiles must be walkable to traverse it. Building requires all sixteen and a clear CV5 unbuildable flag. Synthetic training terrain and the editor project use their own passability masks. Bare CHKs lack tile flag tables.
@@ -126,7 +138,7 @@ godot --headless --path rts/studio --script "$PWD/rts/tests/check_editor.gd"
 python3 -B rts/tests/run_native.py /path/to/lorewars
 ```
 
-The native runner executes editor, runtime, Retail Units and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
+The native runner executes editor, runtime, Retail Units, sprite, ability and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It also loads a native unit variant into both programs. It tests initialization and early simulation only. No gameplay assets are written by the probe.
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 

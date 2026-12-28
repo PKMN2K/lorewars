@@ -15,6 +15,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 | Select units | Click or drag over up to 18 units. Double-click for one visible type. Shift adds to selection. |
 | Store or recall a group | Ctrl + 1 through 4 saves. Press the number alone to recall. |
 | Give an order | Right-click ground, an enemy, a resource, an unfinished structure or a damaged mechanical unit. Shift queues waypoints. |
+| Cast an ability | Z, X or V uses the first selected unit’s slot. Click a target or press Escape to cancel. [Try Stormwatch](#ability-editor). |
 | Control combat | A then click for attack-move, M then click to move without fighting, H to hold, S to stop. |
 | Train or build | Select a producer or worker and choose a command. Click a green footprint to place it. Select a finished production structure and right-click to set its rally point. |
 | Master Build | B lists available producers and builders. Select an item to use a nearby producer with room or click a site to send a worker. C cancels the selected order or last queued item. |
@@ -29,7 +30,7 @@ The programs share a fixed-step simulation with terrain-aware ground movement, f
 
 **Campaign limits.** The runtime reads placed units, owner slots and map overrides. It does not run original mission scripts, narrative events, victory triggers or scripted reinforcements. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
 
-**Accuracy limits.** Tile-level movement, instant weapon hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
+**Accuracy limits.** Tile-level movement, instant weapon hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research and abilities. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
 
 ## Open a map
 
@@ -86,6 +87,29 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
+## Ability Editor
+
+Open **Stormwatch.lorewars** from the installed folder. Press **F5** to play and **Space** to pause while choosing a target. Select a blue Rover near the Outpost. The two red Target Beacons to its right are unarmed. Use **Restart** to reset the skirmish.
+
+| Caster | Key | Try this |
+| --- | --- | --- |
+| Rover | Z | Click a red beacon to fire Arc Bolt. It deals 24 damage on arrival and slows mobile targets for three seconds. |
+| Rover or Flight Deck | X | Click an ally. Mending Field heals nearby allies for 20, grants 3 armor for four seconds and heals another 10 one second later. |
+| Rover or Kestrel | V | Overdrive immediately adds 3 movement speed and 8 damage per weapon hit for four seconds. |
+| Kestrel | Z | Click between the beacons. Static Storm hits nearby enemies for 15, drains 20 energy and hits again one second later. |
+
+### Make a spell
+
+1. Press **F9** or choose **F6 → Abilities**. Use **+ New from preset** to start with any of the four spells above. On a unit or building, **+ Create and equip** puts a new Arc Bolt in its first free slot.
+2. Set the target to Self, Ally, Enemy or Point. Choose ground, air or both for unit targets and area effects. Set the range in tiles, energy cost and cooldown. **Research first** requires the first level of the chosen upgrade. **Shot px/tick** at zero gives instant delivery. Positive speeds use 32 pixels per tile.
+3. Sequence up to eight effects with **+ Add effect**, the arrows and **Remove**. The first delay starts at impact. Later delays start at the previous effect. At normal speed, 24 ticks equal one second. Each effect can change health, shields, energy, armor, speed or attack damage. Spell damage spends shields first and ignores armor.
+4. Choose Target, Caster, Nearby allies or Nearby enemies for each step. A point has no unit target, so use an area or the caster. A projectile follows a unit to impact. If it dies first, the shot dissipates. Area pulses stay at the impact point. Reapplying a timed step refreshes its duration. Distinct steps stack.
+5. Choose **Equip on a unit or building**. In **Units** or **Buildings**, assign up to three different spells, set starting and maximum energy and set regeneration per second. A shared spell can serve many objects. Each caster tracks its own energy and cooldowns.
+6. **Artwork** sets optional icons and animations. Choose **Apply changes** and **F5**. The first selected unit casts. The outer ring shows range, and the cursor shows valid targets in green and invalid ones in red. **Esc** or right-click cancels targeting. Rejected casts cost nothing.
+7. Return with **F5**, then **Save as** or **Save patch**. Open the result in StarCraft 64X to play the same abilities.
+
+The effect list runs predefined actions. Projects cannot execute arbitrary scripts. Casting is player-controlled. Computer opponents use ordinary weapons. Abilities belong to desktop projects and custom scenario objects. Raw CHK and N64 exports cannot carry them.
+
 ## Sprite and Animation Manager
 
 Try **Afterglow.lorewars** from the installed folder. Press **F8**, select **Unit / Kestrel** and choose **Move**. Change the facing, pause and click a frame in the filmstrip. Use the backdrop switch to inspect transparent edges. The square outlines a single map tile. **F5** starts a skirmish after you close the manager. Order a Rover to move, then select the Flight Deck above the Outpost and research Lance Coils.
@@ -106,6 +130,7 @@ The example's **Kestrel.png** is a 4-column, 24-row sheet of 32-pixel frames. Ea
 | Building | Idle, Construct, Active, Attack, Death | Construction follows build progress. Active covers training and research. |
 | Weapon | Muzzle, Impact | Both effects follow a shot. Damage timing is unchanged. |
 | Upgrade | Icon, Complete | The research button shows the icon. Completion plays at the lab. |
+| Ability | Icon, Cast, Projectile, Impact, Buff | The button, caster, moving shot, arrival and temporary modifiers each have a slot. |
 
 Missing activity clips fall back to Idle, then to the built-in drawing. Owner markers remain visible. F5 and StarCraft 64X share the same renderer. The map editor previews idle art.
 
@@ -129,6 +154,7 @@ Choose **Object Editor** below the team buttons or use **Units → Object Editor
 | Buildings | Worker, prerequisite, defenses, supply provided, construction time and attacks. Set a unit's producer to the building to add it to the training menu. |
 | Weapons | Targets, damage type, damage, hit count, minimum and maximum range, delay and splash radius. The preview shows damage per volley and per second before armor. |
 | Upgrades | Affected object, research building, prerequisites, attribute, increase, maximum level, mineral and gas cost, research time and per-level increases. Preview any level before applying. |
+| Abilities | Target, movement layer, range, energy cost, cooldown, projectile speed, research requirement and ordered effects. |
 
 Gold field labels show changes from when the editor opened. **Revert** restores the gameplay fields of an existing record. Edit its clips separately in Artwork. **Remove** protects the Outpost, deployed objects and definitions referenced elsewhere. **Cancel** discards the pending edits. **Apply changes** commits all tabs as a single undoable change. Choose the unit or building and its owner before applying to select its placement brush. Left-click to place, right-click to erase. Use **Select map units** to return to normal scenario selection. Save the project or patch separately.
 
@@ -148,7 +174,7 @@ Map templates are read-only starting points. **Duplicate** copies basic stats in
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read earlier project and patch versions. Projects with embedded sheets use schema 4 and scenario patches with sheets use version 6. Without artwork, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions and spells are future work.
+Both applications read earlier project and patch versions. Abilities use project schema 5 or patch version 7, with or without artwork. Artwork alone uses schema 4 or patch version 6. Without either feature, saves use version 3, version 4 for appended native units or version 5 for Retail Units edits. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions are future work.
 
 ## ChkForge
 

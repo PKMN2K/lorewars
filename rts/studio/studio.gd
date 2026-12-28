@@ -457,6 +457,10 @@ func edit_objects() -> void:
 		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner,
 			ObjectTemplates.from_map(art,map.game_sections))
 
+func edit_abilities() -> void:
+	edit_objects()
+	object_dialog.switch_page(4)
+
 func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	var before := snapshot()
 	if map==null:
@@ -467,7 +471,7 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	else:
 		retail_brush=-1
 		map.objects=data
-		if data.has("sprites") and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
+		if (data.has("sprites") or data.has("abilities")) and JSON.stringify(map.changes(),"\t").to_utf8_buffer().size()>Catalog.LIMIT:
 			map.restore(before)
 			report("Combined changes exceed the 8 MiB patch budget. Try smaller sheets.",GOLD)
 			return
@@ -518,7 +522,8 @@ func rebuild() -> void:
 		put_button("Grid",817,18,60,_grid,grids)
 		object_index=Catalog.index(project.types if map==null else map.objects.types)
 		sprite_bank.load_book(project if map==null else map.objects)
-		put_button("Sprites   F8",534,86,124,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
+		put_button("Abilities   F9",541,86,124,edit_abilities,false,32).tooltip_text="Create spells and equip them on units or buildings"
+		put_button("Sprites   F8",420,86,114,edit_sprites,false,32).tooltip_text="Open the Sprite and Animation Manager"
 		if map == null:
 			if not object_index.has(kind):
 				kind=0
@@ -1105,6 +1110,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F9:
+		edit_abilities()
 	elif event.keycode==KEY_F8:
 		edit_sprites()
 	elif event.keycode==KEY_F7:
@@ -1315,7 +1322,7 @@ func _draw() -> void:
 	poly(Vector2(21,18),[[13,0],[30,0],[24,8],[13,8]],GOLD)
 	txt("lorewars",65,44,26,WHITE)
 	var name_text := str(project.name) if map==null else str(map.title)
-	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,300)
+	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,187)
 	var mode := "STANDALONE   /   32 × 22"
 	if map!=null:
 		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]

@@ -13,7 +13,8 @@ const STATES := {
 	"unit":["idle","move","attack","death"],
 	"building":["idle","construct","active","attack","death"],
 	"weapon":["muzzle","impact"],
-	"upgrade":["icon","complete"]
+	"upgrade":["icon","complete"],
+	"ability":["icon","cast","projectile","impact","buff"]
 }
 const LIMITS := {"object":[0,2147483646],"sheet":[1,2147483646],"cols":[1,1024],"rows":[1,1024],
 	"first":[0,1023],"count":[1,1024],"fps":[1,24],"directions":[1,8],"scale":[10,400],"x":[-64,64],"y":[-64,64]}
@@ -25,6 +26,8 @@ static func empty() -> Dictionary:
 	return {"sheets":[],"clips":[]}
 
 static func category(item: Dictionary) -> String:
+	if item.has("steps"):
+		return "ability"
 	if item.has("role"):
 		return "building" if item.role>=2 else "unit"
 	return "upgrade" if item.has("researcher") else "weapon"
@@ -38,7 +41,7 @@ static func assign(doc: Dictionary,book: Dictionary) -> void:
 	else:
 		doc.sprites=book
 	if doc.has("schema"):
-		doc.schema=4 if doc.has("sprites") else 3
+		doc.schema=5 if doc.has("abilities") else 4 if doc.has("sprites") else 3
 
 static func clip(book: Dictionary,id: int,state: String) -> Dictionary:
 	for c in book.clips:
@@ -114,7 +117,7 @@ static func validate(book: Variant,doc: Dictionary) -> Dictionary:
 		sizes[int(s.id)]=size
 		out.sheets.append({"id":int(s.id),"name":s.name,"png":s.png})
 	var objects := {}
-	for t in doc.types+doc.weapons+doc.upgrades:
+	for t in doc.types+doc.weapons+doc.upgrades+doc.get("abilities",[]):
 		objects[t.id]=states(t)
 	var seen := {}
 	for row in book.clips:

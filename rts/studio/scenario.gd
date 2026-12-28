@@ -170,17 +170,21 @@ func changes() -> Dictionary:
 			delta.retail.append(retail[id].duplicate())
 	if objects.has("sprites"):
 		delta.version=6
+	if objects.has("abilities"):
+		delta.version=7
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or not M.integer(doc.get("version"),1,6) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,7) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
 	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > original_units.size():
 		return false
 	if doc.version==1 and doc.has("objects"):
 		return false
 	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height,mini(3,int(doc.version)))
-	if next_objects.is_empty() or ((doc.version==6)!=next_objects.has("sprites")):
+	if next_objects.is_empty() or (doc.version==7)!=next_objects.has("abilities"):
+		return false
+	if doc.version<7 and (doc.version==6)!=next_objects.has("sprites"):
 		return false
 	var next_tiles := original_tiles.duplicate()
 	var next_units := original_units.duplicate(true)
@@ -231,7 +235,7 @@ func apply_changes(doc: Variant) -> bool:
 			if not M.integer(row[k+1],0,(height if k%2 else width)*32):
 				return false
 			next_locations[idx][k] = int(row[k+1])
-	if doc.version==5 or (doc.version==6 and doc.has("retail")):
+	if doc.version==5 or (doc.version>=6 and doc.has("retail")):
 		if not doc.get("retail") is Array or doc.retail.is_empty():
 			return false
 	elif doc.has("retail"):

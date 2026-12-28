@@ -160,7 +160,7 @@ func run() -> void:
 	editor._unhandled_key_input(key)
 	var dialog=editor.object_dialog
 	await process_frame
-	check(dialog.visible and dialog.tabs.size()==4 and dialog.selected.id==1,"F6 opens selected unit")
+	check(dialog.visible and dialog.tabs.size()==5 and dialog.selected.id==1,"F6 opens selected unit")
 	check(dialog.size.x<=1280 and dialog.size.y<=760 and dialog.details.size.x<=dialog.scroll.size.x,"editor fits viewport")
 	dialog.search.text="Rover"
 	dialog.filter_rows("Rover")

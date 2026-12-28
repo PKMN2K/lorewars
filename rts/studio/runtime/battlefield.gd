@@ -4,6 +4,7 @@ extends Control
 
 signal departed
 signal restarted
+const Skills := preload("res://ability_defs.gd")
 const Battle := preload("res://match.gd")
 const Sprites := preload("res://sprites.gd")
 var sprites := Sprites.new()
@@ -41,6 +42,8 @@ var pan_start := Vector2i.ZERO
 var cursor := Vector2(-1,-1)
 var buttons := []
 var mode := ""
+var cast_id := -1
+var cast_source := -1
 var master := false
 var page := 0
 var build_kind := -1
@@ -68,7 +71,7 @@ func restart() -> void:
 	effects.clear()
 	states_started.clear()
 	sprites.load_book(source if scenario==null else scenario.objects)
-	if not sprites.bindings.is_empty():
+	if not sprites.bindings.is_empty() or not sim.abilities.is_empty():
 		sim.effect.connect(on_effect)
 	clock=0.0
 	paused=false
@@ -143,6 +146,8 @@ func _process(dt: float) -> void:
 		while clock>=1.0/Battle.HZ:
 			sim.step()
 			clock-=1.0/Battle.HZ
+	if mode=="cast" and (lead()!=cast_source or sim.winner>=0):
+		mode=""
 	if not panning:
 		camera_fraction+=Input.get_vector("ui_left","ui_right","ui_up","ui_down")*dt*22
 		offset+=Vector2i(camera_fraction)
@@ -155,7 +160,21 @@ func lead() -> int:
 	return sim.selected[0] if not sim.selected.is_empty() and sim.live(sim.selected[0]) else -1
 
 func action(op: String,arg:=-1) -> void:
+	if op in ["cast","train","convert","cancel","research"] and mode=="cast":
+		mode=""
 	match op:
+		"cast":
+			var error: String=sim.cast_error(lead(),arg)
+			if error!="":
+				tell(error)
+				return
+			cast_source=lead()
+			cast_id=arg
+			mode="cast"
+			master=false
+			expires=0
+			if sim.abilities[arg].aim==Skills.SELF:
+				send_at(sim.actors[cast_source].cell,false)
 		"leave": leave()
 		"restart": restart()
 		"pause": paused=not paused
@@ -202,7 +221,15 @@ func action(op: String,arg:=-1) -> void:
 func send_at(at: int,append: bool) -> void:
 	if at<0 or sim.winner>=0:
 		return
-	if mode=="build":
+	if mode=="cast":
+		if lead()!=cast_source:
+			mode=""
+			return
+		if not sim.cast(cast_source,cast_id,at):
+			tell(sim.last_error)
+			return
+		tell(sim.abilities[cast_id].name+" cast.")
+	elif mode=="build":
 		var id: int=worker if worker>=0 else sim.nearest_builder(sim.player,build_kind,at)
 		if not sim.build(id,build_kind,at):
 			tell(sim.last_error)
@@ -221,6 +248,7 @@ func _input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_ESCAPE:
 				if mode!="" or master:
+					expires=0
 					mode=""
 					master=false
 				else:
@@ -236,6 +264,12 @@ func _input(e: InputEvent) -> void:
 			KEY_B: action("master")
 			KEY_C: action("cancel")
 			KEY_HOME: center(sim.start)
+			KEY_Z,KEY_X,KEY_V:
+				if lead()>=0 and not e.ctrl_pressed and not e.meta_pressed:
+					var slots: Array=sim.actors[lead()].data.get("slots",[])
+					var index := [KEY_Z,KEY_X,KEY_V].find(e.keycode)
+					if index<slots.size() and slots[index]>=0:
+						action("cast",slots[index])
 			KEY_F: sim.select_box(Rect2i(offset,view_size()))
 			KEY_Q,KEY_W,KEY_E:
 				if sim.sandbox and sim.winner<0:
@@ -290,6 +324,10 @@ func _input(e: InputEvent) -> void:
 			if b[0].has_point(cursor):
 				action(b[1],b[2])
 				return
+	if mode=="cast" and e.button_index==MOUSE_BUTTON_RIGHT:
+		mode=""
+		expires=0
+		return
 	var mini := mini_rect()
 	if mini.has_point(cursor):
 		var loc := Vector2i((cursor-mini.position)/mini.size*Vector2(sim.width,sim.height))
@@ -337,7 +375,7 @@ func button(r: Rect2,title: String,op: String,arg:=-1,highlight:=false,hint:="")
 	draw_rect(r,CYAN if highlight else EDGE.lightened(0.15) if over else Color("233b4d"))
 	draw_rect(r,FG if over else CYAN if highlight else EDGE,false,1)
 	var clip := {}
-	if op=="research":
+	if op in ["research","cast"]:
 		clip=sprites.get_clip(arg,"icon")
 	elif op in ["train","build"]:
 		clip=sprites.get_clip(arg,"idle")
@@ -364,6 +402,7 @@ func _draw() -> void:
 			if a.data.flying==air and sim.visible(a):
 				draw_actor(a)
 	draw_effects()
+	draw_spells()
 	for plan in sim.plans.values():
 		if sim.vision[plan.cell]:
 			draw_rect(rect_at(plan.type,plan.cell),GOLD,false,2)
@@ -413,19 +452,58 @@ func draw_terrain() -> void:
 
 func on_effect(id: int,state: String,at: int,direction: Vector2i) -> void:
 	var c := sprites.get_clip(id,state)
-	if c.is_empty():
+	if c.is_empty() and (not sim.abilities.has(id) or state not in ["cast","impact"]):
 		return
 	if effects.size()>=512:
 		effects.pop_front()
-	effects.append({"clip":c,"at":at,"direction":direction,"start":sim.tick,"end":sim.tick+Sprites.duration(c)})
+	effects.append({"clip":c,"at":at,"direction":direction,"start":sim.tick,"end":sim.tick+(Sprites.duration(c) if not c.is_empty() else 9)})
 
 func draw_effects() -> void:
 	for i in range(effects.size()-1,-1,-1):
 		var fx: Dictionary=effects[i]
 		if sim.tick>=fx.end:
 			effects.remove_at(i)
+		elif sim.vision[fx.at] and fx.clip.is_empty():
+			var t: float=(sim.tick-fx.start)/9.0
+			draw_arc(pos_at(fx.at),scale_px*(0.35+t),0,TAU,40,Color(CYAN,1-t),2)
 		elif sim.vision[fx.at]:
 			sprites.draw(self,fx.clip,pos_at(fx.at),scale_px,sim.tick-fx.start,fx.direction,Color.WHITE,false,FIELD)
+
+func draw_spells() -> void:
+	for job in sim.pending_casts:
+		if job.arrived or job.impact<=job.start or (job.target>=0 and not sim.live(job.target)):
+			continue
+		var at: int=job.at
+		if sim.live(job.target) and sim.visible(sim.actors[job.target]):
+			at=sim.actors[job.target].cell
+		var elapsed: int=sim.tick-job.start
+		var progress: float=(elapsed+clock*Battle.HZ)/(job.impact-job.start)
+		var p := pos_at(job.origin).lerp(pos_at(at),progress)
+		var tile_id := cell_at(p)
+		if tile_id<0 or not sim.vision[tile_id]:
+			continue
+		var facing: Vector2i=sim.point(at)-sim.point(job.origin)
+		if not sprites.draw(self,sprites.get_clip(job.id,"projectile"),p,scale_px,elapsed,facing,Color.WHITE,false,FIELD):
+			draw_line(p-Vector2(facing).normalized()*scale_px*0.6,p,CYAN,3)
+			draw_circle(p,5,GOLD)
+	if mode!="cast" or cast_source!=lead():
+		return
+	var caster: Dictionary=sim.actors[cast_source]
+	var spell: Dictionary=sim.abilities[cast_id]
+	draw_arc(pos_at(caster.cell),spell.reach*scale_px,0,TAU,128,Color(CYAN,0.7),2)
+	var at := cell_at(cursor)
+	if at>=0:
+		var color := CYAN if sim.aim_error(caster,spell,at)=="" else RED
+		var radius := 0
+		for step in spell.steps:
+			if step.who>=2:
+				radius=maxi(radius,step.radius)
+		var target: int=sim.spell_target(caster,spell,at)
+		var p := pos_at(at if target<0 else sim.actors[target].cell)
+		if radius:
+			draw_circle(p,radius*scale_px,Color(color,0.16))
+			draw_arc(p,radius*scale_px,0,TAU,64,color,2)
+		draw_rect(Rect2(pos_at(at)-Vector2.ONE*scale_px/2,Vector2.ONE*scale_px),color,false,2)
 
 func actor_clip(a: Dictionary) -> Dictionary:
 	var states: Dictionary=sprites.bindings.get(a.type,{})
@@ -518,6 +596,14 @@ func draw_actor(a: Dictionary) -> void:
 	if not drawn and a.type>=Battle.Model.Catalog.FIRST and s>=22:
 		draw_circle(c,8,INK)
 		text_at(a.data.name.left(1).to_upper(),c.x-5,c.y+5,13,FG)
+	if not a.buffs.is_empty():
+		var drawn_buffs := {}
+		for buff in a.buffs.values():
+			if drawn_buffs.has(buff.id):
+				continue
+			drawn_buffs[buff.id]=true
+			if not sprites.draw(self,sprites.get_clip(buff.id,"buff"),c,s,sim.tick,a.facing,Color.WHITE,false,FIELD):
+				draw_arc(c,s*0.58,0,TAU,32,RED if buff.op in [7,8] else GOLD,2)
 	if a.cargo:
 		draw_circle(c+Vector2(9,-9),4,CYAN if a.is_gas else BLUE)
 	if a.flash>0 and a.aim>=0 and not sprites.bindings.has(a.weapon_fx):
@@ -529,6 +615,8 @@ func draw_actor(a: Dictionary) -> void:
 		box(x,y,s*0.92*minf(1.0,float(a.hp)/(a.data.hp*256)),3,CYAN if a.team==sim.player else color)
 		if a.shield>0:
 			box(x,y-4,s*0.92*a.shield/maxi(1,a.data.shield*256),3,BLUE)
+		if selected and a.data.get("energy_max",0)>0:
+			box(x,y-8,s*0.92*a.energy/a.data.energy_max,3,GOLD)
 		if a.rally>=0:
 			draw_line(c,pos_at(a.rally),Color(GOLD,0.7),1.5)
 			draw_circle(pos_at(a.rally),4,GOLD)
@@ -579,7 +667,7 @@ func draw_panel() -> void:
 	if id>=0:
 		var a: Dictionary=sim.actors[id]
 		title=a.data.name if sim.selected.size()<2 else "%d units selected"%sim.selected.size()
-		details="%d / %d HP   ·   Armor %d"%[ceili(a.hp/256.0),a.data.hp,a.data.armor]
+		details="%d / %d HP   ·   Armor %d"%[ceili(a.hp/256.0),a.data.hp,sim.armor_of(a)]
 		if a.data.shield:
 			details+="   ·   %d shields"%ceili(a.shield/256.0)
 		line="Unpowered" if a.disabled else str(a.order).capitalize()
@@ -602,15 +690,26 @@ func draw_panel() -> void:
 			for key in ["ground","air"]:
 				var gun: Dictionary=a.data[key]
 				if not gun.is_empty():
-					line+="   ·   %s %d×%d"%[key.capitalize(),gun.damage,gun.hits]
+					line+="   ·   %s %d×%d"%[key.capitalize(),sim.damage_of(a,gun),gun.hits]
 	text_at(title,239,602,20,FG,350)
 	text_at(details,239,628,14,SUB,360)
 	text_at(line,239,654,15,CYAN,367)
 	button(Rect2(239,668,110,32),"Master   B","master",-1,master)
 	button(Rect2(357,668,110,32),"Base","home")
 	button(Rect2(475,668,110,32),"Cancel   C","cancel")
-	text_at("A  Attack    M  Move    H  Hold    S  Stop",239,725,13,SUB,370)
-	text_at("Shift  Waypoints     Ctrl + 1–4  Groups",239,745,13,SUB,370)
+	var top := "A  Attack    M  Move    H  Hold    S  Stop"
+	var bottom := "Shift  Waypoints     Ctrl + 1–4  Groups"
+	if id>=0:
+		var unit: Dictionary=sim.actors[id]
+		if unit.data.has("slots"):
+			top="Energy  %d / %d    ·    +%d / s    ·    Z   X   V"%[unit.energy,unit.data.energy_max,unit.data.regen_energy]
+		if not unit.buffs.is_empty():
+			var active_buffs := []
+			for b in unit.buffs.values():
+				active_buffs.append("%s %d  %.1fs"%[Skills.EFFECTS[b.op],b.amount,(b.end-sim.tick)/float(Battle.HZ)])
+			bottom="   ·   ".join(active_buffs)
+	text_at(top,239,725,13,GOLD if top.begins_with("Energy") else SUB,370)
+	text_at(bottom,239,745,13,SUB,370)
 	if inspected!=lead():
 		inspected=lead()
 		page=0
@@ -619,12 +718,15 @@ func draw_panel() -> void:
 	page=clampi(page,0,pages-1)
 	for i in mini(12,list.size()-page*12):
 		var item: Array=list[i+page*12]
-		button(Rect2(614+(i%4)*162,579+(i/4)*50,154,45),item[0],item[1],item[2],item[1]==mode,item[3])
+		button(Rect2(614+(i%4)*162,579+(i/4)*50,154,45),item[0],item[1],item[2],item[1]==mode and (mode!="cast" or item[2]==cast_id),item[3])
 	if pages>1:
 		button(Rect2(1100,731,154,24),"More   %d / %d"%[page+1,pages],"next",(page+1)%pages)
 	var info: String=sim.note
 	if mode!="":
 		info="Choose a site for "+sim.types[build_kind].name if mode=="build" else "Choose a destination for "+mode
+	if mode=="cast":
+		var spell: Dictionary=sim.abilities[cast_id]
+		info="%s   ·   %s, %s   ·   Range %d   ·   Esc or right-click to cancel"%[spell.name,Skills.AIMS[spell.aim],Skills.LAYERS[spell.layer],spell.reach]
 	if expires>Time.get_ticks_msec():
 		info=message
 	text_at(info,614,747,13,GOLD if mode!="" or expires>Time.get_ticks_msec() else SUB,472 if pages>1 else 644)
@@ -636,6 +738,25 @@ func actions() -> Array:
 	var id := lead()
 	if id>=0 and not master and not sim.actors[id].data.building and sim.actors[id].type!=35:
 		options=[["Move   M","move",-1,""],["Attack   A","attack",-1,""],["Hold   H","hold",-1,""],["Stop   S","stop",-1,""]]
+	if id>=0 and not master and sim.actors[id].team==sim.player:
+		var caster: Dictionary=sim.actors[id]
+		var slots: Array=caster.data.get("slots",[])
+		for i in slots.size():
+			var skill: int=slots[i]
+			if skill<0:
+				continue
+			var spell: Dictionary=sim.abilities[skill]
+			var wait: int=sim.remaining(caster,skill)
+			var hint := "%d energy   ·   %s"%[spell.energy,Skills.AIMS[spell.aim]]
+			if caster.left or caster.disabled:
+				hint="Unavailable"
+			elif spell.unlock>=0 and sim.level(caster.team,spell.unlock)==0:
+				hint="Needs "+sim.upgrades[spell.unlock].name
+			elif wait:
+				hint="Ready in %.1f s"%(ceilf(wait*10.0/Battle.HZ)/10.0)
+			elif caster.energy<spell.energy:
+				hint="Need %d energy"%spell.energy
+			options.append([Skills.KEYS[i]+"   "+spell.name,"cast",skill,hint])
 	for a in sim.actors if master else ([sim.actors[id]] if id>=0 else []):
 		if a.team!=sim.player or a.hp<=0 or a.left or a.disabled:
 			continue
