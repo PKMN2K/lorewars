@@ -89,9 +89,17 @@ func run() -> void:
 	var first: int=Catalog.FIRST
 	var custom := Catalog.definition(first,1,true)
 	custom.name="Lookout"
+	custom.weapon=first+1
+	var gun := Catalog.weapon(first+1)
+	var tech := Catalog.upgrade(first+2,Battle.Rules.BASE[player.sim.races[player.sim.player]],gun.id)
+	tech.time=12
+	tech.cost=5
+	editor.edit_objects()
+	valid=valid and editor.object_dialog.templates.size()>100
+	editor.object_dialog.hide()
 	var at: Vector2i=player.sim.point(player.sim.nearby(player.sim.start,true))
 	var owner: int=player.sim.player
-	editor.map.objects={"types":[custom],"next_id":first+1,"units":[[first,owner,at.x,at.y]]}
+	editor.map.objects={"weapons":[gun],"upgrades":[tech],"types":[custom],"next_id":first+3,"units":[[first,owner,at.x,at.y]]}
 	var path := OS.get_user_data_dir().path_join("objects-"+str(Time.get_ticks_usec())+".lwpatch")
 	if not editor.map.save_as(path,false):
 		push_error("Could not write test overlay")
@@ -108,6 +116,8 @@ func run() -> void:
 	for view in [editor.battlefield,player.battlefield]:
 		view.restart()
 		view.paused=true
+		var started: bool=view.sim.research(owner,tech.id)
+		valid=valid and started
 	await process_frame
 	for i in 96:
 		editor.sim.step()
@@ -115,7 +125,8 @@ func run() -> void:
 	valid=valid and editor.sim.actors==player.sim.actors and editor.sim.credits==player.sim.credits
 	valid=valid and editor.map.encode()==player.map.encode() and player.map.encode()==player.map.source
 	valid=valid and editor.sim.types[first].flying and editor.sim.types[0].hp==40
-	valid=valid and player.sim.actors.any(func(a): return a.type==first and a.team==owner)
+	valid=valid and player.sim.level(owner,tech.id)==1 and editor.sim.levels==player.sim.levels
+	valid=valid and player.sim.actors.any(func(a): return a.type==first and a.team==owner and a.data.air.damage==gun.damage+tech.amount)
 	editor.queue_free()
 	player.queue_free()
 	await process_frame

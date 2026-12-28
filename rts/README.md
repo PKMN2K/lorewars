@@ -29,7 +29,7 @@ The programs share a fixed-step simulation with terrain-aware ground movement, f
 
 **Campaign limits.** The runtime reads placed units, owner slots and map overrides. It does not run original mission scripts, narrative events, victory triggers or scripted reinforcements. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
 
-**Accuracy limits.** Tile-level movement, instant weapon hits, construction fields, regeneration, mining rates and computer tactics are approximations. The full ability, upgrade, transport and special-unit systems, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
+**Accuracy limits.** Tile-level movement, instant weapon hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
 
 ## Open a map
 
@@ -55,21 +55,40 @@ The public project contains six AES-256 ZIPs. Catalog holds the encrypted manife
 
 The editor checks the ZIP hashes, requests the password locally and passes it to the reader through an anonymous pipe. Only the encrypted files are cached for offline use. **Lock** closes the map and clears the active asset session. Raw CHK exports and ChkForge working copies remain on disk until you remove them. The public ZIPs expose file sizes and numeric entry IDs. Anyone can download the archives and try passwords offline.
 
-## Custom units and buildings
+## Object Editor
 
-Open **Crosswind.lorewars** in either program to try the included example without game data. In LoreWars press **F5**. Select the blue **Flight Deck** marked **F** a few tiles above the Outpost and queue a **Kestrel** for 30 minerals. The Kestrel can only attack aircraft. The Flight Deck adds four supply.
+Open **Crosswind.lorewars** in LoreWars and press **F6**. In **Weapons**, select **Sky Lance**. Its references include the Flight Deck, Kestrel and Bulwark. Press **Apply changes** and then **F5**. Select the blue Flight Deck marked **F** above the Outpost and research **Lance Coils**. The first level costs 30 minerals and takes four seconds at normal speed. All three types gain three damage per air hit on your team. The Bulwark keeps its original ground attack. Train a Kestrel to see a new unit inherit the upgrade.
 
-1. In LoreWars choose **New** for a blank sector or **Sample map** for Twin Reaches. Open **Objects** below the team buttons. For a cartridge or CHK map use **Units → Objects**.
-2. Choose **+ Building**, name it and choose the worker in **Produced by**. Select **+ Unit**, name the unit, choose **Ground** or **Air** and pick the new building as its producer. Use **Placement only** for objects that cannot be made during play.
-3. Set attack targets, hits, damage type, armor, shields, movement, costs and supply. **Requires** adds a separate building prerequisite. Build time uses 24 ticks per second. Each point of attack delay represents a tenth of a second, rounded to the nearest simulation tick.
-4. Choose a team or map owner. **Apply and select brush** commits the entire list to the active draft. Left-click to place the selected type. Right-click removes a placement. In a scenario, choose **Select map units** to restore regular selection and movement controls. Save separately after applying. Ctrl+Z undoes an edit.
-5. Test with **F5**. Choose a worker or producer to build from its menu, or press **B** for Master Build. **More** shows additional pages. Units and buildings use simple shapes with initials until custom artwork is available.
+### Editing a project
+
+Choose **Object Editor** below the team buttons or use **Units → Object Editor** for a cartridge or CHK map. **F6** opens it directly. Choose a tab, then search by name or ID with **Ctrl+F**. Click **Duplicate** or press **Ctrl+D** for an independent copy of a definition. References to shared weapons and producers are preserved.
+
+| Tab | What you can change |
+| --- | --- |
+| Units | Ground or air movement, stats, body size, supply, producer, prerequisite, attack and optional air weapon. |
+| Buildings | Worker, prerequisite, defenses, supply provided, construction time and attacks. Set a unit's producer to the building to add it to the training menu. |
+| Weapons | Targets, damage type, damage, hit count, minimum and maximum range, delay and splash radius. The preview shows damage per volley and per second before armor. |
+| Upgrades | Affected object, research building, prerequisites, attribute, increase, maximum level, mineral and gas cost, research time and per-level increases. Preview any level before applying. |
+
+Gold field labels show changes from when the editor opened. **Revert** restores one existing record. **Remove** protects the Outpost, deployed objects and definitions referenced elsewhere. **Cancel** discards the pending edits. **Apply changes** commits all tabs as a single undoable change. Choose the unit or building and its owner before applying to select its placement brush. Left-click to place, right-click to erase. Use **Select map units** to return to normal scenario selection. Save the project or patch separately.
+
+Map templates are read-only starting points. **Duplicate** copies basic stats into a custom definition. Values are rounded to the supported fields and ranges. Templates do not carry over the original artwork, special behaviors or a complete production tree. Pick the appropriate producer after copying.
+
+### Weapons and research
+
+- Choose **Extract weapon** on an armed unit or building to give its local attack a name and share it. Pick that **Primary** on other objects. **Open weapon** jumps to its definition. **Local attack** restores the object's own values. An **Air override** supplies a separate attack against flyers.
+- Range and splash use tiles. Attack delay uses tenths of a second rounded to simulation ticks. Splash affects enemies on the target's movement layer, with full damage to the primary target, half damage inside half the radius and a quarter in the outer ring.
+- **Create upgrade** targets the selected unit, building or weapon. A weapon upgrade affects everyone wielding that weapon on the researching team. An upgrade targeting an object affects just that type. **Requires** checks for a completed, powered building. **Finish first** requires every level of another upgrade.
+- In a match select the research building or press **B** for Master Build. Research occupies one idle building and each team can run a given upgrade once at a time. **C** on the researching building cancels for a full refund. Destroying the building loses the payment. Completed levels affect existing and future units for that match. Restart clears them.
+- Simulation time runs at 24 ticks per second. Faster attacks subtract ticks down to one. Speed caps at 32 pixels per tick, range and sight at 16 tiles, and armor at 255. Attack bonuses apply per hit. The computer opponent does not plan custom research.
+
+### Saving maps
 
 **Standalone sectors** use 32 × 22 tiles. Each team needs an Outpost and starts with a worker. Paint ore for mining and gas for a refinery. Q, W and E train the first three entries in the Outpost menu. Save the map and definitions together as a `.lorewars` project.
 
 **Scenario maps** keep original records and custom placements separate. Select an owner from 0 through 7 matching the intended player's slot. Save a `.lwpatch` and load it against the same original scenario in either program. Raw CHK export and ChkForge launch are unavailable while custom definitions are present. CHK files cannot represent these definitions. A custom building occupies one tile. Occupied or impassable building placements are skipped at match start and reported in the skipped record count. A mobile unit can move to a nearby free tile.
 
-Both applications read version 1 projects and patches. New saves use version 2 and require this update. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions, spells and imported sprite animations are future work.
+Both applications read version 1 and 2 projects and patches. New saves use version 3 and require this update. Use **Save as** for a separate copy if you need to keep an older file. Projects and patches each have an 8 MiB file budget. The four starter types are editable. The Outpost is required. Delete placements and production or prerequisite links before removing a definition. The runtime still uses existing worker and faction rules. Custom factions, spells and imported sprite animations are future work.
 
 ## ChkForge
 

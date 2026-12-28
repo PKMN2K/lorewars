@@ -167,13 +167,15 @@ func action(op: String,arg:=-1) -> void:
 			build_kind=arg
 			worker=-1 if master else lead()
 			mode="build"
-		"train","convert","cancel":
+		"train","convert","cancel","research":
 			if sim.winner>=0:
 				return
 			sim.last_error=""
 			var ok := false
 			if op=="cancel":
 				ok=sim.cancel(lead())
+			elif op=="research":
+				ok=sim.research(sim.player,arg,-1 if master else lead())
 			elif op=="convert":
 				ok=sim.convert(lead(),arg)
 			elif master:
@@ -182,6 +184,8 @@ func action(op: String,arg:=-1) -> void:
 				ok=sim.produce(sim.player,arg,lead())
 			if not ok:
 				tell(sim.last_error if sim.last_error!="" else "Order unavailable.")
+			elif op=="research":
+				tell("Researching "+sim.upgrades[arg].name+".")
 			else:
 				tell("Order canceled." if op=="cancel" else sim.types[arg].name+" queued.")
 	queue_redraw()
@@ -512,6 +516,9 @@ func draw_panel() -> void:
 		if a.left:
 			var target: Dictionary=sim.types[a.morph] if a.morph>=0 else a.data
 			line="%s    %d%%"%[target.name,100-a.left*100/target.time]
+		elif not a.research.is_empty():
+			var job: Dictionary=a.research
+			line="Research   %s %d   ·   %d%%"%[sim.upgrades[job.id].name,job.level,100-job.left*100/job.time]
 		elif not a.queue.is_empty():
 			var q: Dictionary=a.queue[0]
 			line="%s    %d%%    ·    %d queued"%[sim.types[q.kind].name,100-q.left*100/sim.types[q.kind].time,a.queue.size()]
@@ -519,6 +526,11 @@ func draw_panel() -> void:
 			line="Right-click a rally point."
 		if a.resource:
 			details="Resource deposit"
+		elif not a.left and a.research.is_empty() and a.queue.is_empty() and a.data.has("id") and not a.disabled:
+			for key in ["ground","air"]:
+				var gun: Dictionary=a.data[key]
+				if not gun.is_empty():
+					line+="   ·   %s %d×%d"%[key.capitalize(),gun.damage,gun.hits]
 	text_at(title,239,602,20,FG,350)
 	text_at(details,239,628,14,SUB,360)
 	text_at(line,239,654,15,CYAN,367)
@@ -558,6 +570,20 @@ func actions() -> Array:
 		if producers.has(a.type):
 			continue
 		producers[a.type]=true
+		for tech in sim.labs.get(a.type,[]):
+			var u: Dictionary=sim.upgrades[tech]
+			if sim.level(a.team,tech)>=u.levels:
+				continue
+			var q: Dictionary=sim.research_quote(a.team,tech)
+			var price := "%d M"%q.cost
+			if q.gas:
+				price+="  %d G"%q.gas
+			var hint := "Research   "+price+"   %d s"%ceili(q.time/24.0)
+			if u.after>=0 and sim.level(a.team,u.after)<sim.upgrades[u.after].levels:
+				hint="Finish "+sim.upgrades[u.after].name
+			elif u.requires>=0 and not sim.owns(a.team,u.requires):
+				hint="Needs "+sim.types[u.requires].name
+			options.append(["%s %d"%[u.name,q.level],"research",tech,hint])
 		var sets := {"train":sim.trainable(a),"build":sim.buildable(a)}
 		if not master and not sim.sandbox:
 			sets.convert=Rules.MORPH.get(a.type,[])+Rules.ADDON.get(a.type,[])

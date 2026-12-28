@@ -173,7 +173,20 @@ static func basic() -> Dictionary:
 	return db
 
 # Compile once per match. Object IDs and authoring order are independent.
-static func install(db: Dictionary,rows: Array) -> void:
+static func equipped(src: Dictionary) -> Dictionary:
+	var g := gun(src.damage,src.range*32,roundi(src.delay*2.4),src.hits,src.damage_type+1)
+	if src.has("minimum"):
+		g.weapon=src.id
+		g.min=src.minimum*32
+		if src.splash>0:
+			g.effect=3
+			g.radii=[0,src.splash*16,src.splash*32]
+	return g
+
+static func install(db: Dictionary,rows: Array,weapons: Array) -> void:
+	var guns := {}
+	for w in weapons:
+		guns[w.id]=w
 	for src in rows:
 		var race := TERRAN
 		if src.role>=2 and src.producer in WORKER:
@@ -181,11 +194,13 @@ static func install(db: Dictionary,rows: Array) -> void:
 		var t := unit(src.name,race,src.hp,src.cost,src.gas,src.time,src.supply*2,src.capacity*2)
 		for key in ["armor","shield","sight","producer","requires"]:
 			t[key]=src[key]
-		var weapon_data := gun(src.damage,src.range*32,roundi(src.delay*2.4),src.hits,src.damage_type+1)
-		if src.targets&1:
-			t.ground=weapon_data
-		if src.targets&2:
-			t.air=weapon_data.duplicate()
+		t.id=src.id
+		var primary: Dictionary=guns.get(src.weapon,src)
+		var secondary: Dictionary=guns.get(src.air_weapon,primary)
+		if primary.targets&1:
+			t.ground=equipped(primary)
+		if secondary.targets&2:
+			t.air=equipped(secondary)
 		t.building=src.role>=2
 		t.depot=src.role==3
 		t.flying=src.role==1
@@ -193,7 +208,7 @@ static func install(db: Dictionary,rows: Array) -> void:
 		t.speed=0 if t.building else src.speed
 		t.size=src.body+1
 		t.machine=race==TERRAN
-		t.acquire=4 if src.id<4 else maxi(4,src.range)
+		t.acquire=4 if src.id<4 and src.weapon<0 and src.air_weapon<0 else maxi(4,maxi(t.ground.get("range",0),t.air.get("range",0))/32)
 		db[src.id]=t
 	# Resolve a unit's faction even if its producer comes later in the file.
 	for src in rows:
@@ -207,7 +222,7 @@ static func sandbox(p: Dictionary) -> Dictionary:
 	var db := basic()
 	for i in 4:
 		db.erase(i)
-	install(db,p.types)
+	install(db,p.types,p.weapons)
 	for id in [176,GEYSER,110]:
 		db[id].w=1
 		db[id].h=1

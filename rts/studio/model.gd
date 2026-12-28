@@ -50,7 +50,7 @@ static func fresh(sample := true) -> Dictionary:
 	var actors := [[0,0,4,14],[0,1,27,7]]
 	if sample:
 		actors.append_array([[1,0,7,12],[1,0,7,14],[2,0,8,13],[3,0,6,10],[1,1,24,7],[1,1,24,9],[2,1,23,8],[3,1,25,11]])
-	return {"schema":2,"next_id":Catalog.FIRST,"name":"Twin Reaches" if sample else "New sector","tiles":tiles,"units":actors,"types":defaults(),"source":""}
+	return {"schema":3,"weapons":[],"upgrades":[],"next_id":Catalog.FIRST,"name":"Twin Reaches" if sample else "New sector","tiles":tiles,"units":actors,"types":defaults(),"source":""}
 
 static func integer(n: Variant, lo: int, hi: int) -> bool:
 	return Catalog.integer(n,lo,hi)
@@ -58,7 +58,7 @@ static func integer(n: Variant, lo: int, hi: int) -> bool:
 # Rebuild from allowed fields. Do not carry executable paths or arbitrary
 # user-provided keys from imported files into exported projects.
 static func validate(p: Variant) -> Dictionary:
-	if not p is Dictionary or not integer(p.get("schema"),1,2) or not p.get("name") is String:
+	if not p is Dictionary or not integer(p.get("schema"),1,3) or not p.get("name") is String:
 		return {}
 	if p.name.length() > 40 or p.name.strip_edges().is_empty() or p.get("source", "") not in ["",Cart.USA]:
 		return {}
@@ -74,7 +74,7 @@ static func validate(p: Variant) -> Dictionary:
 				return {}
 			for key in KEYS+["name"]:
 				result.types[i][key]=p.types[i].get(key)
-	var catalog := Catalog.read_types(result if p.schema==1 else p,false)
+	var catalog := Catalog.read_types(result,false) if p.schema==1 else Catalog.read_types(p,false,int(p.schema))
 	if catalog.is_empty():
 		return {}
 	result.merge(catalog,true)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 extends Control
 
+const ObjectTemplates := preload("res://object_templates.gd")
 const Catalog := preload("res://catalog.gd")
 const ObjectDialog := preload("res://object_dialog.gd")
 const Atlas := preload("res://atlas.gd")
@@ -307,7 +308,8 @@ func edit_objects() -> void:
 	if map==null:
 		object_dialog.open_draft(project,kind,Vector2i(Model.W,Model.H),brush_side)
 	else:
-		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner)
+		object_dialog.open_draft(map.objects,overlay_id,Vector2i(map.width,map.height),overlay_owner,
+			ObjectTemplates.from_map(art,map.game_sections))
 
 func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	var before := snapshot()
@@ -318,6 +320,8 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 		brush=id+5
 	else:
 		map.objects=data
+		if id>=0:
+			layer="Units"
 		overlay_id=id
 		overlay_owner=owner
 	record(before)
@@ -327,7 +331,7 @@ func apply_objects(data: Dictionary,id: int,owner: int) -> void:
 	elif id>=0:
 		report("Owner %d   /   Place %s with left-click. Right-click removes a custom object."%[owner,object_index[id].name],BRAND)
 	else:
-		report("Select a map unit or open Objects to add a type.")
+		report("Select a map unit or open the Object Editor to add a type.")
 
 func place_overlay(at: Vector2i,erase: bool) -> void:
 	var before := snapshot()
@@ -380,11 +384,18 @@ func rebuild() -> void:
 			for i in quick_types.size():
 				var t: Dictionary=quick_types[i]
 				put_button(t.name,54,410+i*43,135,set_brush.bind(t.id+5),brush==t.id+5).clip_text=true
-			put_button("Objects (%d)"%project.types.size(),21,664,167,edit_objects)
+			put_button("Object Editor    F6",21,664,167,edit_objects,true)
 			put_button("Blue",21,621,80,set_side.bind(0),brush_side==0)
 			put_button("Red",108,621,80,set_side.bind(1),brush_side==1)
+			var linked := Catalog.find(project.weapons,selected_type.weapon)
 			for i in 5:
-				put_spin(Model.KEYS[i],1144,233+i*55,104,Vector2i(Model.MINIMA[i],Model.MAXIMA[i]),selected_type[Model.KEYS[i]],set_stat.bind(i))
+				var key: String=Model.KEYS[i]
+				var shared := not linked.is_empty() and key in ["damage","range","delay"]
+				var value: int=linked[key] if shared else selected_type[key]
+				put_spin(key,1144,233+i*55,104,Vector2i(Model.MINIMA[i],Model.MAXIMA[i]),value,set_stat.bind(i))
+				if shared:
+					fields[key].editable=false
+					fields[key].tooltip_text="Edit "+linked.name+" in Object Editor → Weapons."
 			var name_edit := LineEdit.new()
 			name_edit.position = Vector2(1061,159)
 			name_edit.size = Vector2(187,36)
@@ -400,7 +411,7 @@ func rebuild() -> void:
 				overlay_id=-1
 			put_button("Load patch",891,18,114,func(): choose("patch"))
 			var copy := put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
-			copy.disabled=not map.objects.types.is_empty()
+			copy.disabled=Catalog.has_content(map.objects)
 			if copy.disabled:
 				copy.tooltip_text="Custom definitions require Save patch."
 			if not session_key.is_empty():
@@ -416,7 +427,7 @@ func rebuild() -> void:
 				if art!=null:
 					put_button("Tile palette",22,374,166,_palette,false,30)
 			elif layer=="Units":
-				put_button("Objects (%d)"%map.objects.types.size(),22,336,166,edit_objects,overlay_id>=0)
+				put_button("Object Editor    F6",22,336,166,edit_objects,true)
 				if overlay_id>=0:
 					put_button("Select map units",1062,541,185,_map_mode.bind("Units"))
 				elif art!=null and unit_idx>=0:
@@ -861,6 +872,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		toggle_test()
 	elif sim!=null:
 		return
+	elif event.keycode==KEY_F6:
+		edit_objects()
 	elif event.ctrl_pressed or event.meta_pressed:
 		match event.keycode:
 			KEY_Z: history(event.shift_pressed)
@@ -1088,8 +1101,13 @@ func _draw_standalone_tools() -> void:
 	txt("Shared by both teams",1063,140,14,WHITE)
 	for i in 5:
 		txt(["Health","Damage","Range","Delay","Ore cost"][i],1062,256+i*55,14,WHITE)
-	txt("Range in tiles",1063,525,13,MUTED)
-	txt("Delay in 0.1 s ticks",1063,546,13,MUTED)
+	var weapon := Catalog.find(project.weapons,object_index[kind].weapon)
+	if weapon.is_empty():
+		txt("Range in tiles",1063,525,13,MUTED)
+		txt("Delay in 0.1 s ticks",1063,546,13,MUTED)
+	else:
+		txt(weapon.name,1063,525,13,BRAND,190)
+		txt("F6    Edit shared weapon",1063,546,13,MUTED)
 	txt("F5    Test or return",1063,680,14,GOLD)
 
 func _draw_map_tools() -> void:

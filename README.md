@@ -6,7 +6,7 @@ Lorewars is an independent fork of [Godot 4.8 stable](https://github.com/godoten
 
 Open **Game Assets** with the archive password or choose **ROM** to read a local US StarCraft 64 image or ZIP. Edit terrain, unit placements, locations and fog in 96 scenarios. Save a patch or a separate CHK. The editor reads its artwork locally and supports an optional [ChkForge](https://github.com/heinermann/ChkForge) workflow.
 
-Use [Objects](rts/README.md#custom-units-and-buildings) to define units, buildings, weapons and production links in a project or a scenario patch. Try [Crosswind](rts/examples/Crosswind.lorewars) to train a custom aircraft without a cartridge.
+Press **F6** in LoreWars to open the [Object Editor](rts/README.md#object-editor). Edit units and buildings, share weapons and design research upgrades for projects and scenario patches. Try [Crosswind](rts/examples/Crosswind.lorewars) to research a weapon upgrade and train a custom aircraft without a cartridge.
 
 Press **F5** in LoreWars to play the current draft, including unsaved CHK edits. Open **StarCraft64X** to play a training skirmish, a saved project or a scenario from your local game data. The two programs share movement, combat, harvesting, building and production rules. See [skirmish controls and limits](rts/README.md#play-a-skirmish). Campaign scripting and ROM rebuilding remain outside this preview. The encrypted game data is separate from the open-source engine and editor licenses.
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Single, fixed-step simulation for the editor and the desktop player.
 # No Node, wall clock, random state, input polling or renderer in the rules.
-extends "runtime/economy.gd"
+extends "runtime/research.gd"
 
 var melee := false
 var ai_enabled := true
@@ -47,6 +47,7 @@ func load_project(p: Dictionary) -> void:
 	sandbox=true
 	types=Rules.sandbox(project)
 	index_production(project.types)
+	index_research(project.upgrades)
 	init_grid(Model.W,Model.H,project.tiles)
 	for row in project.units:
 		var id := spawn(row[0],row[1],row[2]+width*row[3])
@@ -105,7 +106,8 @@ func load_scenario(m,art,race: int) -> void:
 	label=m.title
 	types=Rules.from_tables(art) if art!=null else Rules.basic()
 	Rules.overrides(types,m.game_sections)
-	Rules.install(types,m.objects.types)
+	Rules.install(types,m.objects.types,m.objects.weapons)
+	index_research(m.objects.upgrades)
 	index_production(m.objects.types)
 	init_grid(m.width,m.height,m.tiles,art)
 	var owners: PackedByteArray=m.game_sections.get("OWNR",PackedByteArray())
@@ -460,6 +462,8 @@ func upkeep(a: Dictionary) -> void:
 		return
 	if a.type in Rules.HATCHERIES:
 		hatch(a)
+	if not a.research.is_empty():
+		research_tick(a)
 	if not a.queue.is_empty():
 		train_tick(a)
 	if a.hp<=0 or a.type==Rules.LARVA:
@@ -569,6 +573,7 @@ func step() -> void:
 				for b in actors:
 					if b.hp>0 and b.team==player and distance(b.cell,a)<=3:
 						a.team=player
+						a.data=type_for(player,a.type)
 						recount()
 						break
 			continue

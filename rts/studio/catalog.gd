@@ -11,6 +11,17 @@ const STATS := {
 	"cost":[1,999], "gas":[0,999], "time":[1,65535], "speed":[1,16],
 	"supply":[0,200], "capacity":[0,200]
 }
+const WEAPON_FIELDS := {
+	"targets":[1,3],"damage_type":[0,2],"damage":[1,250],"hits":[1,8],
+	"range":[1,15],"minimum":[0,14],"delay":[1,80],"splash":[0,6]
+}
+const EFFECTS := ["Damage","Armor","Range","Speed","Sight","Faster attacks"]
+const WEAPON_EFFECTS := [0,2,5]
+const UPGRADE_FIELDS := {
+	"researcher":[0,LAST],"requires":[-1,LAST],"after":[-1,LAST],"target":[0,LAST],
+	"effect":[0,5],"amount":[1,100],"levels":[1,20],"cost":[0,9999],"gas":[0,9999],
+	"time":[1,65535],"cost_step":[0,9999],"gas_step":[0,9999],"time_step":[0,65535]
+}
 const ROLES := ["Ground","Air","Building","Headquarters"]
 const TARGETS := ["None","Ground","Air","Both"]
 const DAMAGE := ["Explosive","Concussive","Normal"]
@@ -19,7 +30,24 @@ const WORKERS := {7:"SCV",41:"Drone",64:"Probe"}
 const FACTORIES := {106:"Command Center",111:"Barracks",131:"Hatchery",154:"Nexus",160:"Gateway"}
 
 static func empty() -> Dictionary:
-	return {"next_id":FIRST,"types":[],"units":[]}
+	return {"next_id":FIRST,"types":[],"units":[],"weapons":[],"upgrades":[]}
+
+static func weapon(id: int) -> Dictionary:
+	return {"id":id,"name":"New weapon","damage":10,"range":4,"delay":5,"hits":1,
+		"targets":3,"damage_type":2,"minimum":0,"splash":0}
+
+static func upgrade(id: int,researcher: int,target: int) -> Dictionary:
+	return {"id":id,"name":"New upgrade","researcher":researcher,"requires":-1,"after":-1,
+		"target":target,"effect":0,"amount":2,"levels":3,"cost":40,"gas":0,"time":120,
+		"cost_step":15,"gas_step":0,"time_step":24}
+
+# The UI preview and runtime both quote the next level from completed levels.
+static func quote(u: Dictionary,n: int) -> Dictionary:
+	return {"id":u.id,"level":n+1,"cost":u.cost+n*u.cost_step,"gas":u.gas+n*u.gas_step,
+		"time":u.time+n*u.time_step,"left":u.time+n*u.time_step}
+
+static func has_content(doc: Dictionary) -> bool:
+	return not doc.types.is_empty() or not doc.get("weapons",[]).is_empty() or not doc.get("upgrades",[]).is_empty()
 
 static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 	var building := role>=2
@@ -27,7 +55,7 @@ static func definition(id: int,role: int,scenario: bool) -> Dictionary:
 		"hp":300 if building else 70,"armor":0,"shield":0,"sight":7,"speed":5,
 		"cost":50,"gas":0,"time":120,"supply":0 if building else 1,"capacity":0,
 		"targets":0 if building else 3,"damage":9,"range":4,"delay":5,"hits":1,
-		"damage_type":2,"body":0,"producer":7 if building else (106 if scenario else 0),"requires":-1}
+		"weapon":-1,"air_weapon":-1,"damage_type":2,"body":0,"producer":7 if building else (106 if scenario else 0),"requires":-1}
 
 static func index(rows: Array) -> Dictionary:
 	var out := {}
@@ -38,34 +66,99 @@ static func index(rows: Array) -> Dictionary:
 static func integer(n: Variant,lo: int,hi: int) -> bool:
 	return (n is int or n is float) and is_finite(float(n)) and n>=lo and n<=hi and n==int(n)
 
+static func record(row: Variant,fields: Dictionary,lo: int,hi: int) -> Dictionary:
+	if not row is Dictionary or not integer(row.get("id"),lo,hi):
+		return {}
+	if not row.get("name") is String or row.name.strip_edges().is_empty() or row.name.length()>16:
+		return {}
+	var t := {"name":row.name,"id":int(row.id)}
+	for key in fields:
+		if not integer(row.get(key),fields[key][0],fields[key][1]):
+			return {}
+		t[key]=int(row[key])
+	return t
+
+static func is_building(id: int,db: Dictionary,scenario: bool) -> bool:
+	return (db.has(id) and db[id].role>=2) or (scenario and FACTORIES.has(id))
+
+static func combat_error(doc: Dictionary,scenario: bool) -> String:
+	var db := index(doc.types)
+	var guns := index(doc.weapons)
+	var tech := index(doc.upgrades)
+	for w in doc.weapons:
+		if w.minimum>=w.range:
+			return "%s needs a minimum range below its maximum."%w.name
+	for t in doc.types:
+		if t.weapon!=-1 and not guns.has(t.weapon):
+			return "%s needs a valid primary weapon."%t.name
+		if t.air_weapon!=-1 and (not guns.has(t.air_weapon) or not (guns[t.air_weapon].targets&2)):
+			return "%s needs an air-capable secondary weapon."%t.name
+	var checked := {}
+	for u in doc.upgrades:
+		if not is_building(u.researcher,db,scenario) or (u.requires!=-1 and not is_building(u.requires,db,scenario)):
+			return "%s needs a valid research building and prerequisite."%u.name
+		if guns.has(u.target):
+			if u.effect not in WEAPON_EFFECTS:
+				return "%s can only change weapon damage, range or attack rate."%u.name
+		elif db.has(u.target):
+			var target: Dictionary=db[u.target]
+			if target.role>=2 and u.effect==3:
+				return "%s cannot change a building's movement speed."%u.name
+			if u.effect in WEAPON_EFFECTS and target.weapon<0 and target.air_weapon<0 and not target.targets:
+				return "%s needs an armed target."%u.name
+		else:
+			return "%s needs an affected unit, building or weapon."%u.name
+		var path := {}
+		var id: int=u.id
+		while id!=-1 and not checked.has(id):
+			if not tech.has(id) or path.has(id):
+				return "%s has a missing or circular research prerequisite."%u.name
+			path[id]=true
+			id=tech[id].after
+		checked.merge(path)
+	return ""
+
 # Validate the complete graph, including forward references. Topological removal
 # avoids recursion and rejects impossible producer / prerequisite cycles.
-static func read_types(doc: Dictionary,scenario: bool) -> Dictionary:
+static func read_types(doc: Dictionary,scenario: bool,version:=3) -> Dictionary:
 	if not integer(doc.get("next_id"),FIRST,LAST+1) or not doc.get("types") is Array:
 		return {}
 	var result := empty()
 	result.next_id=int(doc.next_id)
 	var db := {}
+	var used := {}
+	if version<3 and (doc.has("weapons") or doc.has("upgrades")):
+		return {}
+	if version==3:
+		for key in ["weapons","upgrades"]:
+			if not doc.get(key) is Array:
+				return {}
+			for row in doc[key]:
+				var item := record(row,WEAPON_FIELDS if key=="weapons" else UPGRADE_FIELDS,FIRST,result.next_id-1)
+				if item.is_empty() or used.has(item.id):
+					return {}
+				used[item.id]=true
+				result[key].append(item)
 	var fields := STATS.merged({"role":[0,3],"targets":[0,3],"body":[0,2],"damage_type":[0,2],
 		"producer":[-1,LAST],"requires":[-1,LAST]})
+	if version==3:
+		fields.merge({"weapon":[-1,LAST],"air_weapon":[-1,LAST]})
 	for row in doc.types:
-		if not row is Dictionary or not integer(row.get("id"),0,result.next_id-1):
+		var t := record(row,fields,0,result.next_id-1)
+		if t.is_empty():
 			return {}
-		var id := int(row.id)
-		if db.has(id) or (id<FIRST and (scenario or id>3)):
+		if version<3:
+			t.weapon=-1
+			t.air_weapon=-1
+		var id: int=t.id
+		if used.has(id) or (id<FIRST and (scenario or id>3)):
 			return {}
-		if not row.get("name") is String or row.name.strip_edges().is_empty() or row.name.length()>16:
-			return {}
-		var t := {"name":row.name,"id":id}
-		for key in fields:
-			if not integer(row.get(key),fields[key][0],fields[key][1]):
-				return {}
-			t[key]=int(row[key])
+		used[id]=true
 		if (id==0)!=(t.role==3) or (t.role>=2 and t.supply!=0):
 			return {}
 		db[id]=t
 		result.types.append(t)
-	if not scenario and not db.has(0):
+	if (not scenario and not db.has(0)) or not combat_error(result,scenario).is_empty():
 		return {}
 	var pending := {}
 	var dependents := {}
@@ -116,10 +209,10 @@ static func read_positions(doc: Dictionary,result: Dictionary,width: int,height:
 		result.units.append([int(a[0]),int(a[1]),int(a[2]),int(a[3])])
 	return true
 
-static func overlay(doc: Variant,width: int,height: int) -> Dictionary:
+static func overlay(doc: Variant,width: int,height: int,version:=3) -> Dictionary:
 	if not doc is Dictionary:
 		return {}
-	var result := read_types(doc,true)
+	var result := read_types(doc,true,version)
 	if result.is_empty() or not read_positions(doc,result,width,height,8):
 		return {}
 	return result
@@ -134,7 +227,10 @@ static func in_use(doc: Dictionary,id: int) -> bool:
 	for a in doc.units:
 		if a[0]==id:
 			return true
+	for u in doc.upgrades:
+		if id in [u.researcher,u.target,u.after,u.requires]:
+			return true
 	for t in doc.types:
-		if t.producer==id or t.requires==id:
+		if id in [t.producer,t.requires,t.weapon,t.air_weapon]:
 			return true
 	return false

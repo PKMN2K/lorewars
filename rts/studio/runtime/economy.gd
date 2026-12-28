@@ -139,7 +139,7 @@ func producer(team: int,kind: int,at: int) -> int:
 	var best := -1
 	var score := 2147483647
 	for a in actors:
-		if a.team!=team or a.hp<=0 or a.left or a.disabled or a.queue.size()>=QUEUE_LIMIT or kind not in trainable(a):
+		if a.team!=team or a.hp<=0 or a.left or a.disabled or not a.research.is_empty() or a.queue.size()>=QUEUE_LIMIT or kind not in trainable(a):
 			continue
 		if a.type==Rules.LARVA and not a.queue.is_empty():
 			continue
@@ -160,7 +160,7 @@ func produce(team: int,kind: int,source:=-1,at:=-1) -> bool:
 	if not live(source):
 		return fail("No available producer.")
 	var a: Dictionary=actors[source]
-	if a.team!=team or a.left or a.disabled or kind not in trainable(a):
+	if a.team!=team or a.left or a.disabled or not a.research.is_empty() or kind not in trainable(a):
 		return fail("Select a ready producer.")
 	if a.type in Rules.HATCHERIES:
 		var larva := has_larva(source)
@@ -420,7 +420,7 @@ func convert(id: int,kind: int) -> bool:
 	if not live(id):
 		return false
 	var a: Dictionary=actors[id]
-	if a.left or not a.queue.is_empty() or not qualified(a.team,kind):
+	if a.left or not a.research.is_empty() or not a.queue.is_empty() or not qualified(a.team,kind):
 		return false
 	if kind in Rules.MORPH.get(a.type,[]):
 		if not pay(a.team,kind,maxi(0,types[kind].supply-a.data.supply)):
@@ -481,7 +481,7 @@ func construct_tick(b: Dictionary) -> void:
 			mark(b,false)
 			b.type=b.morph
 			b.morph=-1
-			var d: Dictionary=types[b.type]
+			var d := type_for(b.team,b.type)
 			b.hp=clampi(b.hp+(d.hp-b.data.hp)*256,256,d.hp*256)
 			b.data=d
 			mark(b,true)
@@ -538,6 +538,7 @@ func service(a: Dictionary) -> void:
 		b.hp+=amount
 
 func remove_actor(a: Dictionary) -> void:
+	a.research={}
 	a.hp=0
 	mark(a,false)
 	reset_order(a)

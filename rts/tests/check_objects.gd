@@ -47,7 +47,7 @@ func schemas() -> void:
 	old.types[2].erase("damage")
 	check(Model.validate(old).is_empty(),"incomplete legacy row")
 	var p := sample()
-	check(Model.validate(p)==p,"schema 2")
+	check(Model.validate(p)==p,"current schema")
 	p.types.reverse()
 	check(Model.validate(p)==p and Battle.new(p).types[WING].flying,"stable IDs independent of order")
 	for item in [["id",7],["id",PAD],["id",WING+1],["hp",2.5],["speed",0],["role",3],
@@ -151,10 +151,10 @@ func patches() -> void:
 	v1.version=1
 	check(m.apply_changes(v1),"v1 patch")
 	var t := Catalog.definition(WING,1,true)
-	m.objects={"next_id":WING+1,"types":[t],"units":[[WING,0,1,2]]}
+	m.objects={"weapons":[],"upgrades":[],"next_id":WING+1,"types":[t],"units":[[WING,0,1,2]]}
 	var saved := m.current()
 	var patch := m.changes()
-	check(m.apply_changes(JSON.parse_string(JSON.stringify(patch))) and m.current()==saved,"v2 patch")
+	check(m.apply_changes(JSON.parse_string(JSON.stringify(patch))) and m.current()==saved,"current patch")
 	check(m.encode()==data and not m.save_as(base+".chk",true),"raw export protection")
 	m.game_sections.PUNI=PackedByteArray()
 	m.game_sections.PUNI.resize(5700)

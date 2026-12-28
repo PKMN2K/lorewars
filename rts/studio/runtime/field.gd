@@ -22,6 +22,7 @@ var actors := []
 var selected := []
 var groups := {}
 var types := {}
+var team_types := {}
 var native: Object
 var tick := 0
 var winner := -1
@@ -141,10 +142,13 @@ func nearby(at: int,flying:=false,radius:=6,except:=-1) -> int:
 					return cell(q)
 	return -1
 
+func type_for(team: int,kind: int) -> Dictionary:
+	return team_types.get(team,{}).get(kind,types[kind])
+
 func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 	if not valid(at) or team<0 or team>=12 or not types.has(kind):
 		return -1
-	var t: Dictionary=types[kind]
+	var t := type_for(team,kind)
 	if not t.building:
 		at=nearby(at,t.flying)
 		if at<0:
@@ -159,7 +163,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"is_gas":false,"mine":-1,
 		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
 		"path_version":-1,"move":0,"travel":0,"prev":at,"wait":0,"progress":0,"aim":-1,"flash":0,
-		"queue":[],"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
+		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
 	actors.append(a)

@@ -126,7 +126,7 @@ func restore(d: Dictionary) -> void:
 	locations = d.locations.duplicate(true)
 
 func changes() -> Dictionary:
-	var delta := {"version":2,"objects":objects.duplicate(true), "source_sha256":digest, "entry":member, "terrain":[], "units":[], "fog":[], "locations":[]}
+	var delta := {"version":3,"objects":objects.duplicate(true), "source_sha256":digest, "entry":member, "terrain":[], "units":[], "fog":[], "locations":[]}
 	for i in fog.size():
 		if fog[i]!=original_fog[i]:
 			delta.fog.append([i,fog[i]])
@@ -142,13 +142,13 @@ func changes() -> Dictionary:
 	return delta
 
 func apply_changes(doc: Variant) -> bool:
-	if not doc is Dictionary or not M.integer(doc.get("version"),1,2) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
+	if not doc is Dictionary or not M.integer(doc.get("version"),1,3) or doc.get("source_sha256") != digest or doc.get("entry","") != member:
 		return false
 	if not doc.get("terrain") is Array or not doc.get("units") is Array or doc.terrain.size() > tiles.size() or doc.units.size() > units.size():
 		return false
 	if doc.version==1 and doc.has("objects"):
 		return false
-	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height)
+	var next_objects := Catalog.empty() if doc.version==1 else Catalog.overlay(doc.get("objects"),width,height,int(doc.version))
 	if next_objects.is_empty():
 		return false
 	var next_tiles := original_tiles.duplicate()
@@ -219,7 +219,7 @@ func encode() -> PackedByteArray:
 	return result
 
 func save_as(path: String, raw: bool) -> bool:
-	if raw and not objects.types.is_empty():
+	if raw and Catalog.has_content(objects):
 		return false
 	var ext := "chk" if raw else "lwpatch"
 	if path.get_extension().to_lower() != ext or FileAccess.file_exists(path):

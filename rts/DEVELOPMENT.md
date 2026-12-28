@@ -12,6 +12,8 @@ Both programs use the same desktop template, the same gameplay scripts and the s
 | [field.gd](studio/runtime/field.gd) | Occupancy, fog, groups and pathing. The native grid search and script fallback use the same neighbor order. |
 | [economy.gd](studio/runtime/economy.gd) | Worker trips, resource accounting, construction, morphs and queues. |
 | [rules.gd](studio/runtime/rules.gd) | Decode local data tables, apply map overrides and supply a small fallback roster. |
+| [research.gd](studio/runtime/research.gd) | Team-specific research, costs, cancellation, derived stats and inherited bonuses. |
+| [object_dialog.gd](studio/object_dialog.gd) | Four-tab definition editor and draft lifecycle. [Object templates](studio/object_templates.gd) supply read-only stat presets for scenario maps. |
 | [battlefield.gd](studio/runtime/battlefield.gd) | Shared desktop input, clock, minimap, viewport, placement preview and command panel. |
 
 The session owns actor state. Commands reference stable actor IDs. Time advances only through `step()`. Rendering interpolates the most recent move and does not alter the simulation. CHK coordinates use 32 pixels per tile while the atlas contains 16-pixel images. VF4 walk flags are aggregated per tile. At least eight of sixteen minitiles must be walkable to traverse it. Building requires all sixteen and a clear CV5 unbuildable flag. Synthetic training terrain and the editor project use their own passability masks. Bare CHKs lack tile flag tables.
@@ -20,11 +22,14 @@ The [US instruction booklet](https://nintendo64.pl/wp-content/uploads/StarCraft-
 
 ## Object definitions
 
-[Catalog](studio/catalog.gd) validates the editable data. [Crosswind](examples/Crosswind.lorewars) is a complete schema 2 fixture. A project stores `types`, `next_id` and `units` alongside the sector name and tiles. A version 2 patch stores those three keys under `objects` alongside the original source fingerprint and layer deltas. The patch's top-level `units` array still contains changes to native records. Object placements are arrays of type ID, owner, tile X and tile Y. Only the overlay uses absolute custom IDs on a CHK. No new ID is written to the 16-bit type field.
+[Catalog](studio/catalog.gd) validates the editable data. [Crosswind](examples/Crosswind.lorewars) is a complete schema 3 fixture. A project stores `types`, `weapons`, `upgrades`, `next_id` and `units` alongside the sector name and tiles. A version 3 patch stores those five keys under `objects` alongside the original source fingerprint and layer deltas. The patch's top-level `units` array still contains changes to native records. Object placements are arrays of type ID, owner, tile X and tile Y. Only the overlay uses absolute custom IDs on a CHK. No new ID is written to the 16-bit type field.
 
 - Starter IDs 0 through 3 preserve legacy sandbox identities. ID 0 is the required headquarters. Custom IDs start at 65536 and are allocated monotonically up to 2147483646. The order of rows only controls presentation and menu order. Never renumber surviving rows after deletion.
 - Roles 0 through 3 mean ground, flying, building and headquarters. Target bits 1 and 2 enable attacks against ground and air. Damage types 0 through 2 mean explosive, concussive and normal. Body sizes 0 through 2 mean small, medium and large. The editor uses whole supply points. The runtime converts to half-points.
 - `producer` is a worker ID for structures or a building ID for troops. The value −1 means placement only. `requires` is a separate structure ID or −1. The validator resolves forward references, rejects cycles and disallows native IDs outside the supported lists. Changes are staged before replacing live state. A schema 1 sector inherits defaults for its four types. A version 1 patch clears any active custom overlay.
+- Schema 2 and earlier load with empty weapon and upgrade arrays. Combat stays local until a type assigns a shared `weapon`. A nonnegative `air_weapon` reference replaces just the air attack and must target aircraft. A value of −1 uses the default for each field. All categories share an ID namespace. Template IDs are temporary negative values and never enter saved files.
+- Upgrade `target` refers to a project object or weapon. `researcher` identifies a project building or supported native factory. `after` names a prerequisite upgrade, or −1. Research chains must be acyclic. Effect indices follow `Catalog.EFFECTS`. Values 0, 2 and 5 affect weapons. Level quotes use the base value plus the step multiplied by the number of completed levels. Runtime and preview share `Catalog.quote`.
+- The match keeps base types untouched. On completion, the researching team's affected types receive private copies. Actor references and subsequent spawns resolve those copies. A shared weapon bonus is applied only to the slots using its ID. Completed research is transient.
 - The runtime compiles the catalog and production menus once per match. Live actor indices grow with the session. They remain separate from definition IDs. The CHK reader retains its 16,384-record input guard, and simulation supply, map dimensions and queue lengths still constrain play. Large catalogs and long matches use more memory.
 
 ## Source repositories
@@ -81,10 +86,11 @@ PYTHONPATH=rts/backend/vendor python3 -B -m unittest discover -s rts/tests
 godot --headless --path rts/studio --script "$PWD/rts/tests/check_studio.gd"
 godot --headless --path rts/studio --script "$PWD/rts/tests/check_runtime.gd"
 godot --headless --path rts/studio --script "$PWD/rts/tests/check_objects.gd"
+godot --headless --path rts/studio --script "$PWD/rts/tests/check_editor.gd"
 python3 -B rts/tests/run_native.py /path/to/lorewars
 ```
 
-The native runner executes editor, runtime and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, loads the saved patch in the player and compares it to the editor draft after 96 steps. It tests initialization and early simulation only. No gameplay assets are written by the probe.
+The native runner executes editor, runtime and custom object checks in the release template. The optional `python3 -B rts/tests/probe_cartridge.py /path/to/lorewars /path/to/input.zip` reads a verified local cartridge, tests the 96-map inventory and decodes all eight terrain sets. It advances 48 simulation steps per scenario and 480 on Three Kingdoms, checks selected statistics and mining, compares draft bytes, then adds a custom aircraft, weapon and upgrade. It loads the saved patch in the player, starts the same research in both programs and compares them after 96 steps. It tests initialization and early simulation only. No gameplay assets are written by the probe.
 
 To compare the entire asset project against a local ROM, use `python3 -B rts/tests/verify_assets.py /path/to/input.zip "Game Assets"`. To exercise the packaged reader and UI together, add `--assets "Game Assets" --rom /path/to/input.zip` to the native test. Both prompt locally. Never pass the password as a command argument.
 
