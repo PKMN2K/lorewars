@@ -106,3 +106,35 @@ class Project:
             archive.close()
         self.handles.clear()
         self.password = None
+
+
+def download(folder):
+    """Optional first-use fetch. Only the six encrypted, pinned files travel."""
+    import tempfile
+    import urllib.request
+
+    commit = "ae39b607e247764f305a0e3ed9dd844c3c114aa1"
+    url = f"https://raw.githubusercontent.com/PKMN2K/lorewars/{commit}/Game%20Assets/"
+    lock = json.loads((ROOT / "archives.json").read_text(encoding="utf8"))
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in (*BUNDLES, CATALOG):
+        path = folder / name
+        if path.exists():
+            if path.is_file() and path.stat().st_size < 64 * 1024 * 1024 and checksum(path.read_bytes()) == lock[name]:
+                continue
+            raise ValueError("A local ZIP differs from this version. Move it aside and retry.")
+        try:
+            with urllib.request.urlopen(url + name, timeout=35) as response:
+                data = response.read(64 * 1024 * 1024)
+        except OSError as exc:
+            raise ValueError("Download failed. Place the Game Assets folder beside the editor to use it offline.") from exc
+        if checksum(data) != lock[name]:
+            raise ValueError("Downloaded ZIP did not match the expected file.")
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as dst:
+            dst.write(data)
+        temp = Path(dst.name)
+        try:
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+    verify_archives(folder, lock)

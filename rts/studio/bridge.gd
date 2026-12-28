@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+extends RefCounted
+
+const Cart := preload("res://cartridge.gd")
+const MAX_RESPONSE := 18 * 1024 * 1024
+
+static func script_path() -> String:
+	if OS.has_feature("editor"):
+		return ProjectSettings.globalize_path("res://").path_join("../backend/cartridge.py").simplify_path()
+	return OS.get_executable_path().get_base_dir().path_join("backend/cartridge.py")
+
+static func local_assets() -> String:
+	var base := OS.get_executable_path().get_base_dir()
+	if OS.has_feature("editor"):
+		base = ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
+	var local := base.path_join("Game Assets")
+	if FileAccess.file_exists(local.path_join("Catalog.zip")):
+		return local
+	return OS.get_user_data_dir().path_join("Game Assets").path_join("v1")
+
+static func run(rom: String, member: String, script: String, password := "", download := false) -> Dictionary:
+	if not FileAccess.file_exists(script):
+		return {"error":"Keep the backend folder beside the editor."}
+	var action := "catalog" if member.is_empty() else "read"
+	if download:
+		action = "download"
+	elif not password.is_empty():
+		action = "assets" if member.is_empty() else "scenario"
+	var args := ["-I","-B",script,action,rom]
+	if not member.is_empty():
+		args.append(member)
+	var interpreters := ["python3"]
+	if OS.get_name()=="Windows":
+		var embedded := script.get_base_dir().path_join("python/python.exe")
+		interpreters = [embedded] if FileAccess.file_exists(embedded) else ["py","python"]
+	for interpreter in interpreters:
+		var argv := args.duplicate()
+		if interpreter == "py":
+			argv.push_front("-3")
+		# Use a direct process and anonymous pipe. No shell, command-line
+		# password, environment variables, temporary files or log output.
+		var child := OS.execute_with_pipe(interpreter,PackedStringArray(argv),true)
+		if child.is_empty():
+			continue
+		var pipe: FileAccess = child.stdio
+		if not download and not password.is_empty():
+			pipe.store_buffer((password+"\n").to_utf8_buffer())
+		var output := PackedByteArray()
+		while output.size() <= MAX_RESPONSE:
+			var chunk := pipe.get_buffer(65536)
+			if chunk.is_empty():
+				break
+			output.append_array(chunk)
+		pipe.close()
+		child.stderr.close()
+		if output.size() > MAX_RESPONSE:
+			OS.kill(child.pid)
+			return {"error":"Reader output exceeded the editor limit."}
+		while OS.is_process_running(child.pid):
+			OS.delay_msec(5)
+		if output.is_empty():
+			continue
+		var packet = JSON.parse_string(output.get_string_from_utf8())
+		if packet is Dictionary and packet.has("error"):
+			return packet
+		if packet is Dictionary and packet.get("revision") == Cart.USA:
+			return packet
+	return {"error":"The reader could not start. Check Python 3.10+ and the backend folder."}

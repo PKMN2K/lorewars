@@ -1,3 +1,15 @@
+# lorewars
+
+A desktop RTS map editor and sandbox built on Godot 4.8. The [first desktop release](https://github.com/PKMN2K/lorewars/releases/tag/v0.1.0) supports Windows and Linux x64.
+
+**[Get started](rts/README.md)** · **[Game Assets](Game%20Assets)** · **[Build and test](rts/DEVELOPMENT.md)** · **[StarCraft64-recomp](https://github.com/PKMN2K/StarCraft64-recomp)**
+
+Open **Game Assets** with the archive password or choose **ROM** to read a local US StarCraft 64 image or ZIP. Edit terrain, unit placements, locations and fog in 96 scenarios. Save a patch or a separate CHK. The editor reads its artwork locally and supports an optional [ChkForge](https://github.com/heinermann/ChkForge) workflow.
+
+Use the standalone sandbox for original maps, editable unit stats and F5 playtests. Cartridge mission playback and ROM rebuilding are outside this release. The encrypted game data is separate from the open-source engine and editor licenses.
+
+---
+
 # Godot Engine
 
 <p align="center">

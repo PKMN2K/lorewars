@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Render the local N64 tile and unit graphics to in-memory, indexed PNGs."""
+from base64 import b64encode
+import struct
+import zlib
+
+WIDTH = 1024
+
+
+def encoded(data):
+    return b64encode(data).decode("ascii")
+
+
+def indexed_png(width, pixels, palette, *, alpha=False):
+    if not width or len(pixels) % width or not pixels or len(palette) != 768:
+        raise ValueError("Invalid atlas dimensions or palette")
+
+    def chunk(tag, payload):
+        crc = zlib.crc32(tag + payload)
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    rows = b"".join(b"\0" + pixels[i:i + width] for i in range(0, len(pixels), width))
+    header = struct.pack(">IIBBBBB", width, len(pixels) // width, 8, 3, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"PLTE", palette)
+            + (chunk(b"tRNS", b"\0") if alpha else b"")
+            + chunk(b"IDAT", zlib.compress(rows, level=2)) + chunk(b"IEND", b""))
+
+
+def rgb_palette(data):
+    if len(data) != 512:
+        raise ValueError("Expected 256 N64 palette words")
+    return bytes(((value >> shift) & 31) * 255 // 31
+                 for (value,) in struct.iter_unpack(">H", data) for shift in (11, 6, 1))
+
+
+def terrain(vr4, vx4, cv5):
+    # N64 minitiles are 4x4. A group holds 16 little-endian megatile IDs
+    # after 20 bytes of terrain metadata. Each VX4 reference has a flip bit.
+    if (not vr4 or len(vr4) % 16 or not vx4 or len(vx4) % 32 or not cv5
+            or len(cv5) % 52 or len(vx4) > 65536 * 32 or len(cv5) > 4096 * 52):
+        raise ValueError("Invalid terrain tables")
+    table = b"".join(cv5[i+20:i+52] for i in range(0, len(cv5), 52))
+    count = len(vx4) // 32
+    if any(tile >= count for (tile,) in struct.iter_unpack("<H", table)):
+        raise ValueError("Invalid terrain group index")
+    pixels = bytearray(WIDTH * 16 * ((count + 63) // 64))
+    for index, refs in enumerate(struct.iter_unpack("<16H", vx4)):
+        origin = (index // 64 * WIDTH + index % 64) * 16
+        for slot, ref in enumerate(refs):
+            source = (ref >> 1) * 16
+            if source + 16 > len(vr4):
+                raise ValueError("Invalid minitile")
+            dest = origin + ((slot // 4) * WIDTH + slot % 4) * 4
+            for _ in range(4):
+                line = vr4[source:source + 4]
+                pixels[dest:dest + 4] = line[::-1] if ref & 1 else line
+                dest += WIDTH
+                source += 4
+    return table, pixels
+
+
+def first_frame(data):
+    # GRP header, frame box and offsets relative to the start of this frame.
+    count, width, height, x0, y0, w, h, base = struct.unpack_from("<3H4BI", data)
+    if not (0 < count <= 4096 and 0 < w <= x0 + w <= width <= 256 and
+            0 < h <= y0 + h <= height <= 256 and 6 + count * 8 <= base <= len(data)-2*h):
+        raise ValueError("Invalid frame dimensions")
+    pixels = bytearray(width * height)
+    for y in range(h):
+        offset = struct.unpack_from("<H", data, base + y*2)[0]
+        if offset < 2*h:
+            raise ValueError("Invalid row pointer")
+        pos = base + offset
+        x = 0
+        dest = (y0 + y) * width + x0
+        while x < w:
+            cmd = data[pos]
+            pos += 1
+            run = cmd & (127 if cmd & 128 else 63)
+            if not run or run + x > w:
+                raise ValueError("Invalid row span")
+            if not cmd & 128:
+                if cmd & 64:
+                    pixels[dest+x:dest+x+run] = bytes([data[pos]]) * run
+                    pos += 1
+                else:
+                    if pos + run > len(data):
+                        raise ValueError("Truncated pixel span")
+                    pixels[dest+x:dest+x+run] = data[pos:pos+run]
+                    pos += run
+            x += run
+    return width, height, pixels
+
+
+def sprite_sheet(fetch):
+    # Resolve the first image through units -> flingy -> sprites -> images.
+    images, units, flingy, sprites = [fetch(f"00C/{i:03X}") for i in range(4)]
+    lookup = {}
+    rects = {}
+    pixels = bytearray()
+    x = y = bottom = 0
+    for kind in range(228):
+        sprite = struct.unpack_from("<H", flingy, units[kind] * 2)[0]
+        image = struct.unpack_from("<H", sprites, sprite * 2)[0]
+        grp = struct.unpack_from("<I", images, image * 4)[0] - 1
+        if not 0 <= grp < 929:
+            continue
+        if grp not in rects:
+            data = fetch(f"{13 + grp // 256:03X}/{grp % 256:03X}")
+            try:
+                w, h, frame = first_frame(data)
+            except (struct.error, ValueError, IndexError):
+                continue  # A non-GRP or overlay-only object keeps its marker.
+            if x + w > WIDTH:
+                y, x = bottom, 0
+            bottom = max(bottom, y + h)
+            pixels.extend(bytes(bottom * WIDTH - len(pixels)))
+            for i in range(h):
+                start = (i + y) * WIDTH + x
+                pixels[start:start+w] = frame[i*w:i*w+w]
+            rects[grp] = [x, y, w, h]
+            x += w
+        lookup[str(kind)] = rects[grp]
+    return lookup, pixels
+
+
+def unit_labels(table):
+    if len(table) < 458 or struct.unpack_from("<H", table)[0] < 228:
+        raise ValueError("Incomplete unit names")
+    names = []
+    for kind in range(228):
+        start = struct.unpack_from("<H", table, 2 + kind*2)[0]
+        end = table.find(b"\0", start)
+        if end < start:
+            raise ValueError("Invalid unit label")
+        label = table[start:end].decode("cp1252", errors="replace")
+        names.append("".join(ch for ch in label if ch.isprintable()).strip()[:60])
+    return names
+
+
+def render(fetch, era):
+    if era not in range(8):
+        raise ValueError("Unsupported terrain set")
+
+    def tile(n):
+        return fetch(f"00B/{era*15+n:03X}")
+
+    palette = rgb_palette(tile(4))
+    table, floor = terrain(tile(0), tile(1), tile(3))
+    rects, shapes = sprite_sheet(fetch)
+    return dict(table=encoded(table), terrain=encoded(indexed_png(WIDTH, floor, palette)),
+                frames=rects, names=unit_labels(fetch("00A/004")), units=encoded(indexed_png(WIDTH, shapes, palette, alpha=True)))

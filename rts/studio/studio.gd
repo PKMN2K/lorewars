@@ -1,0 +1,1251 @@
+# SPDX-License-Identifier: MIT
+extends Control
+
+const Atlas := preload("res://atlas.gd")
+const Model := preload("res://model.gd")
+const Scenario := preload("res://scenario.gd")
+const Battle := preload("res://match.gd")
+const Bridge := preload("res://bridge.gd")
+const Cart := preload("res://cartridge.gd")
+const Forge := preload("res://forge.gd")
+const WHITE := Color("ecf2f6")
+const MUTED := Color("96acbd")
+const PANEL := Color("172430")
+const INSET := Color("101b25")
+const LINE := Color("2c4050")
+const BRAND := Color("6fe3c1")
+const GOLD := Color("f6c771")
+const BLUE := Color("6ac5ff")
+const RED := Color("ff8569")
+const FIELD := [Color("527d64"),Color("2a617f"),Color("6a716e"),Color("be995e"),Color("9d9359")]
+const MAP_ORIGIN := Vector2(226,135)
+const MAP_SIZE := Vector2(800,550)
+const GRID := Rect2(MAP_ORIGIN,MAP_SIZE)
+
+var project := Model.fresh()
+var map
+var sim
+var dirty := false
+var project_path := ""
+var brush := 0
+var brush_side := 0
+var kind := 1
+var terrain_id := 0
+var unit_idx := -1
+var layer := "Terrain"
+var fog_player := 0
+var location_idx := 0
+var forge := Forge.new()
+var erase_fog := false
+var offset := Vector2i.ZERO
+var cell_size := 25
+var hover := Vector2i(-1,-1)
+var stroke := {}
+var dragging := false
+var drag_from := Vector2i.ZERO
+var drag_camera := false
+var pan_from := Vector2.ZERO
+var pan_base := Vector2i.ZERO
+var undo := []
+var redo := []
+var notice := "Choose a brush and drag to paint. Right-click to erase."
+var controls: Control
+var dialog: FileDialog
+var picker: ConfirmationDialog
+var catalog_list: ItemList
+var picker_info: Label
+var guard: ConfirmationDialog
+var pending: Callable
+var action := ""
+var available_maps := []
+var rom := ""
+var worker := Thread.new()
+var scanning := false
+var timer := 0.0
+var paused := false
+var grids := true
+var fields := {}
+var hint_color := MUTED
+
+var art
+var unlock: ConfirmationDialog
+var password_field: LineEdit
+var tiles_dialog: ConfirmationDialog
+var tile_list: ItemList
+var session_key := ""
+var pending_key := ""
+var downloading := false
+var unit_palette := false
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_make_asset_tools()
+	get_tree().auto_accept_quit = false
+	controls = Control.new()
+	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(controls)
+	dialog = FileDialog.new()
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.use_native_dialog = false
+	dialog.file_selected.connect(_file_chosen)
+	add_child(dialog)
+	picker = ConfirmationDialog.new()
+	picker.title = "StarCraft 64   /   Choose a scenario"
+	picker.ok_button_text = "Open map"
+	var panel := VBoxContainer.new()
+	picker_info = Label.new()
+	panel.add_child(picker_info)
+	catalog_list = ItemList.new()
+	catalog_list.custom_minimum_size = Vector2(620,360)
+	catalog_list.item_activated.connect(func(_i): picker.hide(); _open_member())
+	panel.add_child(catalog_list)
+	picker.add_child(panel)
+	picker.confirmed.connect(_open_member)
+	add_child(picker)
+	guard = ConfirmationDialog.new()
+	guard.title = "Discard unsaved changes?"
+	guard.dialog_text = "Save first if you want to keep your edits."
+	guard.ok_button_text = "Discard"
+	guard.confirmed.connect(func(): pending.call())
+	add_child(guard)
+	get_window().files_dropped.connect(_drop)
+	rebuild()
+
+func _make_asset_tools() -> void:
+	unlock = ConfirmationDialog.new()
+	unlock.title = "Game Assets"
+	unlock.confirmed.connect(_unlock)
+	unlock.canceled.connect(func(): password_field.clear())
+	var panel := VBoxContainer.new()
+	var help := Label.new()
+	help.name = "Details"
+	panel.add_child(help)
+	password_field = LineEdit.new()
+	password_field.secret = true
+	password_field.placeholder_text = "Archive password"
+	password_field.max_length = 128
+	password_field.text_submitted.connect(func(_v): unlock.hide(); _unlock())
+	panel.add_child(password_field)
+	unlock.add_child(panel)
+	add_child(unlock)
+	tiles_dialog = ConfirmationDialog.new()
+	tiles_dialog.ok_button_text = "Use tile"
+	tile_list = ItemList.new()
+	tile_list.custom_minimum_size = Vector2(820,470)
+	tile_list.max_columns = 0
+	tile_list.fixed_column_width = 68
+	tile_list.fixed_icon_size = Vector2i(48,48)
+	tile_list.icon_mode = ItemList.ICON_MODE_TOP
+	tile_list.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tile_list.item_activated.connect(func(_i): tiles_dialog.hide(); _choose_tile())
+	tiles_dialog.confirmed.connect(_choose_tile)
+	tiles_dialog.add_child(tile_list)
+	add_child(tiles_dialog)
+
+func _assets() -> void:
+	if not session_key.is_empty():
+		_show_catalog()
+		return
+	var cached := FileAccess.file_exists(Bridge.local_assets().path_join("Catalog.zip"))
+	var help: Label = unlock.find_child("Details",true,false)
+	help.text = ("Open the encrypted ZIPs on this computer." if cached else "Download six encrypted ZIPs from GitHub (27 MB).") + "\nThe password stays on this computer for this session."
+	unlock.ok_button_text = "Unlock" if cached else "Download and unlock"
+	password_field.clear()
+	unlock.popup_centered(Vector2i(514,161))
+	password_field.grab_focus()
+
+func _unlock() -> void:
+	if password_field.text.is_empty():
+		report("Enter the Game Assets password to unlock the maps.",GOLD)
+		return
+	var path := Bridge.local_assets()
+	pending_key = password_field.text
+	password_field.clear()
+	downloading = not FileAccess.file_exists(path.path_join("Catalog.zip"))
+	start_scan(path,"")
+
+func clear_source() -> void:
+	session_key = ""
+	pending_key = ""
+	catalog_rom = ""
+	requested_rom = ""
+	available_maps.clear()
+	catalog_list.clear()
+	tile_list.clear()
+	art = null
+	rom = ""
+	forge.working_file = ""
+
+func clear_source_and_rebuild() -> void:
+	clear_source()
+	rebuild()
+	report("Game Assets locked.",BRAND)
+
+func _lock() -> void:
+	reset_project(Model.fresh(),"")
+	report("Game Assets locked. The encrypted ZIPs are available offline.",BRAND)
+
+func _palette(show_units := false) -> void:
+	if art==null or (show_units and unit_idx<0):
+		return
+	unit_palette = show_units
+	tile_list.clear()
+	tile_list.fixed_column_width = 172 if show_units else 68
+	tile_list.fixed_icon_size = Vector2i(68,68) if show_units else Vector2i(48,48)
+	tile_list.max_text_lines = 2 if show_units else 1
+	tiles_dialog.ok_button_text = "Set unit type" if show_units else "Use tile"
+	var seen := {}
+	if show_units:
+		seen = art.frames
+	else:
+		for t in map.tiles:
+			seen[t] = true
+	var ids := seen.keys()
+	ids.sort()
+	for t in ids:
+		var area: Rect2 = art.frames[t] if show_units else art.tile(t)
+		if not area.has_area():
+			continue
+		var icon := AtlasTexture.new()
+		icon.atlas = art.units if show_units else art.terrain
+		icon.region = area
+		var label := "%d   %s" % [t,art.labels[t]] if show_units else str(t)
+		var idx := tile_list.add_item(label,icon)
+		tile_list.set_item_metadata(idx,t)
+		if t==(map.units[unit_idx][2] if show_units else terrain_id):
+			tile_list.select(idx)
+	if show_units:
+		tiles_dialog.title = "Unit types   /   %d entries" % tile_list.item_count
+	else:
+		tiles_dialog.title = "%s   /   %d tiles used on this map" % [Atlas.ERA[map.tileset],tile_list.item_count]
+	tiles_dialog.popup_centered()
+	tile_list.ensure_current_is_visible()
+
+func _choose_tile() -> void:
+	var selected := tile_list.get_selected_items()
+	var name_key := "u2" if unit_palette else "tile"
+	if not selected.is_empty() and fields.has(name_key):
+		fields[name_key].value = tile_list.get_item_metadata(selected[0])
+	tile_list.clear()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		confirm(func(): get_tree().quit())
+
+func _exit_tree() -> void:
+	if worker.is_started():
+		worker.wait_to_finish()
+
+func confirm(callback: Callable) -> void:
+	if scanning:
+		report("Wait for the cartridge scan to finish.",GOLD)
+	elif dirty:
+		pending = callback
+		guard.popup_centered()
+	else:
+		callback.call()
+
+func report(message: String, tint := MUTED) -> void:
+	notice = message
+	hint_color = tint
+	queue_redraw()
+
+func style(color: Color, radius := 6) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(radius)
+	return box
+
+func put_button(label: String, x: int, y: int, w: int, callback: Callable, active := false, tall := 34) -> Button:
+	var node := Button.new()
+	node.text = label
+	node.position = Vector2(x,y)
+	node.size = Vector2(w,tall)
+	node.focus_mode = Control.FOCUS_NONE
+	node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	node.add_theme_font_size_override("font_size",14)
+	node.add_theme_color_override("font_color",INSET if active else WHITE)
+	node.add_theme_color_override("font_hover_color",INSET if active else WHITE)
+	node.add_theme_color_override("font_pressed_color",WHITE)
+	node.add_theme_stylebox_override("normal",style(BRAND if active else Color("273a4a")))
+	node.add_theme_stylebox_override("hover",style(BRAND.lightened(0.15) if active else Color("39556b")))
+	node.add_theme_stylebox_override("pressed",style(Color("33657a")))
+	node.pressed.connect(callback)
+	controls.add_child(node)
+	return node
+
+func put_spin(key: String, x: int, y: int, w: int, limits: Vector2i, value: int, callback: Callable) -> void:
+	var input := SpinBox.new()
+	input.position = Vector2(x,y)
+	input.size = Vector2(w,34)
+	input.min_value = limits.x
+	input.max_value = limits.y
+	input.value = value
+	input.update_on_text_changed = false
+	var field := input.get_line_edit()
+	field.add_theme_font_size_override("font_size",15)
+	field.add_theme_color_override("font_color",WHITE)
+	field.add_theme_stylebox_override("normal",style(INSET))
+	input.value_changed.connect(func(v): callback.call(int(v)))
+	fields[key] = input
+	controls.add_child(input)
+
+func rebuild() -> void:
+	for child in controls.get_children():
+		controls.remove_child(child)
+		child.queue_free()
+	fields.clear()
+	if scanning:
+		queue_redraw()
+		return
+	if sim != null:
+		put_button("Resume" if paused else "Pause",937,18,105,_pause)
+		put_button("Stop test   F5",1054,18,196,toggle_test,true)
+		put_button("Select all   F",25,155,161,select_all,true)
+		for k in range(1,4):
+			put_button(["","Q","W","E"][k]+"   "+str(project.types[k].name).left(11),1063,233+65*(k-1),191,train.bind(k))
+		put_button("Restart",1063,590,191,restart_test)
+	else:
+		put_button("New",220,18,65,func(): confirm(_new_project))
+		put_button("Open",293,18,72,func(): choose("open"))
+		put_button("Game Assets",373,18,106,_assets,true)
+		put_button("ROM",486,18,50,func(): choose("rom"))
+		put_button("Save patch" if map!=null else "Save",543,18,109,save)
+		put_button("Undo",665,18,68,history.bind(false))
+		put_button("Redo",741,18,68,history.bind(true))
+		put_button("Grid",817,18,60,_grid,grids)
+		if map == null:
+			put_button("Save as",889,18,94,func(): choose("save"))
+			put_button("Playtest   F5",1080,18,170,toggle_test,true)
+			if not session_key.is_empty():
+				put_button("Lock",992,18,78,clear_source_and_rebuild)
+			for i in 5:
+				put_button(Model.LABELS[i],54,147+i*42,135,set_brush.bind(i),brush==i)
+			for i in 4:
+				put_button(project.types[i].name,54,410+i*43,135,set_brush.bind(i+5),brush==i+5)
+			put_button("Blue",21,621,80,set_side.bind(0),brush_side==0)
+			put_button("Red",108,621,80,set_side.bind(1),brush_side==1)
+			for i in 5:
+				put_spin(Model.KEYS[i],1144,233+i*55,104,Vector2i(Model.MINIMA[i],Model.MAXIMA[i]),project.types[kind][Model.KEYS[i]],set_stat.bind(i))
+			var name_edit := LineEdit.new()
+			name_edit.position = Vector2(1061,159)
+			name_edit.size = Vector2(187,36)
+			name_edit.max_length = 16
+			name_edit.text = project.types[kind].name
+			name_edit.text_submitted.connect(func(_n): name_edit.release_focus())
+			name_edit.focus_exited.connect(func(): rename_kind(name_edit.text))
+			controls.add_child(name_edit)
+			put_button("Try CHK layers",1063,568,185,func(): confirm(_demo_chk))
+			put_button("Sample map",1063,611,185,func(): confirm(_sample))
+		else:
+			put_button("Load patch",891,18,114,func(): choose("patch"))
+			put_button("Save CHK copy",1014,18,142,func(): choose("copy"))
+			if not session_key.is_empty():
+				put_button("Lock",1164,18,85,func(): confirm(_lock))
+			elif not available_maps.is_empty():
+				put_button("Maps",1164,18,85,_show_catalog)
+			for i in 4:
+				var label: String = ["Terrain","Units","Locations","Fog"][i]
+				var layer_button := put_button(label,22,144+i*39,166,_map_mode.bind(label),layer==label)
+				layer_button.disabled = (i==2 and map.locations.is_empty()) or (i==3 and map.fog.is_empty())
+			if layer=="Terrain":
+				put_spin("tile",22,334,117 if art!=null else 165,Vector2i(0,65535),terrain_id,_set_tile)
+				if art!=null:
+					put_button("Tile palette",22,374,166,_palette,false,30)
+			elif layer=="Units" and art!=null and unit_idx>=0:
+				put_button("Choose unit type",22,336,166,_palette.bind(true))
+			elif layer=="Fog":
+				put_spin("fog",22,334,165,Vector2i(1,8),fog_player+1,func(v): fog_player = v-1; queue_redraw())
+			elif layer=="Locations":
+				put_spin("location",22,334,165,Vector2i(1,map.locations.size()),location_idx+1,func(v): location_idx = v-1; queue_redraw())
+			put_button("−",22,414,44,_zoom.bind(-1))
+			put_button("Fit",73,414,64,_fit)
+			put_button("+",144,414,44,_zoom.bind(1))
+			put_button("Edit in ChkForge",22,505,166,_start_forge,true)
+			put_button("Show copy",22,546,166,_reveal_forge).disabled = forge.working_file.is_empty()
+			put_button("Reload edits",22,587,166,_reload_forge).disabled = forge.working_file.is_empty()
+			put_button("Previous",1062,202,89,cycle_unit.bind(-1))
+			put_button("Next",1158,202,89,cycle_unit.bind(1))
+			if unit_idx >= 0:
+				var limits := [map.width*32-1,map.height*32-1,65535,11]
+				for i in 4:
+					put_spin("u"+str(i),1136,276+i*52,112,Vector2i(0,limits[i]),map.units[unit_idx][i],set_unit_field.bind(i))
+				put_button("Center unit",1062,498,185,_center)
+	queue_redraw()
+
+func _grid() -> void:
+	grids = not grids
+	rebuild()
+
+func _new_project() -> void:
+	reset_project(Model.fresh(false),"")
+
+func _sample() -> void:
+	reset_project(Model.fresh(),"")
+
+func reset_project(data: Dictionary, path: String) -> void:
+	project = data
+	project_path = path
+	map = null
+	clear_source()
+	brush = 0
+	kind = 1
+	offset = Vector2i.ZERO
+	cell_size = 25
+	reset_history()
+	report("Standalone project ready. Select a unit brush to edit its stats.",BRAND)
+
+func reset_history() -> void:
+	sim = null
+	undo.clear()
+	redo.clear()
+	stroke = {}
+	dragging = false
+	dirty = false
+	rebuild()
+
+func snapshot() -> Dictionary:
+	return map.current() if map!=null else project.duplicate(true)
+
+func record(before: Dictionary) -> void:
+	if before.is_empty() or before == snapshot():
+		return
+	undo.append(before)
+	if undo.size()>40:
+		undo.pop_front()
+	redo.clear()
+	dirty = true
+	queue_redraw()
+
+func history(forward: bool) -> void:
+	if sim!=null or scanning:
+		return
+	var src: Array = redo if forward else undo
+	var dst: Array = undo if forward else redo
+	if src.is_empty():
+		report("Nothing to redo." if forward else "Nothing to undo.")
+		return
+	dst.append(snapshot())
+	var value: Dictionary = src.pop_back()
+	if map!=null:
+		map.restore(value)
+	else:
+		project = value
+	dirty = true
+	rebuild()
+	report("Edit restored." if forward else "Edit undone.",BRAND)
+
+func set_brush(v: int) -> void:
+	brush = v
+	if brush>=5:
+		kind = brush-5
+	rebuild()
+	report("Left-click to place. Right-click to remove." if v>=5 else "Drag to paint. Right-click to erase.")
+
+func set_side(v: int) -> void:
+	brush_side = v
+	rebuild()
+
+func set_stat(value: int, index: int) -> void:
+	var before := snapshot()
+	project.types[kind][Model.KEYS[index]] = value
+	record(before)
+
+func rename_kind(txt: String) -> void:
+	var name_text := txt.strip_edges()
+	if name_text.is_empty() or name_text==project.types[kind].name:
+		return
+	var before := snapshot()
+	project.types[kind].name = name_text
+	record(before)
+	call_deferred("rebuild")
+
+func _map_mode(mode: String) -> void:
+	layer = mode
+	rebuild()
+	match layer:
+		"Terrain": report("Right-click to sample a tile. Drag to paint.")
+		"Units": report("Select a unit. Right-click a tile to move the selected unit.")
+		"Locations": report("Choose a slot and drag to set its bounds. Location 64 stays untouched.")
+		"Fog": report("Paint fog for one player. Right-click to clear it.")
+
+func _set_tile(v: int) -> void:
+	terrain_id = v
+	queue_redraw()
+
+func set_unit_field(v: int, index: int) -> void:
+	if map == null or unit_idx < 0:
+		return
+	var before := snapshot()
+	map.units[unit_idx][index] = v
+	record(before)
+
+func cycle_unit(direction: int) -> void:
+	if map.units.is_empty():
+		return
+	unit_idx = posmod(unit_idx+direction,map.units.size())
+	layer = "Units"
+	_center()
+	rebuild()
+
+func _center() -> void:
+	var u: Array = map.units[unit_idx]
+	offset = Vector2i(int(u[0])/32,int(u[1])/32) - visible_cells()/2
+	clamp_offset()
+	queue_redraw()
+
+func visible_cells() -> Vector2i:
+	return Vector2i(MAP_SIZE/float(cell_size))
+
+func clamp_offset() -> void:
+	if map == null:
+		offset = Vector2i.ZERO
+		return
+	offset = offset.clamp(Vector2i.ZERO,(Vector2i(map.width,map.height)-visible_cells()).max(Vector2i.ZERO))
+
+func _zoom(dir: int) -> void:
+	var anchor := hover if inside(hover) else offset + visible_cells()/2
+	var old := cell_size
+	cell_size = clampi(cell_size+dir*maxi(1,cell_size/4),2,50)
+	offset = anchor - Vector2i(Vector2(anchor-offset)*float(old)/cell_size)
+	clamp_offset()
+	queue_redraw()
+
+func _fit() -> void:
+	cell_size = clampi(floori(minf(800.0/map.width,550.0/map.height)),2,40)
+	offset = Vector2i.ZERO
+	queue_redraw()
+
+func choose(mode: String) -> void:
+	if scanning or sim!=null:
+		return
+	action = mode
+	var saving := mode in ["save","delta","copy"]
+	dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
+	dialog.clear_filters()
+	dialog.current_file = ""
+	match mode:
+		"forge":
+			dialog.title = "Choose the trusted ChkForge executable to launch"
+			dialog.add_filter("*.exe" if OS.get_name()=="Windows" else "*","ChkForge")
+		"open":
+			dialog.title = "Open project or raw scenario"
+			dialog.add_filter("*.lorewars,*.chk","lorewars projects and CHK maps")
+		"rom":
+			dialog.title = "Open StarCraft 64 USA cartridge"
+			dialog.add_filter("*.z64,*.n64,*.v64,*.zip","Nintendo 64 images or ZIP")
+		"save":
+			dialog.title = "Save standalone project"
+			dialog.add_filter("*.lorewars","lorewars project")
+			dialog.current_file = project.name.validate_filename()+".lorewars"
+		"delta","patch":
+			dialog.title = "Save edits in a new patch" if saving else "Load a patch for this map"
+			dialog.add_filter("*.lwpatch","lorewars changes")
+			if saving:
+				dialog.current_file = "edits.lwpatch"
+		"copy":
+			dialog.title = "Write a new private CHK copy"
+			dialog.add_filter("*.chk","Raw scenario")
+			dialog.current_file = "edited.chk"
+	dialog.popup_centered(Vector2i(860,540))
+
+func save() -> void:
+	if sim!=null or scanning:
+		return
+	if map != null:
+		choose("delta")
+	elif project_path.is_empty():
+		choose("save")
+	else:
+		save_project(project_path)
+
+func save_project(path: String) -> void:
+	if Model.write_project(path,project):
+		project_path = path
+		dirty = false
+		report("Saved "+path.get_file(),BRAND)
+	else:
+		report("Project could not be saved. Check the extension and folder permissions.",RED)
+
+func _file_chosen(path: String) -> void:
+	match action:
+		"forge": _launch_forge(path)
+		"save": save_project(path)
+		"delta","copy":
+			if map.save_as(path,action=="copy"):
+				dirty = false
+				report("Saved "+path.get_file()+". Original unchanged.",BRAND)
+			else:
+				report("Use a new filename and a writable folder. Existing files are protected.",RED)
+		"patch": confirm(_load_patch.bind(path))
+		"rom": confirm(start_scan.bind(path,""))
+		"open": confirm(load_file.bind(path))
+
+func _drop(paths: PackedStringArray) -> void:
+	if paths.is_empty() or scanning or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+		return
+	match paths[0].get_extension().to_lower():
+		"z64","v64","n64","zip": confirm(start_scan.bind(paths[0],""))
+		"lorewars","chk": confirm(load_file.bind(paths[0]))
+		"lwpatch":
+			if map!=null:
+				confirm(_load_patch.bind(paths[0]))
+		_: report("Drop a ROM or its ZIP, raw CHK map or lorewars project.",GOLD)
+
+func load_file(path: String) -> void:
+	if path.get_extension().to_lower()=="chk":
+		var file := FileAccess.open(path,FileAccess.READ)
+		if file == null or file.get_length() > Scenario.MAX_FILE:
+			report("Map could not be read or exceeds 8 MiB.",RED)
+			return
+		if open_scenario(file.get_buffer(file.get_length()),path.get_file(),""):
+			clear_source()
+			rebuild()
+		return
+	if path.get_extension().to_lower() != "lorewars":
+		report("Choose a .lorewars or .chk file.",RED)
+		return
+	var p := Model.read_project(path)
+	if p.is_empty():
+		report("Invalid project. The active draft is unchanged.",RED)
+		return
+	reset_project(p,path)
+
+func _load_patch(path: String) -> void:
+	var file := FileAccess.open(path,FileAccess.READ)
+	if file==null or file.get_length()>8*1024*1024:
+		report("Cannot open this patch.",RED)
+		return
+	var before := snapshot()
+	if map.apply_changes(JSON.parse_string(file.get_as_text())):
+		record(before)
+		rebuild()
+		report("Patch applied to the source map. Undo restores your previous draft.",BRAND)
+	else:
+		report("Patch rejected. Check the source map, archive entry and patch data.",RED)
+
+func open_scenario(data: PackedByteArray, display_name: String, entry: String) -> bool:
+	var candidate := Scenario.new()
+	var problem := candidate.load_data(data,display_name,entry)
+	if not problem.is_empty():
+		report(problem,RED)
+		return false
+	map = candidate
+	art = null
+	tile_list.clear()
+	hover = Vector2i(-1,-1)
+	unit_idx = 0 if not map.units.is_empty() else -1
+	terrain_id = map.tiles[0]
+	layer = "Terrain"
+	location_idx = 0
+	forge.working_file = ""
+	_fit()
+	reset_history()
+	report("Tile IDs are shown in false color. Right-click to sample, drag to paint.",BRAND)
+	return true
+
+var requested_rom := ""
+var requested_id := ""
+var catalog_rom := ""
+
+func start_scan(path: String, member: String) -> void:
+	if scanning:
+		return
+	requested_rom = path
+	requested_id = member
+	var key := pending_key if member.is_empty() else session_key
+	if downloading:
+		key = ""
+	var result := worker.start(Bridge.run.bind(path,member,Bridge.script_path(),key,downloading))
+	if result!=OK:
+		pending_key = ""
+		downloading = false
+		report("Could not start the resource reader.",RED)
+		return
+	scanning = true
+	rebuild()
+	if downloading:
+		report("Downloading encrypted Game Assets from GitHub…",GOLD)
+	elif not key.is_empty():
+		report("Verifying Game Assets and reading the encrypted ZIPs locally…",GOLD)
+	else:
+		report("Reading cartridge locally with StarCraft64-recomp…",GOLD)
+
+func finish_scan(result: Dictionary) -> void:
+	scanning = false
+	rebuild()
+	downloading = false
+	if result.has("error"):
+		pending_key = ""
+		report(result.error,RED)
+		return
+	if result.get("installed",false):
+		start_scan(requested_rom,"")
+		return
+	if requested_id.is_empty():
+		if result.get("maps",[]).is_empty():
+			report("No editable CHK maps were recognized in this revision.",GOLD)
+			return
+		session_key = pending_key
+		pending_key = ""
+		available_maps = result.maps
+		picker.title = "Game Assets   /   Choose a scenario" if not session_key.is_empty() else "StarCraft 64   /   Choose a scenario"
+		catalog_rom = requested_rom
+		picker_info.text = "%d maps   ·   %d archive entries   ·   %d unsupported candidates" % [available_maps.size(),result.resources,result.skipped]
+		report("Game Assets unlocked. Select a map." if not session_key.is_empty() else "Verified USA cartridge. Choose a map to start editing.",BRAND)
+		rebuild()
+		_show_catalog()
+	else:
+		var bytes := Marshalls.base64_to_raw(result.payload)
+		if Scenario.fingerprint(bytes)!=result.map.sha256 or result.map.id != requested_id:
+			report("Resource verification failed.",RED)
+			return
+		var atlas := Atlas.new()
+		if not atlas.decode(result.get("art",{})):
+			report("Could not read terrain or sprites. The current draft is unchanged.",RED)
+			return
+		if open_scenario(bytes,display_map(result.map),requested_id):
+			rom = requested_rom
+			art = atlas
+			grids = false
+			rebuild()
+			report("Right-click to sample terrain, drag to paint, or choose a tile from the palette.",BRAND)
+
+func display_map(item: Dictionary) -> String:
+	return item.title if not item.title.is_empty() else "Map "+item.id
+
+func _show_catalog() -> void:
+	catalog_list.clear()
+	for item in available_maps:
+		catalog_list.add_item("%s     %s     ·     %s     ·     %d × %d     ·     %d units" % [item.id,display_map(item),Atlas.ERA[int(item.tileset)],item.width,item.height,item.units])
+	if not available_maps.is_empty():
+		catalog_list.select(0)
+		picker.popup_centered()
+
+func _open_member() -> void:
+	var selection := catalog_list.get_selected_items()
+	if selection.is_empty():
+		return
+	confirm(start_scan.bind(catalog_rom,available_maps[selection[0]].id))
+
+func restart_test() -> void:
+	sim = Battle.new(project)
+	paused = false
+	timer = 0.0
+	rebuild()
+	report("Drag-select vehicles and right-click to move or attack. Destroy the red outpost.",BRAND)
+
+func toggle_test() -> void:
+	if map!=null:
+		report("This map is a cartridge scenario. Native mission playback is not connected.",GOLD)
+		return
+	if sim != null:
+		sim = null
+		dragging = false
+		rebuild()
+		report("Playtest stopped. Your map and stats are unchanged.",BRAND)
+		return
+	var teams := [false,false]
+	for unit in project.units:
+		if unit[0]==0:
+			teams[unit[1]]=true
+	if not (teams[0] and teams[1]):
+		report("Place an outpost for each team first.",RED)
+		return
+	restart_test()
+
+func _pause() -> void:
+	paused = not paused
+	rebuild()
+
+func train(k: int) -> void:
+	if paused or sim.winner>=0:
+		return
+	if sim.produce(0,k):
+		report("Deployed "+project.types[k].name+".",BRAND)
+	else:
+		report("Check your ore balance and leave an empty tile beside the outpost.",GOLD)
+
+func select_all() -> void:
+	sim.selected.clear()
+	for i in sim.actors.size():
+		var a = sim.actors[i]
+		if a.hp>0 and a.team==0 and a.type!=0:
+			sim.selected.append(i)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	if scanning and not worker.is_alive():
+		finish_scan(worker.wait_to_finish())
+	if sim != null and not paused and sim.winner<0:
+		timer += minf(delta,0.25)
+		while timer >= 0.10:
+			timer -= 0.10
+			sim.step()
+			if sim.winner>=0:
+				report("Blue wins. Press F5 to return to the editor." if sim.winner==0 else "Red wins. Press F5 to edit or restart the test.",GOLD)
+			queue_redraw()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+		return
+	if event.keycode == KEY_F5:
+		toggle_test()
+	elif sim!=null:
+		match event.keycode:
+			KEY_SPACE: _pause()
+			KEY_F: select_all()
+			KEY_Q: train(1)
+			KEY_W: train(2)
+			KEY_E: train(3)
+			KEY_ESCAPE: toggle_test()
+	elif event.ctrl_pressed or event.meta_pressed:
+		match event.keycode:
+			KEY_Z: history(event.shift_pressed)
+			KEY_Y: history(true)
+			KEY_S: save()
+			KEY_O: choose("open")
+			KEY_N: confirm(_new_project)
+	elif event.keycode == KEY_G:
+		_grid()
+
+func inside(p: Vector2i) -> bool:
+	return Model.in_bounds(p) if map==null else p.x>=0 and p.y>=0 and p.x<map.width and p.y<map.height
+
+func cursor_cell(pos: Vector2) -> Vector2i:
+	if not GRID.has_point(pos):
+		return Vector2i(-1,-1)
+	var rel := Vector2i((pos-MAP_ORIGIN)/float(cell_size))
+	if rel.x>=visible_cells().x or rel.y>=visible_cells().y:
+		return Vector2i(-1,-1)
+	return offset+rel
+
+func _gui_input(event: InputEvent) -> void:
+	if scanning or not event is InputEventMouse:
+		return
+	hover = cursor_cell(event.position)
+	if event is InputEventMouseMotion:
+		if drag_camera:
+			offset = pan_base - Vector2i((event.position-pan_from)/float(cell_size))
+			clamp_offset()
+		elif dragging and sim==null and inside(hover):
+			if map==null:
+				Model.paint(project,hover,brush,brush_side,event.button_mask & MOUSE_BUTTON_MASK_RIGHT != 0)
+			elif layer=="Terrain":
+				map.tiles[hover.x+hover.y*map.width] = terrain_id
+			elif layer=="Locations" or layer=="Fog":
+				paint_special(hover)
+		queue_redraw()
+	if not event is InputEventMouseButton:
+		return
+	if not event.pressed:
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			drag_camera = false
+		if dragging and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+			dragging = false
+			if sim!=null:
+				_select_box(hover if inside(hover) else drag_from)
+			else:
+				record(stroke)
+				stroke = {}
+		queue_redraw()
+		return
+	if map!=null and GRID.has_point(event.position):
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			drag_camera = true
+			pan_from = event.position
+			pan_base = offset
+			return
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
+			return
+	if not inside(hover) or event.button_index not in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
+		return
+	var right: bool = event.button_index==MOUSE_BUTTON_RIGHT
+	if sim!=null:
+		if right:
+			sim.command(hover.x+hover.y*Model.W)
+		else:
+			dragging = true
+			drag_from = hover
+	elif map!=null:
+		if layer=="Terrain" and right:
+			terrain_id = map.tiles[hover.y*map.width+hover.x]
+			fields.tile.value = terrain_id
+		elif layer=="Terrain":
+			stroke = snapshot()
+			dragging = true
+			map.tiles[hover.y*map.width+hover.x] = terrain_id
+		elif layer=="Locations" or layer=="Fog":
+			stroke = snapshot()
+			dragging = true
+			drag_from = hover
+			erase_fog = right
+			paint_special(hover)
+		elif right and unit_idx>=0:
+			var before := snapshot()
+			map.units[unit_idx][0] = hover.x*32+16
+			map.units[unit_idx][1] = hover.y*32+16
+			record(before)
+			rebuild()
+		else:
+			for i in map.units.size():
+				var u: Array = map.units[i]
+				if Vector2i(int(u[0])/32,int(u[1])/32)==hover:
+					unit_idx = i
+					rebuild()
+					break
+	else:
+		stroke = snapshot()
+		dragging = true
+		Model.paint(project,hover,brush,brush_side,right)
+	queue_redraw()
+
+func _select_box(to: Vector2i) -> void:
+	var a := drag_from.min(to)
+	var b := drag_from.max(to)
+	sim.selected.clear()
+	for i in sim.actors.size():
+		var u = sim.actors[i]
+		var p := Battle.point(u.cell)
+		if u.hp>0 and u.team==0 and u.type>0 and p.x>=a.x and p.x<=b.x and p.y>=a.y and p.y<=b.y:
+			sim.selected.append(i)
+
+func paint_special(cell: Vector2i) -> void:
+	if layer=="Fog" and not map.fog.is_empty():
+		var i: int = cell.y * map.width + cell.x
+		var bit := 1 << fog_player
+		map.fog[i] = (map.fog[i] & (255 ^ bit)) if erase_fog else (map.fog[i] | bit)
+	elif layer=="Locations" and not map.locations.is_empty():
+		if location_idx==63:
+			report("Location 64 is reserved for Anywhere.",GOLD)
+			return
+		var start := drag_from.min(cell)*32
+		var end := (drag_from.max(cell)+Vector2i.ONE)*32
+		map.locations[location_idx] = [start.x,start.y,end.x,end.y]
+	queue_redraw()
+
+func _start_forge() -> void:
+	if forge.launcher.is_empty() or Input.is_key_pressed(KEY_SHIFT):
+		choose("forge")
+	else:
+		_launch_forge(forge.launcher)
+
+func _launch_forge(path: String) -> void:
+	var error := forge.prepare(map)
+	if error.is_empty():
+		error = forge.launch(path)
+	rebuild()
+	if not error.is_empty():
+		report(error,RED)
+	else:
+		report("Stock ChkForge ignores launch arguments. Click Show copy, drag the CHK into ChkForge, save, then Reload edits.",GOLD)
+
+func _reveal_forge() -> void:
+	if OS.shell_show_in_file_manager(forge.working_file)!=OK:
+		report(forge.working_file,GOLD)
+
+func _reload_forge() -> void:
+	if forge.working_file.is_empty():
+		return
+	var packet := forge.receive()
+	if packet.has("error"):
+		report(packet.error,GOLD)
+		return
+	if Scenario.fingerprint(map.encode())!=forge.before:
+		report("Your local edits changed too. Save them and open the ChkForge copy separately.",GOLD)
+		return
+	var candidate = packet.map
+	if candidate.width != map.width or candidate.height != map.height or candidate.tileset != map.tileset:
+		report("Map dimensions or tileset changed. Open the working copy as a new project.",GOLD)
+		return
+	# Accept a merge only when the supported fields reproduce the whole
+	# returned file. Never discard opaque sections changed in ChkForge.
+	if candidate.units.size()!=map.units.size() or candidate.locations.size()!=map.locations.size() or candidate.fog.size()!=map.fog.size():
+		report("Section sizes changed. Use Open on the ChkForge copy to retain every section.",GOLD)
+		return
+	var before := snapshot()
+	map.restore(candidate.current())
+	var delta: Dictionary = map.changes()
+	if map.encode()!=candidate.source or not map.apply_changes(delta):
+		map.restore(before)
+		report("Additional sections changed. Open the ChkForge copy directly to preserve those edits.",GOLD)
+		return
+	record(before)
+	forge.before = candidate.digest
+	rebuild()
+	report("Imported ChkForge edits. Undo restores the prior map.",BRAND)
+
+func _demo_chk() -> void:
+	clear_source()
+	open_scenario(preload("res://example.gd").make(),"Dry Run  /  editor fixture","")
+
+func txt(label: String, x: float, y: float, size := 14, tint := WHITE, width := -1) -> void:
+	draw_string(ThemeDB.fallback_font,Vector2(x,y),label,HORIZONTAL_ALIGNMENT_LEFT,width,size,tint)
+
+func box(x: float,y: float,w: float,h: float,c: Color) -> void:
+	draw_rect(Rect2(x,y,w,h),c)
+
+func poly(origin: Vector2, vertices: Array, color: Color, factor := 1.0) -> void:
+	var points := PackedVector2Array()
+	for v in vertices:
+		points.append(origin + Vector2(v[0],v[1])*factor)
+	draw_colored_polygon(points,color)
+
+func _draw() -> void:
+	box(0,0,1280,760,INSET)
+	box(0,0,1280,70,PANEL)
+	box(0,70,1280,1,LINE)
+	box(0,71,207,640,PANEL)
+	box(1041,71,239,640,PANEL)
+	box(0,711,1280,49,PANEL)
+	box(0,711,1280,1,LINE)
+	poly(Vector2(21,18),[[0,0],[8,0],[8,24],[28,24],[22,32],[0,32]],BRAND)
+	poly(Vector2(21,18),[[13,0],[30,0],[24,8],[13,8]],GOLD)
+	txt("lorewars",65,44,26,WHITE)
+	var name_text := str(project.name) if map==null else str(map.title)
+	txt(name_text+("  *" if dirty else ""),226,111,21,WHITE,417)
+	var mode := "STANDALONE   /   32 × 22"
+	if sim!=null:
+		mode = "STANDALONE   /   PLAYTEST"
+	elif map!=null:
+		mode = ("SC64   /   "+map.member if not map.member.is_empty() else "RAW CHK")+"    /    %d × %d" % [map.width,map.height]
+	txt(mode,675,110,13,BRAND,351)
+	if sim!=null:
+		_draw_test_tools()
+	elif map==null:
+		_draw_standalone_tools()
+	else:
+		_draw_map_tools()
+	draw_rect(GRID.grow(3),LINE,false,2)
+	box(226,135,800,550,Color("0c161d"))
+	_draw_board()
+	if scanning:
+		box(0,0,1280,711,Color(0.025,0.06,0.09,0.88))
+		txt("Loading resources",490,342,27,BRAND)
+		txt("Fetching encrypted archives…" if downloading else "Checking the archive and reading scenarios…",454,379,16,WHITE)
+	txt(notice,22,741,14,hint_color,1030)
+	if inside(hover):
+		var info := "%d, %d" % [hover.x,hover.y]
+		if map!=null:
+			info += "   ·   tile %d" % map.tiles[hover.y*map.width+hover.x]
+		txt(info,1070,741,14,BRAND,204)
+
+func _draw_standalone_tools() -> void:
+	txt("TERRAIN",23,115,13,MUTED)
+	for i in 5:
+		tile_icon(i,Vector2(30,164+i*42),10)
+	txt("UNITS & BUILDINGS",23,390,13,MUTED)
+	for i in 4:
+		token(Vector2(31,427+i*43),i,brush_side,0.77)
+	txt("TEAM",23,605,13,MUTED)
+	txt("TYPE PROPERTIES",1063,115,13,MUTED)
+	txt("Shared by both teams",1063,140,14,WHITE)
+	for i in 5:
+		txt(["Health","Damage","Range","Delay","Ore cost"][i],1062,256+i*55,14,WHITE)
+	txt("Range in tiles",1063,525,13,MUTED)
+	txt("Delay in 0.1 s ticks",1063,546,13,MUTED)
+	txt("F5    Test or return",1063,680,14,GOLD)
+
+func _draw_test_tools() -> void:
+	txt("COMMAND",22,115,13,MUTED)
+	txt("%d selected" % sim.selected.size(),23,223,17,BLUE)
+	txt("Right-click",22,285,16,WHITE)
+	txt("Move or focus fire",22,307,14,MUTED)
+	txt("Drag",22,358,16,WHITE)
+	txt("Select vehicles",22,380,14,MUTED)
+	txt("Hold ore tiles",22,431,16,GOLD)
+	txt("Earn extra income",22,453,14,MUTED)
+	txt("Space",22,504,16,WHITE)
+	txt("Pause or resume",22,526,14,MUTED)
+	txt("OUTPOST",1063,115,13,MUTED)
+	txt("%d ore" % sim.credits[0],1063,162,28,GOLD)
+	txt("Train a vehicle",1063,201,15,WHITE)
+	for i in 3:
+		txt("%d ore" % project.types[i+1].cost,1064,285+i*65,13,MUTED)
+	txt("Elapsed   %d s" % (sim.tick/10),1063,492,16,WHITE)
+	if sim.winner>=0:
+		txt("Blue wins" if sim.winner==0 else "Red wins",1063,536,22,BRAND if sim.winner==0 else RED)
+	elif paused:
+		txt("Paused",1063,536,22,GOLD)
+
+func _draw_map_tools() -> void:
+	txt("MAP LAYERS",22,115,13,MUTED)
+	txt({"Terrain":"Tile ID","Units":"Pick a unit on the map","Fog":"Player number","Locations":"Location number"}[layer],22,323,14,WHITE)
+	if art!=null and layer=="Terrain":
+		var area: Rect2 = art.tile(terrain_id)
+		if area.has_area():
+			draw_texture_rect_region(art.terrain,Rect2(151,334,34,34),area)
+	else:
+		txt("Zoom",22,396,14,MUTED)
+	txt("Middle-drag to pan",22,473,13,MUTED)
+	txt("Private working copy",22,654,13,MUTED)
+	txt("ChkForge needs PC data",22,674,13,GOLD)
+	txt("UNIT PROPERTIES",1063,115,13,MUTED)
+	txt("No units" if unit_idx<0 else "Record %d of %d" % [unit_idx+1,map.units.size()],1063,166,18,WHITE)
+	if unit_idx>=0:
+		var type_id: int = map.units[unit_idx][2]
+		if art!=null and type_id<art.labels.size():
+			txt(art.labels[type_id],1063,189,14,BRAND,190)
+		for i in 4:
+			txt(["X  px","Y  px","Type ID","Owner"][i],1063,299+i*52,14,WHITE)
+		txt("Owner IDs run from 0 to 11.",1063,562,13,MUTED)
+	txt("Tileset %d   ·   %d locations" % [map.tileset,map.locations.size()],1063,612,13,MUTED)
+	if art!=null:
+		txt(Atlas.ERA[map.tileset],1063,644,16,BRAND)
+		txt("Game Assets   /   Unlocked" if not session_key.is_empty() else "StarCraft 64   /   Local ROM",1063,666,13,MUTED)
+	else:
+		txt("Tile colors show IDs.",1063,644,14,GOLD)
+		txt("Open Game Assets for art.",1063,666,13,MUTED)
+
+func tile_icon(t: int, center: Vector2, r: int) -> void:
+	box(center.x-r,center.y-r,r*2,r*2,FIELD[t])
+	if t==1:
+		draw_line(center-Vector2(r*0.6,0),center+Vector2(r*0.6,0),Color("7cbfc9"),2)
+	elif t==4:
+		poly(center,[[-5,2],[-1,-6],[4,-2],[3,4]],GOLD)
+	elif t==2:
+		poly(center,[[-8,5],[-2,-6],[7,5]],Color("b6bda8"))
+
+func token(c: Vector2,k: int,side: int,s: float) -> void:
+	var base := BLUE if side==0 else RED
+	var ink := Color("152731")
+	var frost := base.lightened(0.38)
+	draw_circle(c+Vector2(1,3)*s,11*s,Color(0.03,0.11,0.12,0.43))
+	if k==0:
+		poly(c,[[-14,-7],[-6,-14],[7,-14],[14,-7],[14,9],[6,14],[-7,14],[-14,8]],ink,s)
+		poly(c,[[-11,-6],[-6,-11],[6,-11],[11,-6],[11,6],[6,11],[-6,11],[-11,6]],base,s)
+		draw_circle(c,7*s,ink)
+		draw_circle(c,4*s,frost)
+		for v in [Vector2(-11,-11),Vector2(11,-11),Vector2(-11,11),Vector2(11,11)]:
+			draw_circle(c+v*s,3*s,ink)
+			draw_circle(c+v*s,1.5*s,GOLD)
+	elif k==3:
+		poly(c,[[-12,11],[-7,-5],[0,-14],[7,-5],[12,11],[0,6]],ink,s)
+		poly(c,[[-10,8],[-6,-4],[0,-11],[6,-4],[10,8],[0,3]],base,s)
+		poly(c,[[-3,1],[0,-7],[3,1],[0,5]],ink,s)
+		draw_circle(c+Vector2(0,6*s),2*s,GOLD)
+	else:
+		var radius := 10 if k==2 else 8
+		poly(c,[[-radius,-8],[radius,-8],[radius,8],[-radius,8]],ink,s)
+		for d in [-1,1]:
+			draw_line(c+Vector2(-radius+1,d*6)*s,c+Vector2(radius-1,d*6)*s,base.darkened(0.28),3*s)
+		draw_circle(c,6*s,base)
+		var muzzle := c+Vector2(13 if side==0 else -13,0)*s
+		draw_line(c,muzzle,ink,5*s)
+		draw_line(c,muzzle,frost,2*s)
+		draw_circle(c,3*s,ink)
+
+func _draw_board() -> void:
+	var dims := Vector2i(Model.W,Model.H) if map==null else Vector2i(map.width,map.height)
+	var vis := visible_cells().min(dims-offset)
+	var start := MAP_ORIGIN
+	var side := float(cell_size)
+	for y in vis.y:
+		for x in vis.x:
+			var index := (y+offset.y)*dims.x+x+offset.x
+			var p := start+Vector2(x,y)*side
+			var t: int = project.tiles[index] if map==null else map.tiles[index]
+			var noise := (index*4937+index*index*19)%31
+			var bounds := Rect2(p,Vector2.ONE*side)
+			if map==null:
+				draw_rect(bounds,FIELD[t].darkened(float(noise)/440))
+			else:
+				var area: Rect2 = art.tile(t) if art!=null else Rect2()
+				if area.has_area():
+					draw_texture_rect_region(art.terrain,bounds,area)
+				else:
+					var group := t/16
+					draw_rect(bounds,Color.from_hsv(fposmod(group*0.271+0.22,1.0),0.34+float(group%3)*0.07,0.43+(t%16)*0.012))
+				if layer=="Fog" and map.fog[index] & (1<<fog_player):
+					draw_rect(bounds,Color(0,0,0,0.64))
+			if map==null:
+				var c := p+Vector2.ONE*(side*0.5)
+				match t:
+					0:
+						if noise%3==0:
+							draw_line(c+Vector2(-4,5),c+Vector2(-2,1),Color("80a773"),1.5)
+							draw_line(c+Vector2(0,4),c+Vector2(2,2),Color("90b884"),1)
+					1:
+						draw_line(c+Vector2(-7,noise%5-4),c+Vector2(5,noise%5-4),Color("548ca1"),1.5)
+						if x>0 and project.tiles[index-1]==0:
+							box(p.x,p.y,3,25,Color("96b48a"))
+						if x<31 and project.tiles[index+1]==0:
+							box(p.x+22,p.y,3,25,Color("96b48a"))
+					2:
+						poly(c,[[-11,6],[-6,-8],[5,-10],[11,1],[6,10],[-5,9]],Color("414f4c"))
+						poly(c,[[-11,1],[-6,-9],[5,-11],[10,0],[1,5]],Color("9aa18b"))
+					3:
+						for stripe in 3:
+							box(p.x+stripe*8,p.y,2,25,Color("795d41"))
+						box(p.x,p.y,25,2,GOLD)
+					4:
+						for z in 3:
+							var base := c+Vector2(z*6-6,3 if z!=1 else -2)
+							poly(base,[[-4,2],[-1,-8],[4,-3],[3,4],[0,7]],GOLD)
+							poly(base,[[0,7],[0,-6],[4,-3],[3,4]],Color("bf8443"))
+	if grids and cell_size>=6:
+		for i in vis.x+1:
+			draw_line(start+Vector2(i*side,0),start+Vector2(i*side,vis.y*side),Color(0.02,0.08,0.11,0.2))
+		for i in vis.y+1:
+			draw_line(start+Vector2(0,i*side),start+Vector2(vis.x*side,i*side),Color(0.02,0.08,0.11,0.2))
+	if map!=null:
+		if layer=="Locations":
+			for i in map.locations.size():
+				var row: Array = map.locations[i]
+				var a := Vector2(row[0],row[1])/32.0
+				var b := Vector2(row[2],row[3])/32.0
+				var rect := Rect2(start+(a-Vector2(offset))*side,(b-a)*side).abs().intersection(GRID)
+				if not rect.has_area() or i==63:
+					continue
+				var tint := GOLD if i==location_idx else BLUE
+				draw_rect(rect,Color(tint,0.20))
+				draw_rect(rect,tint,false,2)
+				if rect.size.y>18:
+					txt(str(i+1),rect.position.x+4,rect.position.y+16,12,WHITE)
+		for i in map.units.size():
+			var u: Array = map.units[i]
+			var c := start+(Vector2(u[0],u[1])/32.0-Vector2(offset))*side
+			if not GRID.has_point(c):
+				continue
+			var r := clampf(side*0.36,1.6,12)
+			var tint: Color = [RED,BLUE,BRAND,Color("cd78eb"),Color("ff993b"),Color("a07558"),WHITE,GOLD,Color("66ed73"),Color("dfddaa"),Color("68d8ef"),MUTED][clampi(u[3],0,11)]
+			if art!=null and art.frames.has(u[2]):
+				var src: Rect2 = art.frames[u[2]]
+				var scale_by := side/16.0
+				var dst := Rect2((c-src.size*scale_by*0.5).round(),src.size*scale_by)
+				var visible_dst := dst.intersection(GRID)
+				var clipped := Rect2(src.position+(visible_dst.position-dst.position)/scale_by,visible_dst.size/scale_by)
+				draw_texture_rect_region(art.units,visible_dst,clipped)
+				if layer=="Units":
+					draw_arc(c,r+1,0,TAU,20,tint,1.5)
+			else:
+				draw_circle(c,r+1.5,INSET)
+				draw_circle(c,r,tint)
+				if cell_size>=28:
+					txt(str(u[2]),c.x-6,c.y+4,10,INSET)
+			if i==unit_idx and layer=="Units":
+				draw_arc(c,r+4,0,TAU,20,WHITE,2)
+	elif sim==null:
+		for a in project.units:
+			token(start+(Vector2(a[2],a[3])+Vector2(0.5,0.5))*side,a[0],a[1],1.0)
+	else:
+		for i in sim.actors.size():
+			var a = sim.actors[i]
+			if a.hp<=0:
+				continue
+			var c := start+Vector2(Battle.point(a.cell))*side+Vector2(12.5,12.5)
+			if i in sim.selected:
+				draw_arc(c,14,0,TAU,24,BRAND,2)
+			token(c,a.type,a.team,0.92)
+			box(c.x-10,c.y-15,20,3,INSET)
+			box(c.x-10,c.y-15,20.0*a.hp/project.types[a.type].hp,3,BRAND if a.team==0 else RED)
+			if a.flash>0:
+				draw_line(c,start+(Vector2(Battle.point(a.aim))+Vector2(0.5,0.5))*side,GOLD,2)
+	if inside(hover):
+		draw_rect(Rect2(start+Vector2(hover-offset)*side,Vector2.ONE*side),WHITE,false,1.5)
+		if dragging and sim!=null:
+			var a := drag_from.min(hover)
+			var b := drag_from.max(hover)
+			draw_rect(Rect2(start+Vector2(a)*side,Vector2(b-a+Vector2i.ONE)*side),BRAND,false,2)

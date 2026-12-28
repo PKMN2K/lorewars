@@ -15,6 +15,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import assets
+import graphics
 
 TOOLS = Path(__file__).resolve().parent / "recomp" / "tools"
 sys.path.insert(0, str(TOOLS))
@@ -131,28 +132,82 @@ def load_source(path):
     return order, data
 
 
-def request(command, path, member=None):
-    order, rom = load_source(path)
-    if command == "read" and not member:
-        raise ValueError("Choose an archive entry")
-    result = inventory(rom, member if command == "read" else None)
+def rom_entry(rom, member):
+    # After the exact revision check, resolve only the requested two-level
+    # path. The full archive audit is performed when building the catalog.
+    assets.bundle_for(member)
+    table, count = BOLT_BASE + 16, rom[BOLT_BASE+11] or 256
+    for depth, part in enumerate(member.split("/")):
+        idx = int(part, 16)
+        if not 0 <= idx < count:
+            raise ValueError("Invalid resource number")
+        flags, _, _, kind, length, relative, key = struct.unpack_from(">4B3I", rom, table + idx*16)
+        table = BOLT_BASE + relative
+        if not BOLT_BASE <= table < len(rom) or bool(key) != (depth == 1):
+            raise ValueError("Invalid resource table")
+        count = kind or 256
+    if not 0 < length <= MAX_CHK:
+        raise ValueError("Invalid resource length")
+    if flags & 8:
+        data = rom[table:table+length]
+        if len(data) != length:
+            raise ValueError("Truncated resource")
+    else:
+        data, _ = bolt_audit.decode(rom, table, len(rom), length)
+    return data, f"{key:08X}"
+
+
+def read_map(fetch, member, key):
+    if not member or not member.startswith("008/"):
+        raise ValueError("Choose a scenario")
+    data = fetch(member)
+    info = describe(data)
+    info.update(id=member, key=key)
+    return dict(map=info, payload=graphics.encoded(data), art=graphics.render(fetch, info["tileset"]))
+
+
+def request(command, path, member=None, password=None):
+    if command == "download":
+        assets.download(path)
+        return dict(revision=rom_info.NTSC_U_SHA1, installed=True)
+    if command in ("assets", "scenario"):
+        with assets.Project(path, password, rom_info.NTSC_U_SHA1) as project:
+            if command == "assets":
+                return {k: project.index[k] for k in ("maps", "revision", "resources", "skipped", "order")}
+            meta = next((item for item in project.index["maps"] if item["id"] == member), None)
+            if meta is None:
+                raise ValueError("Unknown scenario")
+            result = read_map(project, member, meta["key"])
+            order = "assets"
+    else:
+        order, rom = load_source(path)
+        if command == "read":
+            if not member or not member.startswith("008/"):
+                raise ValueError("Choose an archive entry")
+            data, key = rom_entry(rom, member)
+            result = read_map(lambda k: data if k == member else rom_entry(rom, k)[0], member, key)
+        else:
+            result = inventory(rom)
     result.update(order=order, revision=rom_info.NTSC_U_SHA1)
     return result
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=("catalog", "read"))
+    ap.add_argument("command", choices=("catalog", "read", "assets", "scenario", "download"))
     ap.add_argument("rom", type=Path)
     ap.add_argument("member", nargs="?")
     args = ap.parse_args()
     try:
-        result = request(args.command, args.rom, args.member)
+        password = None
+        if args.command in ("assets", "scenario"):
+            password = sys.stdin.buffer.readline(1024).rstrip(b"\r\n")
+        result = request(args.command, args.rom, args.member, password)
     except rom_info.RomError:
         result = {"error": "Unsupported cartridge. A matching StarCraft 64 USA dump is required."}
     except OSError:
         result = {"error": "Could not read the selected file."}
-    except (ValueError, struct.error, IndexError) as error:
+    except (ValueError, struct.error, IndexError, KeyError) as error:
         result = {"error": str(error)}
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return 1 if "error" in result else 0

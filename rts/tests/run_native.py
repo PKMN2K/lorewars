@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+"""Run the same GDScript tests inside a release template with a temporary PCK."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(binary, test="check_studio.gd", args=(), stdin=None):
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp)
+        studio = path / "studio"
+        shutil.copytree(ROOT / "studio", studio, ignore=shutil.ignore_patterns(".godot", "*.uid"))
+        runner = (ROOT / "tests" / test).read_text()
+        runner = runner.replace("extends SceneTree", "extends Node").replace("func _initialize()", "func _ready()")
+        runner = runner.replace("root.add_child(", "get_tree().root.add_child(")
+        runner = runner.replace("await process_frame", "await get_tree().process_frame").replace("quit(", "get_tree().quit(")
+        (studio / "runner.gd").write_text(runner)
+        (studio / "runner.tscn").write_text('[gd_scene format=3]\n[ext_resource type="Script" path="res://runner.gd" id="1"]\n[node name="Tests" type="Node"]\nscript = ExtResource("1")\n')
+        project = studio / "project.godot"
+        project.write_text(project.read_text().replace("studio.tscn", "runner.tscn"))
+        dest = path / binary.name
+        shutil.copy2(binary, dest)
+        shutil.copytree(binary.parent / "backend", path / "backend")
+        subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
+                        "--", dest.with_suffix(".pck"), "--test"], check=True)
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=180,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        print(result.stdout.decode(errors="replace"))
+        if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
+            raise SystemExit("Release template test failed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--assets", type=Path)
+    parser.add_argument("--rom", type=Path)
+    args = parser.parse_args()
+    run(args.binary)
+    if args.assets:
+        import getpass
+        phrase = getpass.getpass("Game Assets password ")
+        paths = [args.assets.resolve()]
+        if args.rom:
+            paths.append(args.rom.resolve())
+        run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())

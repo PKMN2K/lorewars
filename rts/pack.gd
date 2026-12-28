@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Build a small text-source PCK. Do not include imported drafts or local data.
+extends SceneTree
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var pack := PCKPacker.new()
+	if args.size() not in [1,2] or pack.pck_start(args[0])!=OK:
+		quit(1)
+		return
+	var sources := ["project.godot","studio.tscn","studio.gd","atlas.gd","bridge.gd",
+		"cartridge.gd","chk_layout.gd","example.gd","forge.gd","match.gd","model.gd","scenario.gd"]
+	if args.size()==2 and args[1]=="--test":
+		sources.append_array(["runner.gd","runner.tscn"])
+	var cache: String = get_script().resource_path.get_base_dir().path_join("empty_classes.cfg")
+	if pack.add_file("res://.godot/global_script_class_cache.cfg",cache)!=OK:
+		quit(1)
+		return
+	for path in sources:
+		var file: String = "res://"+path
+		if pack.add_file(file, ProjectSettings.globalize_path(file))!=OK:
+			quit(1)
+			return
+	quit(0 if pack.flush()==OK else 1)

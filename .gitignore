@@ -413,3 +413,7 @@ $RECYCLE.BIN/
 *.scx
 *.chk
 *.rep
+
+/rts/backend/vendor/
+/wheels/
+/dist/
