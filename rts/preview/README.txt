@@ -77,8 +77,12 @@ On older maps, use PC project, Import animations and sounds, then save.
 Weapons check range against the moving edges of units and buildings.
 Melee units can close the last few pixels within their tile. Hold Position
 keeps them still. Rebuild older standalone games to include these rules.
-Moving units still reserve one tile per layer. Crowds, braking, ability
-timing and computer tactics can differ. Some scripted events and endings remain incomplete.
+Several units can share a tile when their bodies fit. Click or drag to
+select units in a crowd. Ground and air groups form up separately. Move,
+attack-move and patrol orders keep individual destinations. Units may
+wait or detour at narrow openings. Dense traffic can still block routes.
+Braking, ability timing and computer tactics can differ. Some scripted
+events and endings remain incomplete.
 
 Press F11 to save an editable .lwgame project or export one executable.
 The resulting game runs without StarCraft, Brood War or LoreWars installed.

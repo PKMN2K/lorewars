@@ -137,27 +137,32 @@ func reset_order(a: Dictionary) -> void:
 	a.order="idle"
 	a.target=-1
 	a.goal=-1
+	a.goal_pos=-Vector2i.ONE
+	a.depart=0
 	a.mine=-1
 	a.progress=0
 	a.path.clear()
 	if not a.kin.is_empty():
 		a.kin.goal=-1
 		a.kin.avoid=false
+		a.kin.against=-1
 	a.stuck=0
 	a.hidden=a.carrier>=0
 
-func set_order(a: Dictionary,order: String,at:=-1,target:=-1,append:=false) -> void:
+func set_order(a: Dictionary,order: String,at:=-1,target:=-1,append:=false,goal_pos:=-Vector2i.ONE) -> void:
 	if a.carrier>=0 or (a.burrowed and order not in ["hold","idle","attack"]):
 		return
 	if append and a.order!="idle":
 		if a.orders.size()<32:
-			a.orders.append([order,at,target])
+			a.orders.append([order,at,target,goal_pos])
 		return
 	reset_order(a)
 	a.orders.clear()
 	a.order=order
 	if order=="patrol":
 		a.patrol_anchor=a.cell
+		a.patrol_pos=Motion.position(self,a) if motion!=null else -Vector2i.ONE
+	a.goal_pos=goal_pos
 	a.goal=at
 	a.target=target
 	if order=="mine":
@@ -172,6 +177,8 @@ func finish(a: Dictionary) -> void:
 		a.order=next[0]
 		if a.order=="patrol":
 			a.patrol_anchor=a.cell
+			a.patrol_pos=Motion.position(self,a) if motion!=null else -Vector2i.ONE
+		a.goal_pos=next[3]
 		a.goal=next[1]
 		a.target=next[2]
 		if a.order=="mine":
@@ -359,12 +366,13 @@ func train_tick(a: Dictionary) -> void:
 	var made := []
 	for n in q.count:
 		var dst := nearby(a.cell,types[q.kind].flying,4)
-		if dst<0:
+		var born := spawn(q.kind,a.team,dst) if dst>=0 else -1
+		if born<0:
 			for id in made:
 				mark(actors[id],false)
 				actors.pop_back()
 			return
-		made.push_front(spawn(q.kind,a.team,dst))
+		made.push_front(born)
 	a.queue.pop_front()
 	if egg:
 		remove_actor(a)
@@ -500,6 +508,8 @@ func site_error(team: int,kind: int,at: int,check_fog:=true,landing:=false) -> S
 		return "Outside the map."
 	if t.power and not field_covers(team,at,true):
 		return "Requires power from "+types[options(team).supply].name+"." if profiles.has(team) else "Requires power from a Pylon."
+	if motion!=null and motion.crowd.occupied(self,Rect2i(rect.position*Motion.TILE,rect.size*Motion.TILE),false):
+		return "Site is obstructed or unexplored."
 	for i in cells(rect):
 		if unbuildable[i] or ground[i]>=0 or sites.has(i) or (check_fog and not seen[i]):
 			return "Site is obstructed or unexplored."

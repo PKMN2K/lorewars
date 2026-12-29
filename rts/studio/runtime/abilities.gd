@@ -42,13 +42,13 @@ func accepts_unit(team: int,spell: Dictionary,b: Dictionary) -> bool:
 		return allied(team,b.team)
 	return enemy(team,b.team) and not b.invulnerable
 
-func spell_target(a: Dictionary,spell: Dictionary,at: int) -> int:
+func spell_target(a: Dictionary,spell: Dictionary,at: int,aim:=-Vector2i.ONE) -> int:
 	if spell.aim==Skills.SELF:
 		return a.id
 	if spell.aim==Skills.POINT or not valid(at):
 		return -1
 	# Air and ground can share a tile. A wrong-layer unit must not mask a valid target.
-	for target in [sky[at],ground[at]]:
+	for target in occupants(at,aim):
 		if not live(target):
 			continue
 		var b: Dictionary=actors[target]
@@ -56,29 +56,29 @@ func spell_target(a: Dictionary,spell: Dictionary,at: int) -> int:
 			return target
 	return -1
 
-func aim_error(a: Dictionary,spell: Dictionary,at: int) -> String:
+func aim_error(a: Dictionary,spell: Dictionary,at: int,aim:=-Vector2i.ONE) -> String:
 	if spell.aim==Skills.SELF:
 		return ""
 	if not valid(at) or not vision[at]:
 		return "Choose a visible tile."
 	if point(a.cell).distance_squared_to(point(at))>spell.reach*spell.reach:
 		return "Out of range. Move within %d tiles."%spell.reach
-	if spell.aim!=Skills.POINT and spell_target(a,spell,at)<0:
+	if spell.aim!=Skills.POINT and spell_target(a,spell,at,aim)<0:
 		return "Choose a valid %s target."%Skills.AIMS[spell.aim].to_lower()
 	return ""
 
-func cast(source: int,id: int,at:=-1) -> bool:
+func cast(source: int,id: int,at:=-1,aim:=-Vector2i.ONE) -> bool:
 	last_error=cast_error(source,id)
 	if not last_error.is_empty():
 		return false
 	var caster: Dictionary=actors[source]
 	var spell: Dictionary=abilities[id]
-	last_error=aim_error(caster,spell,at)
+	last_error=aim_error(caster,spell,at,aim)
 	if not last_error.is_empty():
 		return false
 	if spell.aim==Skills.SELF:
 		at=caster.cell
-	var target := spell_target(caster,spell,at)
+	var target := spell_target(caster,spell,at,aim)
 	var delta := point(at)-point(caster.cell)
 	var travel := ceili(Vector2(delta).length()*32.0/spell.projectile) if spell.projectile else 0
 	caster.energy-=spell.energy

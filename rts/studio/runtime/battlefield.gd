@@ -73,6 +73,7 @@ var inspected := -1
 var message := ""
 var expires := 0
 var mark_at := -1
+var mark_aim := -Vector2i.ONE
 var mark_age := 0.0
 var camera_fraction := Vector2.ZERO
 
@@ -195,6 +196,12 @@ func clamp_view() -> void:
 
 func tile(pos: Vector2) -> Vector2i:
 	return Vector2i(((pos-FIELD.position)/scale_px).floor())+offset
+
+func aim_at(pos: Vector2) -> Vector2i:
+	return Vector2i((((pos-FIELD.position)/scale_px+Vector2(offset))*Battle.Motion.TILE).floor())
+
+func screen_at(p: Vector2i) -> Vector2:
+	return FIELD.position+(Vector2(p)/float(Battle.Motion.TILE)-Vector2(offset))*scale_px
 
 func cell_at(pos: Vector2) -> int:
 	return sim.cell(tile(pos)) if FIELD.has_point(pos) else -1
@@ -396,21 +403,21 @@ func action(op: String,arg:=-1) -> void:
 				tell("Order canceled." if op=="cancel" else sim.types[arg].name+" queued.")
 	queue_redraw()
 
-func send_at(at: int,append: bool) -> void:
+func send_at(at: int,append: bool,aim:=-Vector2i.ONE) -> void:
 	if at<0 or sim.winner>=0:
 		return
 	if mode=="power":
 		if lead()!=cast_source:
 			mode=""
 			return
-		if not sim.powers.order(sim,cast_source,cast_id,at):
+		if not sim.powers.order(sim,cast_source,cast_id,at,-1,false,aim):
 			tell(sim.last_error)
 			return
 	elif mode=="cast":
 		if lead()!=cast_source:
 			mode=""
 			return
-		if not sim.cast(cast_source,cast_id,at):
+		if not sim.cast(cast_source,cast_id,at,aim):
 			tell(sim.last_error)
 			return
 		tell(sim.abilities[cast_id].name+" cast.")
@@ -421,8 +428,9 @@ func send_at(at: int,append: bool) -> void:
 			return
 		tell("Worker dispatched.")
 	else:
-		sim.command(at,mode if mode!="" else "context",append)
+		sim.command(at,mode if mode!="" else "context",append,aim)
 	mark_at=at
+	mark_aim=aim if sim.motion!=null and mode in ["","move","attack","patrol"] else -Vector2i.ONE
 	mark_age=0.48
 	mode=""
 
@@ -499,8 +507,9 @@ func _input(e: InputEvent) -> void:
 			dragging=false
 			var end := tile(cursor.clamp(FIELD.position,FIELD.end-Vector2.ONE))
 			var from := tile(anchor)
-			var id: int=sim.who(cell_at(anchor))
-			if from==end and id>=0:
+			var id: int=sim.who(cell_at(anchor),true,aim_at(anchor))
+			var click := anchor.distance_to(cursor)<4.0 if sim.motion!=null else from==end
+			if click and id>=0:
 				var a: Dictionary=sim.actors[id]
 				focus=id
 				if a.team==sim.player and a.home<0 and (sim.powers==null or a.type!=13):
@@ -512,7 +521,10 @@ func _input(e: InputEvent) -> void:
 					sim.selected.clear()
 			else:
 				focus=-1
-				sim.select_box(Rect2i(from.min(end),(from-end).abs()+Vector2i.ONE),-1,e.shift_pressed)
+				var start := aim_at(anchor)
+				var finish := aim_at(cursor.clamp(FIELD.position,FIELD.end-Vector2.ONE))
+				var area := Rect2i(start.min(finish),(start-finish).abs()+Vector2i.ONE)
+				sim.select_box(Rect2i(from.min(end),(from-end).abs()+Vector2i.ONE),-1,e.shift_pressed,area)
 			page=0
 			master=false
 		return
@@ -552,12 +564,12 @@ func _input(e: InputEvent) -> void:
 			if mode=="build":
 				mode=""
 			else:
-				send_at(at,e.shift_pressed)
+				send_at(at,e.shift_pressed,aim_at(cursor))
 		MOUSE_BUTTON_LEFT:
 			if mode!="":
-				send_at(at,e.shift_pressed)
-			elif e.double_click and sim.who(at)>=0:
-				sim.select_box(Rect2i(offset,view_size()),sim.actors[sim.who(at)].type)
+				send_at(at,e.shift_pressed,aim_at(cursor))
+			elif e.double_click and sim.who(at,true,aim_at(cursor))>=0:
+				sim.select_box(Rect2i(offset,view_size()),sim.actors[sim.who(at,true,aim_at(cursor))].type)
 			else:
 				anchor=cursor
 				dragging=true
@@ -622,7 +634,7 @@ func _draw() -> void:
 	if dragging:
 		draw_rect(Rect2(anchor,cursor-anchor).abs(),CYAN,false,1.5)
 	if mark_age>0:
-		draw_arc(pos_at(mark_at),6+mark_age*25,0,TAU,24,CYAN,2)
+		draw_arc(screen_at(mark_aim) if mark_aim.x>=0 else pos_at(mark_at),6+mark_age*25,0,TAU,24,CYAN,2)
 	if sim.mission!=null:
 		draw_mission()
 	elif not sim.briefing.is_empty():
@@ -868,10 +880,12 @@ func draw_pc_effects() -> void:
 	var at := cell_at(cursor)
 	if at<0:
 		return
-	var ok: bool=cast_id in sim.Powers.POINT or sim.powers.target_at(sim,sim.actors[cast_source],cast_id,at)>=0
+	var target: int=-1 if cast_id in sim.Powers.POINT else sim.powers.target_at(sim,sim.actors[cast_source],cast_id,at,aim_at(cursor))
+	var ok: bool=target>=0 or cast_id in sim.Powers.POINT
+	var p := pos_at(at) if target<0 else screen_at(Battle.Motion.position(sim,sim.actors[target]))
 	var radius: float=sim.Powers.RADIUS.get(cast_id,0.55)*scale_px
-	draw_circle(pos_at(at),radius,Color(CYAN if ok else RED,0.16))
-	draw_arc(pos_at(at),radius,0,TAU,64,CYAN if ok else RED,2)
+	draw_circle(p,radius,Color(CYAN if ok else RED,0.16))
+	draw_arc(p,radius,0,TAU,64,CYAN if ok else RED,2)
 
 func draw_spells() -> void:
 	if sim.powers!=null:
@@ -899,13 +913,13 @@ func draw_spells() -> void:
 	draw_arc(pos_at(caster.cell),spell.reach*scale_px,0,TAU,128,Color(CYAN,0.7),2)
 	var at := cell_at(cursor)
 	if at>=0:
-		var color := CYAN if sim.aim_error(caster,spell,at)=="" else RED
+		var color := CYAN if sim.aim_error(caster,spell,at,aim_at(cursor))=="" else RED
 		var radius := 0
 		for step in spell.steps:
 			if step.who>=2:
 				radius=maxi(radius,step.radius)
-		var target: int=sim.spell_target(caster,spell,at)
-		var p := pos_at(at if target<0 else sim.actors[target].cell)
+		var target: int=sim.spell_target(caster,spell,at,aim_at(cursor))
+		var p := pos_at(at) if target<0 else screen_at(Battle.Motion.position(sim,sim.actors[target]))
 		if radius:
 			draw_circle(p,radius*scale_px,Color(color,0.16))
 			draw_arc(p,radius*scale_px,0,TAU,64,color,2)
@@ -959,7 +973,11 @@ func draw_actor(a: Dictionary) -> void:
 	if a.data.flying and (native==null or not native.has(id) or sprites.bindings.has(id)):
 		draw_circle(c+Vector2(2,9),s*0.34,Color(INK,0.42))
 	if not a.resource:
-		draw_arc(c,maxf(s*0.43,bounds.size.x*0.48),0,TAU,32,CYAN if selected else color,3 if selected else 1.5)
+		var ring := maxf(s*0.43,bounds.size.x*0.48)
+		if sim.motion!=null and Battle.Motion.Crowd.mobile(a.data):
+			var body := Battle.Motion.Crowd.bounds(a.data,Vector2i.ZERO)
+			ring=maxf(4.0,body.size.x*s*0.47/Battle.Motion.TILE)
+		draw_arc(c,ring,0,TAU,32,CYAN if selected else color,3 if selected else 1.5)
 	var clip := actor_clip(a)
 	var age := clip_time(a,clip)
 	var shade := Color(1,1,1,0.65) if a.left and clip.get("state")!="construct" else Color.WHITE

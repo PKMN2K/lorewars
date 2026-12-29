@@ -3,7 +3,8 @@
 # Keep the 16 VF4 flags separate even on a partly walkable 32-pixel tile.
 extends RefCounted
 
-const STEP := 8*256
+const Crowd := preload("res://runtime/pc_crowd.gd")
+const STEP := Crowd.STEP
 const MAX_NODES := 2097152
 var masks := PackedInt32Array()
 var revision := -1
@@ -17,15 +18,23 @@ func _init(count: int) -> void:
 # against VF4 and other sites, including the two sides of diagonal corners.
 # The target's own construction footprint can extend past its actual body.
 func clear_contact(sim,a: Dictionary,b: Dictionary,origin: Vector2i,stop: Vector2i) -> bool:
-	var low: Vector2i=origin.min(stop)-a.data.extent_before
-	var high: Vector2i=origin.max(stop)+a.data.extent_after
+	var body := Crowd.bounds(a.data,origin).merge(Crowd.bounds(a.data,stop))
+	return clear_body(sim,body,false,a.id,b.id)
+
+func clear_body(sim,body: Rect2i,flying: bool,skip:=-1,target:=-1) -> bool:
+	var low := body.position
+	var high := body.end-Vector2i.ONE
 	if low.x<0 or low.y<0 or high.x>=sim.width*4*STEP or high.y>=sim.height*4*STEP:
 		return false
+	if flying:
+		return true
 	for y in range(low.y/STEP,high.y/STEP+1):
 		for x in range(low.x/STEP,high.x/STEP+1):
 			var i: int=(y/4)*sim.width+x/4
 			var occupant: int=sim.ground[i]
-			if sim.blocked[i] or sim.sites.has(i) or (occupant>=0 and occupant!=a.id and occupant!=b.id and sim.actors[occupant].data.building):
+			if sim.blocked[i] or sim.sites.has(i):
+				return false
+			if occupant>=0 and occupant!=skip and occupant!=target and not Crowd.mobile(sim.actors[occupant].data):
 				return false
 			if masks[i] and not masks[i]&(1<<((y%4)*4+x%4)):
 				return false
@@ -64,11 +73,12 @@ func rebuild(sim) -> void:
 			var rect: Rect2i=sim.footprint(b.type,b.cell)
 			obstacles.append(Rect2i(rect.position*4,rect.size*4))
 
-func grid_for(sim,size: Vector2i) -> AStarGrid2D:
+func grid_for(sim,size: Vector2i,flying:=false) -> AStarGrid2D:
 	if revision!=sim.nav_revision:
 		rebuild(sim)
-	if grids.has(size):
-		return grids[size]
+	var key := -size if flying else size
+	if grids.has(key):
+		return grids[key]
 	var grid := AStarGrid2D.new()
 	var extent := Vector2i(sim.width,sim.height)*4
 	# At node p the body covers [p-before, p+after] inclusive.
@@ -81,11 +91,11 @@ func grid_for(sim,size: Vector2i) -> AStarGrid2D:
 	while not grids.is_empty() and (grids.size()+1)*extent.x*extent.y>MAX_NODES:
 		grids.erase(grids.keys()[0])
 	grid.update()
-	for rect in obstacles:
+	for rect in ([] if flying else obstacles):
 		var area := Rect2i(rect.position-after,rect.size+before+after).intersection(grid.region)
 		if area.has_area():
 			grid.fill_solid_region(area)
-	grids[size]=grid
+	grids[key]=grid
 	return grid
 
 # If a tile's center is obstructed, prefer a nearby legal anchor on that tile.
@@ -108,17 +118,27 @@ static func nearest(grid: AStarGrid2D,p: Vector2i) -> Vector2i:
 
 # Only reroute around mobile units on contention. Restore exactly the nodes
 # borrowed from the shared terrain grid, including when there's no route.
-static func reserve(sim,a: Dictionary,grid: AStarGrid2D) -> Array[Vector2i]:
+static func reserve(sim,a: Dictionary,grid: AStarGrid2D,offset: Vector2i) -> Array[Vector2i]:
 	var changed: Array[Vector2i]=[]
-	for b in sim.actors:
-		if b.id==a.id or b.hidden or b.hp<=0 or b.data.building or b.data.flying:
+	# Only borrow nodes near the contention. A distant crowd will have moved
+	# by the time we arrive. Round the open exclusion interval inwards.
+	var radius := Vector2i.ONE*8*Crowd.TILE
+	var area := Rect2i(a.kin.pos-radius,radius*2)
+	for id in sim.motion.crowd.nearby(sim,area,a.data.flying):
+		if id==a.id:
 			continue
-		var tile: Vector2i=sim.point(b.cell)*4
-		for k in 16:
-			var q := tile+Vector2i(k%4,k/4)
-			if grid.region.has_point(q) and not grid.is_point_solid(q):
-				grid.set_point_solid(q)
-				changed.append(q)
+		var b: Dictionary=sim.actors[id]
+		var body := Crowd.bounds(b.data,sim.Motion.position(sim,b))
+		var box := Crowd.exclusion(a.data,body)
+		var low := ((box.position-offset).max(-Vector2i.ONE*STEP)+Vector2i.ONE*STEP)/STEP
+		var high := (box.end-offset-Vector2i.ONE)/STEP
+		var region := Rect2i(low,high-low+Vector2i.ONE).intersection(grid.region)
+		for y in range(region.position.y,region.end.y):
+			for x in range(region.position.x,region.end.x):
+				var q := Vector2i(x,y)
+				if not grid.is_point_solid(q):
+					grid.set_point_solid(q)
+					changed.append(q)
 	return changed
 
 # Stay on the requested center line whenever the body also fits at the
@@ -135,46 +155,78 @@ static func waypoint(grid: AStarGrid2D,p: Vector2i,offset: Vector2i) -> Vector2i
 			offset[axis]=0
 	return p*STEP+offset
 
-func route(sim,a: Dictionary,goal: int,avoid: bool) -> Array[Vector2i]:
+# Identify single-file entries on the static route. Count free anchors
+# across the direction of travel, so one wall alone never creates a queue.
+func bottleneck(sim,size: Vector2i,from: Vector2i,to: Vector2i) -> Vector2i:
+	var grid := grid_for(sim,size)
+	var start := nearest(grid,from/STEP)
+	var end := nearest(grid,to/STEP)
+	if start.x<0 or end.x<0:
+		return -Vector2i.ONE
+	var path := grid.get_id_path(start,end)
+	for i in range(1,path.size()-1):
+		var delta := path[i+1]-path[i-1]
+		if absi(delta.x)==absi(delta.y):
+			continue
+		var axis := delta.abs().max_axis_index()
+		var across := 1-axis
+		var width := 0
+		for side in [-1,1]:
+			var q := path[i]
+			while width<size[across]:
+				q[across]+=side
+				if not grid.region.has_point(q) or grid.is_point_solid(q):
+					break
+				width+=1
+		if width<size[across]:
+			return path[i]*STEP
+	return -Vector2i.ONE
+
+func route(sim,a: Dictionary,destination: Vector2i,avoid: bool) -> Array[Vector2i]:
 	var result: Array[Vector2i]=[]
-	var target: Vector2i=sim.point(goal)*4+Vector2i(2,2)
-	if a.data.flying:
-		if not avoid:
-			result.append(target*STEP)
-			return result
-		# Aircraft share only the sky occupancy plane.
-		var air := AStarGrid2D.new()
-		air.region=Rect2i(0,0,sim.width,sim.height)
-		air.update()
-		for b in sim.actors:
-			if b.id!=a.id and b.hp>0 and not b.hidden and b.data.flying:
-				air.set_point_solid(sim.point(b.cell))
-		var path := air.get_id_path(sim.point(a.cell),sim.point(goal))
-		for i in range(1,path.size()):
-			result.append((path[i]*4+Vector2i(2,2))*STEP)
+	var delta: Vector2i=(a.kin.pos-destination).abs()
+	var direct: bool=a.data.flying and not avoid
+	if not direct and maxi(delta.x,delta.y)<=STEP:
+		direct=(a.data.flying or clear_contact(sim,a,a,a.kin.pos,destination)) and sim.motion.crowd.blocker(sim,a,a.kin.pos,destination)<0
+	if direct:
+		result.append(destination)
 		return result
-	var grid := grid_for(sim,a.data.clearance)
+	var grid := grid_for(sim,a.data.clearance,a.data.flying)
+	var offset: Vector2i=a.data.anchor*Crowd.FP
 	var changed: Array[Vector2i]=[]
 	if avoid:
-		changed=reserve(sim,a,grid)
-	var offset: Vector2i=a.data.anchor*256
+		changed=reserve(sim,a,grid,offset)
 	var origin: Vector2i=(a.kin.pos+Vector2i.ONE*(STEP/2))/STEP
+	var target := (destination+Vector2i.ONE*(STEP/2))/STEP
 	var start := nearest(grid,origin)
 	var end := nearest(grid,target)
 	if start.x>=0 and end.x>=0:
 		var path := grid.get_id_path(start,end)
 		var last_step := Vector2i.ZERO
 		var last: Vector2i=a.kin.pos
+		# Align before entering a tight passage and keep the bias through
+		# the exit. Otherwise the swept corner clips the lip of the wall.
+		var aligned := PackedByteArray()
+		aligned.resize(path.size())
+		if offset!=Vector2i.ZERO:
+			for i in path.size():
+				if waypoint(grid,path[i],offset)!=path[i]*STEP:
+					for j in range(maxi(i-1,0),mini(path.size(),i+2)):
+						aligned[j]=1
 		for i in path.size():
 			var p := path[i]
-			if i==0 and path.size()>1 and p==origin:
+			if i==0 and path.size()>1 and p==origin and not aligned[i]:
 				continue
-			var next := waypoint(grid,p,offset)
+			var next := p*STEP+(offset if aligned[i] else Vector2i.ZERO)
 			if last_step==next-last and not result.is_empty():
 				result.pop_back()
 			result.append(next)
 			last_step=next-last
 			last=next
+		# Orders can terminate between nodes, even within the starting tile.
+		if not result.is_empty() and last!=destination:
+			if end.distance_squared_to(target)<=2 and (a.data.flying or clear_contact(sim,a,a,last,destination)):
+				result.append(destination)
 	for q in changed:
 		grid.set_point_solid(q,false)
 	return result

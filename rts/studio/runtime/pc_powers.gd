@@ -163,9 +163,9 @@ static func accepts(sim,a: Dictionary,b: Dictionary,k: int) -> bool:
 		BATTERY: return b.team==a.team and b.data.shield>0 and b.shield<b.data.shield*256 and not b.illusion
 	return false
 
-func target_at(sim,a: Dictionary,k: int,at: int) -> int:
+func target_at(sim,a: Dictionary,k: int,at: int,aim:=-Vector2i.ONE) -> int:
 	if sim.valid(at):
-		for id in [sim.sky[at],sim.ground[at]]:
+		for id in sim.occupants(at,aim):
 			if sim.live(id) and sim.visible(sim.actors[id]) and accepts(sim,a,sim.actors[id],k):
 				return id
 	return -1
@@ -180,7 +180,7 @@ func in_range(sim,a: Dictionary,k: int,at: int,target: int) -> bool:
 
 # Both human commands and tactical orders go through this path. Recheck
 # each requirement on arrival. Walking into range never spends energy.
-func order(sim,id: int,k: int,at: int,target:=-1,automatic:=false) -> bool:
+func order(sim,id: int,k: int,at: int,target:=-1,automatic:=false,aim:=-Vector2i.ONE) -> bool:
 	if not sim.live(id) or not sim.valid(at):
 		return sim.fail("Choose a map location.")
 	var a: Dictionary=sim.actors[id]
@@ -197,7 +197,7 @@ func order(sim,id: int,k: int,at: int,target:=-1,automatic:=false) -> bool:
 		return grow_exit(sim,a,at)
 	if k not in POINT:
 		if target<0:
-			target=target_at(sim,a,k,at)
+			target=target_at(sim,a,k,at,aim)
 		if not sim.live(target) or not accepts(sim,a,sim.actors[target],k):
 			return sim.fail("Choose a valid unit for "+title(sim,k)+".")
 		var b: Dictionary=sim.actors[target]
@@ -414,8 +414,10 @@ func complete(sim,job: Dictionary) -> void:
 	match job.kind:
 		ARCHON,DARK_ARCHON:
 			a.status.erase("merging")
+			sim.mark(a,false)
 			a.type=job.result
 			a.data=sim.type_for(a.team,a.type)
+			sim.mark(a,true)
 			a.hp=a.data.hp*256
 			a.shield=a.data.shield*256
 			a.energy=a.data.get("energy_start",0)

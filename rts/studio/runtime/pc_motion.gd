@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-# CHK cells are still used for orders and reservations. The position between
-# cells is in the same 1/256 pixel units as the PC projectile simulation.
+# Positions and body bounds share the PC projectile simulation's 1/256 pixel scale.
 extends RefCounted
 
 const Paths := preload("res://runtime/pc_path.gd")
-const FP := 256
-const TILE := 32*FP
+const Crowd := preload("res://runtime/pc_crowd.gd")
+const FP := Crowd.FP
+const TILE := Crowd.TILE
+var crowd := Crowd.new()
 var paths: Paths
 
 func _init(count: int) -> void:
@@ -54,6 +55,8 @@ static func center(sim,cell: int) -> Vector2i:
 static func position(sim,a: Dictionary) -> Vector2i:
 	if positioned(a):
 		return a.kin.pos
+	if a.lifted:
+		return center(sim,a.cell)
 	var box: Rect2i=sim.footprint(a.type,a.cell)
 	var at := box.position*TILE+box.size*(TILE/2)
 	if a.move>0 and a.travel>0 and a.prev!=a.cell:
@@ -67,7 +70,7 @@ static func separation(from: Vector2i,attacker: Dictionary,to: Vector2i,target: 
 	var delta := to-from
 	return delta-delta.clamp(-attacker.extent_before-target.extent_after,attacker.extent_after+target.extent_before)
 
-# A tile reservation can be adjacent while the unit is still several strides
+# The next cell can be adjacent while the unit is still several strides
 # away. Find a firing point inside it, or let the caller try another side.
 func contact(sim,a: Dictionary,b: Dictionary,tile: int,reach: int) -> Vector2i:
 	var origin := position(sim,a) if tile==a.cell else center(sim,tile)
@@ -85,14 +88,25 @@ func contact(sim,a: Dictionary,b: Dictionary,tile: int,reach: int) -> Vector2i:
 		stop=(origin+delta).clamp(low,high)
 		if Vector2(separation(stop,a.data,target,b.data)).length()>radius:
 			return -Vector2i.ONE
-	if not a.data.flying and not paths.clear_contact(sim,a,b,origin,stop):
+	if crowd.blocker(sim,a,origin,stop)>=0 or (not a.data.flying and not paths.clear_contact(sim,a,b,origin,stop)):
 		return -Vector2i.ONE
 	return stop
 
 static func arrived(sim,a: Dictionary,goal: int) -> bool:
-	if not positioned(a):
+	if sim.motion==null or not a.data.has("pace"):
 		return a.cell==goal
-	return a.kin.pos==center(sim,goal) or (a.kin.goal==goal and a.kin.done)
+	if positioned(a) and a.kin.get("goal",-1)==goal and a.kin.done:
+		return true
+	return position(sim,a)==destination(sim,a,goal)
+
+static func destination(sim,a: Dictionary,goal: int) -> Vector2i:
+	if a.goal==goal and a.goal_pos.x>=0:
+		return a.goal_pos
+	return center(sim,goal)
+
+static func place(a: Dictionary,initial: Vector2i) -> void:
+	a.kin={"pos":initial,"prev":initial,"kind":a.type,"cell":a.cell,"tick":-2,
+		"velocity":0,"goal":-1,"done":false,"avoid":false}
 
 static func stride(clip: Dictionary,age: int) -> int:
 	var length := int(clip.keys.back()[0])
@@ -144,13 +158,13 @@ static func blocked(a: Dictionary) -> bool:
 	a.kin.goal=-1
 	a.kin.avoid=true
 	a.kin.velocity=0
+	a.kin.against=-1
 	return false
 
 func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 	if not positioned(a) or a.kin.kind!=a.type:
 		var initial: Vector2i=a.kin.pos if positioned(a) else center(sim,a.cell)
-		a.kin={"pos":initial,"prev":initial,"kind":a.type,"cell":a.cell,"tick":-2,
-			"velocity":0,"goal":-1,"done":false,"avoid":false}
+		place(a,initial)
 	var s: Dictionary=a.kin
 	if s.tick==sim.tick:
 		return false
@@ -159,6 +173,9 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 		s.goal=-1
 	s.tick=sim.tick
 	s.prev=s.pos
+	if s.goal!=goal or s.get("revision",-1)!=sim.nav_revision or contact_at.x>=0:
+		s.yielding=false
+		s.against=-1
 	a.prev=a.cell
 	a.travel=0
 	if contact_at.x>=0:
@@ -170,10 +187,18 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 		s.done=false
 		s.avoid=false
 	elif s.goal!=goal or s.revision!=sim.nav_revision:
-		var at: int=sim.nearby(goal,a.data.flying,4,a.id)
-		if at<0:
-			return blocked(a)
+		var at := destination(sim,a,goal)
+		# A formation already owns distinct destinations. Do not displace
+		# them just because a teammate is still passing through.
+		if a.goal!=goal or a.goal_pos.x<0:
+			at=crowd.spot(sim,a.data,at,a.id)
+			if at.x<0:
+				return blocked(a)
 		s.path=paths.route(sim,a,at,s.avoid)
+		if s.avoid and s.path.is_empty():
+			# A queue can temporarily seal the only route. Keep following
+			# the terrain route as the traffic ahead advances.
+			s.path=paths.route(sim,a,at,false)
 		if s.path.is_empty():
 			return blocked(a)
 		s.avoid=false
@@ -197,21 +222,72 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 		delta=s.path[s.index]-s.pos
 		var length := roundi(Vector2(delta).length())
 		var next: Vector2i=s.path[s.index] if length<=distance else s.pos+Vector2i((Vector2(delta).normalized()*distance).round())
+		var terrain: bool=contact_at.x<0 and not a.data.flying and not paths.clear_contact(sim,a,a,s.pos,next)
+		var obstruction := crowd.blocker(sim,a,s.pos,next)
+		if (terrain or obstruction>=0) and s.index+1<s.path.size():
+			# When a turn is blocked, pass the corner via the next segment
+			# only if the entire shortcut is clear on both grids.
+			var after: Vector2i=s.path[s.index+1]
+			if (a.data.flying or paths.clear_contact(sim,a,a,s.pos,after)) and crowd.blocker(sim,a,s.pos,after)<0:
+				s.index+=1
+				continue
+		if (terrain or obstruction>=0) and next.x!=s.pos.x and next.y!=s.pos.y:
+			# Keep the unobstructed component of a diagonal stride. Retain
+			# the same waypoint until the whole body has rounded the corner.
+			var axis := delta.abs().min_axis_index()
+			for k in [axis,1-axis]:
+				var slide := next
+				slide[k]=s.pos[k]
+				if not a.data.flying and not paths.clear_contact(sim,a,a,s.pos,slide):
+					continue
+				if crowd.blocker(sim,a,s.pos,slide)<0:
+					next=slide
+					length=distance+1
+					terrain=false
+					obstruction=-1
+					break
 		var cell: int=sim.cell(next/TILE)
+		if cell<0 or terrain:
+			return blocked(a)
+		if obstruction>=0:
+			var b: Dictionary=sim.actors[obstruction]
+			s.against=obstruction
+			if a.id>b.id and b.kin.get("against",-1)==a.id and not s.get("yielding",false) and contact_at.x<0:
+				var side := crowd.sidestep(sim,a,b,s.path.back())
+				if side.x>=0:
+					s.path=[side]
+					s.index=0
+					s.yielding=true
+					s.against=-1
+					return true
+			# Queue behind moving traffic for a few ticks before rerouting.
+			# Never borrow nodes or leave an overlap while waiting.
+			if b.move>0 and a.stuck<4:
+				a.stuck+=1
+				s.velocity=0
+				return false
+			return blocked(a)
+		s.against=-1
+		s.pos=next
 		if cell!=a.cell:
-			if cell<0 or (sim.sky[cell] if a.data.flying else sim.ground[cell])>=0:
-				return blocked(a)
 			sim.mark(a,false)
 			a.cell=cell
 			s.cell=cell
 			sim.mark(a,true)
-		s.pos=next
 		if length>distance:
 			break
 		distance-=length
 		s.index+=1
 		if s.index==s.path.size():
-			s.done=true
+			if s.get("yielding",false):
+				s.goal=-1
+				s.avoid=true
+				a.move=4
+			elif a.goal==goal and a.goal_pos.x>=0 and s.pos!=a.goal_pos:
+				# A temporary detour may end beside a busy destination.
+				return blocked(a)
+			else:
+				s.done=true
 			s.velocity=0
 			break
 	a.stuck=0

@@ -136,6 +136,9 @@ func cells(rect: Rect2i) -> PackedInt32Array:
 	return result
 
 func mark(a: Dictionary,add: bool) -> void:
+	if motion!=null and Motion.Crowd.mobile(a.data):
+		motion.crowd.mark(self,a,add)
+		return
 	if a.lifted:
 		if add or sky[a.cell]==a.id:
 			sky[a.cell]=a.id if add else -1
@@ -153,6 +156,10 @@ func free_cell(p: Vector2i,flying:=false,except:=-1) -> bool:
 	var i := cell(p)
 	if i<0:
 		return false
+	if motion!=null and live(except):
+		var t: Dictionary=actors[except].data
+		if Motion.Crowd.mobile(t) and t.flying==flying:
+			return motion.crowd.fits(self,t,Motion.center(self,i),except)
 	var resident := sky[i] if flying else ground[i]
 	return (resident<0 or resident==except) and (flying or (not blocked[i] and not sites.has(i)))
 
@@ -171,11 +178,17 @@ func nearby(at: int,flying:=false,radius:=6,except:=-1) -> int:
 func type_for(team: int,kind: int) -> Dictionary:
 	return team_types.get(team,{}).get(kind,types[kind])
 
-func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
+func spawn(kind: int,team: int,at: int,amount:=-1,placement:=-Vector2i.ONE) -> int:
 	if not valid(at) or team<0 or team>=12 or not types.has(kind):
 		return -1
 	var t := type_for(team,kind)
-	if not t.building:
+	var initial := -Vector2i.ONE
+	if motion!=null and Motion.Crowd.mobile(t):
+		initial=motion.crowd.spot(self,t,placement if placement.x>=0 else Motion.center(self,at),-1,{},[],24)
+		if initial.x<0:
+			return -1
+		at=cell(initial/Motion.TILE)
+	elif not t.building:
 		at=nearby(at,t.flying)
 		if at<0:
 			return -1
@@ -194,7 +207,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 			amount=0
 	var a := {"id":id,"type":kind,"team":team,"cell":at,"data":t,"hp":t.hp*256,"shield":t.shield*256,
 		"resource":resource,"stock":amount,"miner":-1,"cargo":0,"cargo_id":0,"is_gas":false,"mine":-1,
-		"order":"idle","goal":-1,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
+		"order":"idle","goal":-1,"goal_pos":-Vector2i.ONE,"depart":0,"patrol_pos":-Vector2i.ONE,"target":-1,"orders":[],"path":PackedInt32Array(),"dest":-1,
 		"path_version":-1,"move":0,"travel":0,"prev":at,"wait":0,"progress":0,"aim":-1,"flash":0,
 		"energy":t.get("energy_start",0),"energy_fraction":0,"cooldowns":{},"buffs":{},
 		"born":tick,"travel_start":tick,"travel_end":-100000,"cast_tick":-100000,
@@ -207,6 +220,8 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"kin":{},"pc_cast":-1,"patrol_anchor":-1,"home":-1,"ammo":3 if kind in [2,19] else 0,"wing":[],"docked_hp":[],
 		"lifted":false,"detached":false,"tunnel":-1,"warhead":false,"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
+	if initial.x>=0 and initial!=Motion.center(self,at):
+		Motion.place(a,initial)
 	actors.append(a)
 	mark(a,true)
 	return id
@@ -223,11 +238,17 @@ func revealed(a: Dictionary) -> bool:
 		return seen[a.cell]!=0
 	return vision[a.cell]!=0 and (not Powers.concealed(a) or detectors[a.cell]!=0)
 
-func who(at: int,check_vision:=true) -> int:
-	if valid(at):
-		for id in [sky[at],ground[at]]:
-			if live(id) and (not check_vision or visible(actors[id])):
-				return id
+func occupants(at: int,aim:=-Vector2i.ONE) -> Array:
+	if not valid(at):
+		return []
+	if motion!=null:
+		return motion.crowd.occupants(self,at,aim)
+	return [sky[at],ground[at]]
+
+func who(at: int,check_vision:=true,aim:=-Vector2i.ONE) -> int:
+	for id in occupants(at,aim):
+		if live(id) and (not check_vision or visible(actors[id])):
+			return id
 	return -1
 
 func distance(at: int,b: Dictionary) -> int:
@@ -284,12 +305,17 @@ func reveal() -> void:
 				if detect:
 					detectors[i]=1
 
-func select_box(box: Rect2i,only_type:=-1,append:=false) -> void:
+func select_box(box: Rect2i,only_type:=-1,append:=false,area:=Rect2i()) -> void:
 	if not append:
 		selected.clear()
 	var building := -1
 	for a in actors:
-		if a.team!=player or a.home>=0 or (powers!=null and a.type==13) or not visible(a) or not box.intersects(footprint(a.type,a.cell)):
+		if a.team!=player or a.home>=0 or (powers!=null and a.type==13) or not visible(a):
+			continue
+		if motion!=null and area.has_area() and Motion.Crowd.mobile(a.data):
+			if not area.intersects(Motion.Crowd.bounds(a.data,Motion.position(self,a))):
+				continue
+		elif not box.intersects(footprint(a.type,a.cell)):
 			continue
 		if only_type>=0 and a.type!=only_type:
 			continue
@@ -442,7 +468,7 @@ func approach(a: Dictionary,b: Dictionary,weapon_range:=-1) -> bool:
 	var best := 2147483647
 	var goal := -1
 	for i in cells(rect):
-		if distance(i,b)!=1 or not free_cell(point(i),a.data.flying):
+		if distance(i,b)!=1 or i==a.cell or not free_cell(point(i),a.data.flying,a.id):
 			continue
 		var d := point(a.cell).distance_squared_to(point(i))
 		if d<best:

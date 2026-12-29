@@ -61,7 +61,14 @@ static func detonate(sim,at: int,team: int) -> void:
 static func lift(sim,a: Dictionary,loading:=false) -> bool:
 	if not a.queue.is_empty() or not a.research.is_empty() or a.lifted:
 		return sim.fail("Finish production and research first.")
+	var airborne: Dictionary=a.data.duplicate()
+	airborne.flying=true
+	airborne.speed=1
+	var pos := -Vector2i.ONE
 	var at: int=sim.nearby(a.cell,true,3)
+	if sim.motion!=null and airborne.has("extent_before"):
+		pos=sim.motion.crowd.spot(sim,airborne,sim.Motion.center(sim,a.cell),a.id,{},[],12)
+		at=sim.cell(pos/sim.Motion.TILE) if pos.x>=0 else -1
 	if at<0:
 		return sim.fail("Airspace obstructed.")
 	for child in sim.actors:
@@ -72,14 +79,14 @@ static func lift(sim,a: Dictionary,loading:=false) -> bool:
 		if child.parent==a.id and child.data.building:
 			child.parent=-1
 			child.detached=true
-	a.data=a.data.duplicate()
-	a.data.flying=true
-	a.data.speed=1
+	a.data=airborne
 	a.lifted=true
 	a.kin={}
 	a.move=0
 	a.cell=at
 	a.prev=at
+	if pos.x>=0:
+		sim.Motion.place(a,pos)
 	if not loading:
 		sim.set_order(a,"idle")
 	sim.mark(a,true)
@@ -208,8 +215,10 @@ static func payload_tick(sim,a: Dictionary) -> void:
 			if next>=0:
 				sim.walk(a,next)
 		return
-	if sim.distance(a.cell,home)>1:
-		sim.approach(a,home)
+	# The carrier can cover all neighboring cell centers. Seek a legal
+	# position against its hull, and dock on edge distance.
+	if sim.gap(a,home)>16:
+		sim.walk(a,home.cell)
 	else:
 		home.ammo+=1
 		home.docked_hp.append(a.hp)
@@ -269,7 +278,7 @@ static func traverse(sim,a: Dictionary) -> void:
 	if not sim.approach(a,door):
 		return
 	var exit_node: Dictionary=sim.actors[door.tunnel]
-	var dest: int=sim.nearby(exit_node.cell,false,4)
+	var dest: int=sim.nearby(exit_node.cell,false,4,a.id)
 	if dest<0 or exit_node.left or exit_node.disabled:
 		return
 	sim.mark(a,false)

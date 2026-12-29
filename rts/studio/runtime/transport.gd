@@ -85,7 +85,7 @@ static func release(sim,b: Dictionary,a: Dictionary,destroyed:=false,killer:=-1,
 		return false
 	var at := -1
 	if not destroyed or b.type==125:
-		at=sim.nearby(b.cell,false,3)
+		at=sim.nearby(b.cell,false,3,a.id)
 	var result := rule(sim,b,a,DESTROY if destroyed else UNLOAD,at)
 	if result==BLOCKED:
 		return false

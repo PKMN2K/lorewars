@@ -295,6 +295,169 @@ func terrain() -> void:
 	var grid=sim.motion.paths.grid_for(sim,walker.data.clearance)
 	check(not grid.is_point_solid(Vector2i(42,42)),"temporary reservations released")
 
+func placed(kind: int,at: int,offset: Vector2i) -> Dictionary:
+	var p := Motion.center(sim,at)+offset*Motion.FP
+	var id: int=sim.spawn(kind,0,at,-1,p)
+	check(id>=0 and Motion.position(sim,sim.actors[id])==p,"preserve legal pixel placement "+str(offset))
+	return sim.actors[id]
+
+func separated(group: Array) -> bool:
+	for i in group.size():
+		var a: Dictionary=group[i]
+		var box := Motion.Crowd.bounds(a.data,Motion.position(sim,a))
+		for j in i:
+			var b: Dictionary=group[j]
+			if a.data.flying==b.data.flying and box.intersects(Motion.Crowd.bounds(b.data,Motion.position(sim,b))):
+				return false
+	return true
+
+func crowds() -> void:
+	fresh()
+	var at: int=sim.cell(Vector2i(7,9))
+	var group := []
+	for offset in [Vector2i(-8,-12),Vector2i(8,-12),Vector2i(-8,4),Vector2i(8,4)]:
+		group.append(placed(37,at,offset))
+	check(sim.occupants(at).size()==4 and separated(group),"four touching bodies share a cell")
+	var caster := unit(46,4,8)
+	for a in group:
+		var aim := Motion.position(sim,a)
+		check(sim.who(at,true,aim)==a.id,"pick each co-resident")
+		check(sim.powers.target_at(sim,caster,sim.Powers.CONSUME,at,aim)==a.id,"target each co-resident")
+		check(sim.motion.crowd.fits(sim,a.data,aim,a.id),"edge contact allowed")
+		check(not sim.motion.crowd.fits(sim,a.data,aim+Vector2i.RIGHT*(1 if a.id in [0,2] else -1),a.id),"one subpixel of overlap rejected")
+	var picked := Motion.position(sim,group[3])
+	sim.select_box(Rect2i(sim.point(at),Vector2i.ONE),-1,false,Rect2i(picked,Vector2i.ONE))
+	check(sim.selected==[group[3].id],"drag-select within one tile")
+	var large := unit(39,7,9)
+	check(large.cell!=at and separated(group+[large]),"displace a larger body")
+	var air := unit(8,7,9)
+	check(air.cell==at and sim.sky[at]==air.id and sim.occupants(at).size()==5,"independent air traffic")
+	sim.remove_actor(group[0])
+	check(sim.ground[at]==group[1].id and group[0].id not in sim.occupants(at),"remove one resident")
+	sim.set_order(group[1],"move",at+3)
+	step(42)
+	check(group[1].cell!=at and sim.ground[at]==group[2].id and sim.sky[at]==air.id,"depart without clearing neighbors")
+	fresh()
+	var left := placed(73,at,Vector2i(-8,0))
+	var right := placed(73,at,Vector2i(8,0))
+	check(sim.occupants(at).size()==2 and separated([left,right]),"two aircraft in one tile")
+	check(sim.motion.crowd.blocker(sim,left,Motion.position(sim,left),Motion.position(sim,right))==right.id,"air collision in tile")
+	sim.remove_actor(left)
+	check(sim.sky[at]==right.id,"air occupant survives neighbor removal")
+	fresh()
+	var edge := placed(37,at,Vector2i(14,0))
+	var next := Motion.center(sim,at+1)
+	check(sim.who(at+1,true,next-Vector2i.RIGHT*14*Motion.FP)==edge.id,"pick across tile boundary")
+	check(sim.site_error(0,109,at+2,false)!="","adjacent body obstructs building footprint")
+	var start := Motion.position(sim,edge)-Vector2i.RIGHT*32*Motion.FP
+	check(sim.motion.crowd.blocker(sim,unit(37,4,9),start,start+Vector2i.RIGHT*64*Motion.FP)==edge.id,"fast sweep cannot tunnel")
+	check(sim.motion.crowd.blocker(sim,unit(8,4,9),start,start+Vector2i.RIGHT*64*Motion.FP)<0,"air can fly over body")
+
+func formations() -> void:
+	fresh()
+	var group := [unit(37,5,9),unit(37,6,9),unit(37,5,10),unit(37,6,10)]
+	var at: int=sim.cell(Vector2i(18,10))
+	var goal := Motion.center(sim,at)+Vector2i(0,-4)*Motion.FP
+	sim.selected.assign([3,2,1,0])
+	sim.command(at,"move",false,goal)
+	var orders := []
+	for a in group:
+		check(a.goal==at,"compact order targets shared tile")
+		orders.append(a.goal_pos)
+	sim.selected.reverse()
+	sim.command(at,"move",false,goal)
+	for a in group:
+		check(a.goal_pos==orders[a.id],"formation independent of selection order")
+	var clear := true
+	for i in 170:
+		sim.step()
+		clear=clear and separated(group)
+	check(clear,"no overlaps while closing formation")
+	for a in group:
+		check(a.order=="idle" and Motion.position(sim,a)==orders[a.id],"formation slot reached "+str(a.id))
+	check(sim.occupants(at).size()==4,"all four occupy destination")
+	sim.command(at+5,"attack")
+	var first: Vector2i=group[0].goal_pos
+	check(group[0].order=="advance","attack move uses formation")
+	sim.command(at+8,"move",true)
+	var final_pos: Vector2i=group[0].orders[0][3]
+	step(140)
+	check(first!=final_pos and Motion.position(sim,group[0])==final_pos,"queued precise destination")
+
+func order_flow() -> void:
+	fresh()
+	var a := unit(37,9,9)
+	sim.selected.assign([a.id])
+	var start := Motion.position(sim,a)
+	var dest := start+Vector2i(7,3)*Motion.FP
+	sim.command(a.cell,"move",false,dest)
+	step(12)
+	check(Motion.position(sim,a)==dest and a.order=="idle","same cell move")
+	sim.command(a.cell,"patrol",false,start)
+	var there := false
+	var back := false
+	for i in 40:
+		sim.step()
+		if Motion.position(sim,a)==start:
+			there=true
+		if there and Motion.position(sim,a)==dest:
+			back=true
+	check(there and back and a.order=="patrol","same cell patrol keeps both endpoints")
+	sim.command(a.cell,"hold")
+	var held := Motion.position(sim,a)
+	step(12)
+	check(Motion.position(sim,a)==held,"hold preserves position")
+
+func passage() -> void:
+	fresh()
+	wall(0x0ff0)
+	var group := []
+	for y in range(9,12):
+		for x in [5,6]:
+			var a := unit(37,x,y)
+			group.append(a)
+			sim.selected.append(a.id)
+	sim.command(sim.cell(Vector2i(18,10)),"move")
+	var clear := true
+	var slots := []
+	for a in group:
+		slots.append(a.goal_pos)
+	for i in 300:
+		sim.step()
+		clear=clear and separated(group)
+	check(clear,"no overlap through single-file passage")
+	for a in group:
+		check(Motion.position(sim,a)==slots[a.id],"exit passage and regroup "+str(a.id))
+
+# Exercise a full selection in the open and at an entrance only one
+# ground body wide. Interleave all three races and both movement planes.
+func traffic() -> void:
+	for kind in [37,0,65,8,39,-1]:
+		for narrow in [false,true]:
+			fresh()
+			if narrow:
+				wall(0x0ff0 if kind==37 else 0xffff)
+			var group := []
+			for y in [8,10,12]:
+				for x in range(1,7):
+					var a := unit(kind if kind>=0 else [37,65,0,39,8,73][x-1],x,y)
+					sim.selected.append(a.id)
+					group.append(a)
+			sim.command(sim.cell(Vector2i(21,10)),"move")
+			var slots := []
+			for a in group:
+				slots.append(a.goal_pos)
+			var clear := true
+			for i in 550:
+				sim.step()
+				clear=clear and separated(group)
+				if group.all(func(a):return a.order=="idle"):
+					break
+			var label := "full group %d, narrow %s "%[kind,str(narrow)]
+			check(clear,label+"no overlap")
+			for a in group:
+				check(a.order=="idle" and Motion.position(sim,a)==slots[a.id],label+"slot "+str(a.id))
+
 func validation() -> void:
 	var clip := {"keys":[[1,0,0,0,0]],"loop":0,"layers":[]}
 	check(Bank.valid_track(clip,1,{}),"legacy clip remains valid")
@@ -327,6 +490,11 @@ func run() -> void:
 		contact()
 		momentum()
 		terrain()
+		crowds()
+		formations()
+		order_flow()
+		passage()
+		traffic()
 		field.queue_redraw()
 		await process_frame
 		scene.toggle_test()

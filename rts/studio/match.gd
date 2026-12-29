@@ -247,7 +247,8 @@ func load_scenario(m,art,race: int) -> void:
 			var pos: int=m.unit_start+36*record[0]
 			var flags := raw.decode_u16(pos+14)
 			var amount := raw.decode_u32(pos+20) if flags&16 else -1
-			var id := spawn(k,record[3],record[1],amount)
+			var pixels := Vector2i(m.units[record[0]][0],m.units[record[0]][1])
+			var id := spawn(k,record[3],record[1],amount,pixels*Motion.FP)
 			if id<0:
 				ignored+=1
 				continue
@@ -391,10 +392,11 @@ func nearest_builder(team: int,kind: int,at: int) -> int:
 			best=a.id
 	return best
 
-func command(at: int,mode:="context",append:=false) -> void:
+func command(at: int,mode:="context",append:=false,aim:=-Vector2i.ONE) -> void:
 	if not valid(at) or winner>=0:
 		return
-	var id := who(at)
+	var id := who(at,true,aim)
+	var movers := []
 	var assigned := {}
 	for uid in selected.slice(0,MAX_GROUP):
 		if not live(uid):
@@ -404,7 +406,10 @@ func command(at: int,mode:="context",append:=false) -> void:
 			continue
 		if mode=="patrol":
 			if powers!=null and not a.data.building and a.data.speed and not profiles.has(a.team):
-				set_order(a,"patrol",at,-1,append)
+				if motion!=null and a.data.has("pace") and not a.burrowed:
+					movers.append(a)
+				else:
+					set_order(a,"patrol",at,-1,append)
 			continue
 		if mode=="unload":
 			Cargo.unload(self,uid)
@@ -449,6 +454,9 @@ func command(at: int,mode:="context",append:=false) -> void:
 					if b.left>0 or b.hp<b.data.hp*256:
 						set_order(a,"construct" if b.left else "repair",-1,id,append)
 						continue
+		if motion!=null and a.data.has("pace") and a.data.speed and not a.burrowed:
+			movers.append(a)
+			continue
 		var dest := at
 		if assigned.has(at):
 			var best := 2147483647
@@ -460,6 +468,10 @@ func command(at: int,mode:="context",append:=false) -> void:
 						best=dist
 		assigned[dest]=true
 		set_order(a,"advance" if mode=="attack" else "move",dest,-1,append)
+
+	if not movers.is_empty():
+		var order := "patrol" if mode=="patrol" else ("advance" if mode=="attack" else "move")
+		motion.crowd.formation(self,movers,at,aim,order,append)
 
 func update_zones() -> void:
 	zones.clear()
@@ -562,15 +574,24 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 func reached(a: Dictionary) -> bool:
 	if Motion.arrived(self,a,a.goal):
 		return true
+	if motion!=null and a.data.has("pace"):
+		return false
 	var occupant: int=(sky if a.data.flying else ground)[a.goal]
 	return occupant>=0 and occupant!=a.id and point(a.cell).distance_squared_to(point(a.goal))<=2
 
 func advance(a: Dictionary) -> void:
-	if a.order=="patrol" and a.orders.is_empty() and a.move<=0 and valid(a.patrol_anchor) and valid(a.goal) and a.patrol_anchor!=a.goal:
+	if tick<a.depart:
+		return
+	if a.order=="patrol" and a.orders.is_empty() and a.move<=0 and valid(a.patrol_anchor) and valid(a.goal) and (a.patrol_anchor!=a.goal or a.patrol_pos!=a.goal_pos):
 		if reached(a):
 			var end: int=a.goal
 			a.goal=a.patrol_anchor
 			a.patrol_anchor=end
+			var end_pos: Vector2i=a.goal_pos
+			a.goal_pos=a.patrol_pos
+			a.patrol_pos=end_pos
+			if not a.kin.is_empty():
+				a.kin.goal=-1
 	if not valid(a.goal) or a.stuck>14 or reached(a):
 		if a.move<=0:
 			finish(a)
