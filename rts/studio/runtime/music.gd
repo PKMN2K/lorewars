@@ -12,9 +12,37 @@ var playlist := []
 var cursor := -1
 var bank := {}
 var gain := -9.0
+var quitting := false
 
 func _ready() -> void:
 	finished.connect(next_track)
+
+func _exit_tree() -> void:
+	silence()
+
+# stop() schedules removal on the audio thread. Retain only weak references
+# so the tree can exit as soon as the mixer releases the last active voice.
+static func stop_playback(root: Node) -> Array[WeakRef]:
+	var pending: Array[WeakRef]=[]
+	for source in root.find_children("*","AudioStreamPlayer",true,false):
+		if source.has_stream_playback():
+			pending.append(weakref(source.get_stream_playback()))
+		source.stop()
+		source.stream=null
+	return pending
+
+func quit_application() -> void:
+	if quitting:
+		return
+	quitting=true
+	var tree := get_tree()
+	tree.paused=true
+	var pending := stop_playback(get_parent())
+	# A suspended audio device must never block window close indefinitely.
+	var deadline := Time.get_ticks_msec()+350
+	while Time.get_ticks_msec()<deadline and pending.any(func(ref): return ref.get_ref()!=null):
+		await tree.process_frame
+	tree.quit()
 
 static func side_for(sim,scenario,choice: int) -> int:
 	var sides: PackedByteArray=scenario.game_sections.get("SIDE",PackedByteArray())

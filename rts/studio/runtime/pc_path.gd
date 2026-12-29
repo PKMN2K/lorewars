@@ -13,6 +13,24 @@ var grids := {}
 func _init(count: int) -> void:
 	masks.resize(count)
 
+# A final approach can stop between walk nodes. Check the whole swept body
+# against VF4 and other sites, including the two sides of diagonal corners.
+# The target's own construction footprint can extend past its actual body.
+func clear_contact(sim,a: Dictionary,b: Dictionary,origin: Vector2i,stop: Vector2i) -> bool:
+	var low: Vector2i=origin.min(stop)-a.data.extent_before
+	var high: Vector2i=origin.max(stop)+a.data.extent_after
+	if low.x<0 or low.y<0 or high.x>=sim.width*4*STEP or high.y>=sim.height*4*STEP:
+		return false
+	for y in range(low.y/STEP,high.y/STEP+1):
+		for x in range(low.x/STEP,high.x/STEP+1):
+			var i: int=(y/4)*sim.width+x/4
+			var occupant: int=sim.ground[i]
+			if sim.blocked[i] or sim.sites.has(i) or (occupant>=0 and occupant!=a.id and occupant!=b.id and sim.actors[occupant].data.building):
+				return false
+			if masks[i] and not masks[i]&(1<<((y%4)*4+x%4)):
+				return false
+	return true
+
 func rebuild(sim) -> void:
 	grids.clear()
 	obstacles.clear()

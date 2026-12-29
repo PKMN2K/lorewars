@@ -236,13 +236,14 @@ func distance(at: int,b: Dictionary) -> int:
 	var d := (p-p.clamp(rect.position,rect.end-Vector2i.ONE)).abs()
 	return maxi(d.x,d.y)
 
-func gap(a: Dictionary,b: Dictionary) -> int:
-	# Distance in CHK pixels between the facing edges of the occupied tiles.
+func gap(a: Dictionary,b: Dictionary) -> float:
+	if motion!=null and a.data.has("extent_before") and b.data.has("extent_before"):
+		var delta := Motion.separation(Motion.position(self,a),a.data,Motion.position(self,b),b.data)
+		return Vector2(delta).length()/Motion.FP
+	# Project-defined objects and cartridge units use their CHK footprints.
 	var r := footprint(a.type,a.cell)
 	var s := footprint(b.type,b.cell)
 	var sep := (s.position-r.end).max(r.position-s.end).max(Vector2i.ZERO)
-	# Adjacent cells still count as contact for melee and service orders.
-	# Range, minimum range and splash outside contact use the moving centers.
 	if motion!=null and sep!=Vector2i.ZERO and (Motion.positioned(a) or Motion.positioned(b)):
 		var shift := Vector2i.ZERO
 		if Motion.positioned(b):
@@ -425,11 +426,18 @@ func walk(a: Dictionary,goal: int) -> bool:
 	a.travel_end=tick+a.travel
 	return true
 
-func approach(a: Dictionary,b: Dictionary) -> bool:
-	if distance(a.cell,b)<=1:
+func approach(a: Dictionary,b: Dictionary,weapon_range:=-1) -> bool:
+	var close := distance(a.cell,b)<=1
+	var precise: bool=weapon_range>=0 and motion!=null and a.data.has("pace") and b.data.has("extent_before")
+	if close and not precise:
 		return a.move<=0
-	if a.move>0:
+	if a.move>0 or a.burrowed or not a.data.speed:
 		return false
+	if close:
+		var stop := motion.contact(self,a,b,a.cell,weapon_range)
+		if stop.x>=0:
+			motion.walk(self,a,a.cell,stop)
+			return false
 	var rect := footprint(b.type,b.cell).grow(1)
 	var best := 2147483647
 	var goal := -1
@@ -438,6 +446,8 @@ func approach(a: Dictionary,b: Dictionary) -> bool:
 			continue
 		var d := point(a.cell).distance_squared_to(point(i))
 		if d<best:
+			if close and motion.contact(self,a,b,i,weapon_range).x<0:
+				continue
 			best=d
 			goal=i
 	if goal>=0:

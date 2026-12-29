@@ -97,19 +97,93 @@ func targeting() -> void:
 	fresh()
 	var rifle := unit(0,4,4)
 	var target := unit(0,10,4)
-	check(sim.gap(rifle,target)==161,"initial separation")
+	# Two 17-pixel bodies, with eight pixels on either side of center.
+	check(sim.gap(rifle,target)==176,"initial body separation")
 	sim.set_order(rifle,"move",rifle.cell+4)
 	step(1)
-	check(sim.gap(rifle,target)==157 and sim.gap(target,rifle)==157,"ranged distance within a tile")
-	step(7)
-	check(sim.gap(rifle,target)>rifle.data.ground.range,"outside range after 32 pixels")
+	check(sim.gap(rifle,target)==172 and sim.gap(target,rifle)==172,"ranged distance within a tile")
+	step(10)
+	check(sim.gap(rifle,target)>rifle.data.ground.range,"outside range after 44 pixels")
 	step(1)
-	check(sim.gap(rifle,target)<=rifle.data.ground.range,"enter firing range between boundaries")
+	check(sim.gap(rifle,target)==rifle.data.ground.range,"exact rifle range after 48 pixels")
+	rifle.kin.pos.x-=1
+	check(sim.gap(rifle,target)>rifle.data.ground.range,"one fixed-point unit outside range")
+	rifle.kin.pos.x+=1
 	var walker := unit(0,8,16)
 	var start := Combat.center(sim,walker)
 	sim.set_order(walker,"move",walker.cell+6*(sim.width+1))
 	step(10)
 	check(absf(Vector2(Combat.center(sim,walker)-start).length()/256.0-40.0)<0.1,"diagonal distance budget")
+	fresh()
+	var siege := unit(30,6,6)
+	target=unit(0,9,6)
+	target.team=1
+	target.disabled=true
+	var edge := Combat.center(sim,target)-Vector2i(9*256,0)
+	target.kin={"pos":edge-Vector2i.RIGHT,"cell":target.cell,"goal":-1,"done":false}
+	sim.update_zones()
+	check(sim.gap(siege,target)<siege.data.ground.min and sim.acquire(siege)==-1,"inside minimum siege range")
+	target.kin.pos=edge
+	check(sim.gap(siege,target)==siege.data.ground.min and sim.acquire(siege)==target.id,"exact minimum siege range")
+
+func contact() -> void:
+	fresh()
+	var ling := unit(37,6,6)
+	var victim := unit(0,7,6)
+	victim.team=1
+	victim.disabled=true
+	var origin := Combat.center(sim,ling)
+	check(sim.gap(ling,victim)==17 and sim.gap(victim,ling)==17,"adjacent tiles outside claw range")
+	sim.set_order(ling,"hold")
+	step(8)
+	check(ling.fired<0 and Combat.center(sim,ling)==origin,"hold cannot strike across a gap")
+	sim.set_order(ling,"attack",victim.cell,victim.id)
+	step(1)
+	check(ling.fired<0 and sim.gap(ling,victim)==15,"close before attacking")
+	check(Combat.center(sim,ling)==origin+Vector2i(2*256,0) and sim.ground[ling.cell]==ling.id,"stop inside the reserved tile")
+	step(12)
+	check(ling.fired>0 and victim.hp<victim.data.hp*256,"land a melee hit")
+	# Move the target inside the same tile and require a second approach.
+	victim.kin={"pos":Combat.center(sim,victim)+Vector2i(6*256,0),"cell":victim.cell}
+	step(10)
+	check(Combat.center(sim,ling)==origin+Vector2i(8*256,0),"follow a moving edge without changing cells")
+	var at := Combat.center(sim,ling)
+	check(Combat.impact_gap(sim,ling,at+Vector2i(0,16*256)).y==5*256,"splash at bottom edge")
+	check(Combat.impact_gap(sim,ling,at-Vector2i(0,16*256)).y==12*256,"splash at top edge")
+	fresh()
+	var zealot := unit(65,6,7)
+	victim=unit(0,6,6)
+	victim.disabled=true
+	victim.team=1
+	check(sim.gap(zealot,victim)==17,"asymmetric top edge")
+	sim.set_order(zealot,"attack",victim.cell,victim.id)
+	step(24)
+	check(zealot.fired>0 and sim.gap(zealot,victim)==15,"turn and close vertically")
+	fresh()
+	var worker := unit(7,6,6)
+	victim=unit(0,7,7)
+	victim.team=1
+	victim.disabled=true
+	check(sim.gap(worker,victim)>worker.data.ground.range,"diagonal gap")
+	sim.set_order(worker,"attack",victim.cell,victim.id)
+	step(24)
+	check(worker.fired>0 and sim.gap(worker,victim)<=worker.data.ground.range,"diagonal worker attack")
+	fresh()
+	ling=unit(37,6,6)
+	var depot := unit(109,8,6)
+	depot.team=1
+	check(sim.gap(ling,depot)==19,"depot body differs from placement footprint")
+	sim.set_order(ling,"attack",depot.cell,depot.id)
+	step(16)
+	check(ling.fired>0 and sim.gap(ling,depot)==15,"approach the edge of a building")
+	fresh()
+	ling=unit(37,6,6)
+	victim=unit(0,7,6)
+	# Last stride intersects the last walk column of the attacker's tile.
+	sim.motion.paths.masks[ling.cell]=0x7777
+	check(sim.motion.contact(sim,ling,victim,ling.cell,15).x<0,"blocked final stride")
+	sim.motion.paths.masks[ling.cell]=65535
+	check(sim.motion.contact(sim,ling,victim,ling.cell,15).x>=0,"open final stride")
 
 func momentum() -> void:
 	fresh()
@@ -250,6 +324,7 @@ func run() -> void:
 		validation()
 		timing()
 		targeting()
+		contact()
 		momentum()
 		terrain()
 		field.queue_redraw()

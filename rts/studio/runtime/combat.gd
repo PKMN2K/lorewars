@@ -56,14 +56,13 @@ func _init(animations) -> void:
 	bank=animations
 
 static func center(sim,actor: Dictionary) -> Vector2i:
-	if sim.Motion.positioned(actor):
-		return actor.kin.pos
-	var box: Rect2i=sim.footprint(actor.type,actor.cell)
-	var position := box.position*TILE+box.size*(TILE/2)
-	if actor.move>0 and actor.travel>0 and actor.prev!=actor.cell:
-		var delta: Vector2i=sim.point(actor.prev)-sim.point(actor.cell)
-		position+=delta*(TILE*actor.move/actor.travel)
-	return position
+	return sim.Motion.position(sim,actor)
+
+static func impact_gap(sim,c: Dictionary,at: Vector2i) -> Vector2i:
+	var delta := at-center(sim,c)
+	if c.data.has("extent_before"):
+		return (delta-delta.clamp(-c.data.extent_before,c.data.extent_after)).abs()
+	return (delta.abs()-Vector2i(c.data.w,c.data.h)*(TILE/2)).max(Vector2i.ZERO)
 
 func queue_audio(track: Dictionary,at: Vector2i,tick: int,source:=-1) -> void:
 	for cue in track.get("sounds",[]):
@@ -139,10 +138,7 @@ func splash(sim,shot: Dictionary,at: Vector2i,line:=false) -> void:
 			continue
 		if line and shot.pierced.has(c.id):
 			continue
-		var delta := (center(sim,c)-at).abs()
-		# Measure to the near edge of the footprint, not the moving target's cell.
-		var half := Vector2i(c.data.w,c.data.h)*(TILE/2)
-		var gap := (delta-half).max(Vector2i.ZERO)
+		var gap := impact_gap(sim,c,at)
 		var scale: PackedInt32Array=ClassDB.class_call_static(CLASS,&"splash",
 			PackedInt32Array([0,gap.x,gap.y,rings[0]*ONE,rings[1]*ONE,rings[2]*ONE]))
 		if scale[0]>0:

@@ -74,6 +74,9 @@ games to pick up the new runtime.
 Both programs and new exports use PC movement timing and 8-pixel ground
 paths by default. Original walking distances travel with new PC imports.
 On older maps, use PC project, Import animations and sounds, then save.
+Weapons check range against the moving edges of units and buildings.
+Melee units can close the last few pixels within their tile. Hold Position
+keeps them still. Rebuild older standalone games to include these rules.
 Moving units still reserve one tile per layer. Crowds, braking, ability
 timing and computer tactics can differ. Some scripted events and endings remain incomplete.
 
