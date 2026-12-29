@@ -76,7 +76,7 @@ def pack(args):
         shutil.copyfile(REPO / name, target / name)
     shutil.copyfile(RTS / "chkforge/MappingCoreLib-LICENSE.txt", target / "MappingCoreLib-LICENSE.txt")
     shutil.copyfile(RTS / "README.md", target / "README.md")
-    for name in ("Crosswind.lorewars", "Afterglow.lorewars", "Stormwatch.lorewars", "Highwater.lorewars", "Last-Crossing.lorewars", "Vesper.lorewars", "Amber-Ford.lorewars", "Vesper-Signal.lwcampaign", "Rover.png", "Kestrel.png", "Flight-Deck.png", "Signals.png"):
+    for name in ("Crosswind.lorewars", "Afterglow.lorewars", "Stormwatch.lorewars", "Highwater.lorewars", "Last-Crossing.lorewars", "Vesper.lorewars", "Amber-Ford.lorewars", "Vesper-Signal.lwcampaign", "Scout-Flight.lwpatch", "Rover.png", "Kestrel.png", "Flight-Deck.png", "Signals.png"):
         shutil.copyfile(RTS / "examples" / name, target / name)
     shutil.copyfile(RTS / "examples/Vanguard.lwpatch", target / "Vanguard.lwpatch")
     shutil.copyfile(RTS / "examples/Boot-Camp.lwpatch", target / "Boot-Camp.lwpatch")
@@ -85,6 +85,7 @@ def pack(args):
     for name in ("assets.py", "archives.json", "cartridge.py", "graphics.py",
                  "pcsource.py", "pcsource.json", "pcfirst.py", "get_sources.py", "mpq_reader.py", "pcdisc.py", "pcanim.py", "pcassets.py", "disc_lib/Listfile.txt", "disc_lib/NOTICE.md",
                  "disc_lib/StormLib-license.txt", "disc_lib/StormLib64.dll" if windows else "disc_lib/StormLibLinux.so", "COPYING", "requirements.txt",
+                 "cart_units.py", "cart_runtime.py", "cart_sprites.py",
                  "homebrew.py", "bolt_encode.py", "rombuild.py", "runtime.rdk", "RealityDevKit-LICENSE.md",
                  "recomp/README.md", "recomp/SHA256SUMS"):
         (backend / name).parent.mkdir(parents=True, exist_ok=True)

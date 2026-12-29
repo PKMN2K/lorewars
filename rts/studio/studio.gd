@@ -295,7 +295,7 @@ func _make_build_dialog() -> void:
 	build_mode = OptionButton.new()
 	build_mode.add_item("Retail cartridge   ·   Original size (32 MiB)")
 	build_mode.add_item("Homebrew   ·   RealityDevKit preview")
-	build_mode.add_item("Expanded retail   ·   Relocated map (64 MiB)")
+	build_mode.add_item("Expanded retail   ·   Map and custom units (64 MiB)")
 	build_mode.item_selected.connect(_build_details)
 	panel.add_child(build_mode)
 	build_note = Label.new()
@@ -312,12 +312,22 @@ func _make_build_dialog() -> void:
 
 func _build_details(index: int) -> void:
 	var delta: Dictionary = map.changes()
-	var summary := "%s   ·   %d tiles changed   ·   %d units edited" % [map.title,delta.terrain.size(),delta.units.size()+delta.get("added",[]).size()]
+	var summary := "%s   ·   %d tiles changed   ·   %d units edited" % [map.title,delta.terrain.size(),delta.units.size()+delta.get("added",[]).size()+map.objects.units.size()]
 	if not map.retail.is_empty():
 		summary+="   ·   Slots edited  %d"%map.retail.size()
 	var detail := "Start the original game and choose this map. Its compressed data must fit the original slot."
 	if index==2:
-		detail = "Places the map in a new 32 MiB bank. Original map bytes stay intact. Unit IDs and console memory limits still apply."
+		detail = "Places the map in a new 32 MiB bank. Use F6 to place custom units and F8 to assign Idle sprites."
+		if not map.objects.types.is_empty():
+			var ids := Catalog.index(map.objects.types).keys()
+			ids.sort()
+			var names := PackedStringArray()
+			for i in mini(ids.size(),4):
+				names.append("%d  %s"%[256+i,object_index[ids[i]].name])
+			if ids.size()>4:
+				names.append("+%d more"%(ids.size()-4))
+			summary+="\nNew IDs    "+"    ·    ".join(names)
+			detail = "Includes custom names, sprites and placements. Ground units use Marine behavior and stats, air units use Wraith behavior and stats. F6 combat and production settings stay on desktop. Use 8 MiB RAM. Start a fresh mission."
 	if index!=1 and not rom_storage.is_empty():
 		summary+="\nMap slot   %d bytes     ·     Trailing zeros   %d bytes (reserved)"%[rom_storage.stored_bytes,rom_storage.trailing_zeros]
 	if index==1:
@@ -325,14 +335,42 @@ func _build_details(index: int) -> void:
 	build_note.text = summary+"\n\n"+detail
 	build_dialog.ok_button_text = "Choose output…" if FileAccess.file_exists(rom) else "Choose US ROM…"
 
+func _rom_unit_problem() -> String:
+	var doc: Dictionary=map.objects
+	if not Catalog.has_content(doc) and doc.units.is_empty():
+		return ""
+	if doc.has("mission") or doc.has("abilities") or doc.has("factions") or doc.has("economy") or not doc.weapons.is_empty() or not doc.upgrades.is_empty():
+		return "Save a patch first. Custom weapons, upgrades, abilities, races, resources and triggers require desktop play."
+	if doc.types.is_empty() or doc.types.size()>64:
+		return "Use 1–64 custom units in F6 for an expanded ROM."
+	if doc.units.is_empty() or map.units.size()+doc.units.size()>Scenario.MAX_PLACED:
+		return "Place at least one F6 unit. Keep all placements within the 700 record limit."
+	for t in doc.types:
+		if t.role>=2:
+			return "Custom buildings require desktop play. Choose Ground or Air for "+t.name+"."
+		if not Scenario.Retail.valid_name(t.name):
+			return "Use printable ASCII for the N64 unit name "+t.name+"."
+		if Sprites.clip(doc.get("sprites",Sprites.empty()),t.id,"idle").is_empty():
+			return "Open F8 and assign an Idle sprite to "+t.name+"."
+	return ""
+
 func _show_build_dialog() -> void:
 	if map==null or not map.member.begins_with("008/") or scanning or sim!=null:
 		report("Open a cartridge map before building a ROM.",GOLD)
 		return
 	var delta: Dictionary = map.changes()
-	if Catalog.has_content(map.objects) or not map.objects.units.is_empty() or not delta.fog.is_empty() or not delta.locations.is_empty():
-		report("ROMs support terrain and native units. Save a patch first, then undo fog, location or custom object edits.",GOLD)
+	if not delta.fog.is_empty() or not delta.locations.is_empty():
+		report("Save a patch first, then undo fog and location edits before building a ROM.",GOLD)
 		return
+	var problem := _rom_unit_problem()
+	if not problem.is_empty():
+		report(problem,GOLD)
+		return
+	var extended: bool=not map.objects.types.is_empty()
+	for mode in [0,1]:
+		build_mode.set_item_disabled(mode,extended)
+	if extended:
+		build_mode.select(2)
 	_build_details(build_mode.selected)
 	build_dialog.popup_centered(Vector2i(585,342))
 
@@ -347,6 +385,9 @@ func _build_rom(path: String) -> void:
 		report("Choose a new filename. Existing files are protected.",RED)
 		return
 	var target: String=BUILD_TARGETS[build_mode.selected]
+	if not map.objects.types.is_empty() and target!="expanded":
+		report("Choose Expanded retail for new unit IDs and sprites.",GOLD)
+		return
 	var build := {"target":target,"path":path,"patch":map.changes()}
 	var error := worker.start(Bridge.run.bind(build_source,map.member,Bridge.script_path(),"",false,build))
 	if error!=OK:
@@ -1350,7 +1391,10 @@ func finish_scan(result: Dictionary) -> void:
 			if result.get("retail",0):
 				detail+="   ·   Slots edited  %d"%result.retail
 			if result.built=="expanded":
-				detail+="   ·   Map moved to 0x%08X"%int(result.storage.output_offset)
+				if result.storage.has("custom_ids"):
+					detail+="   ·   %d new IDs   ·   %d sprite bytes"%[result.storage.custom_ids.size(),result.storage.sprite_bytes]
+				else:
+					detail+="   ·   Map moved to 0x%08X"%int(result.storage.output_offset)
 			report("Built "+build_name+"   ·   "+detail+"   ·   Original unchanged.",BRAND)
 		else:
 			report("The builder did not confirm a verified output.",RED)

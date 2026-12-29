@@ -125,7 +125,7 @@ Open **Tutorial 1** and load [Vanguard.lwpatch](examples/Vanguard.lwpatch) to tr
 3. **Apply changes** commits all edited slots as one undoable step. **Cancel** discards the draft. A change affects every instance of the type on this scenario. To place more units, choose the owner and **Apply & place**. Left-click to place repeatedly. A red tile marks an occupied center. Check terrain and multi-tile footprints yourself. Right-click or press Esc to stop placing.
 4. Press **F5** to test. Save a patch to reopen in LoreWars or StarCraft 64X. You can also save a CHK copy. For an offline introduction, try **Try CHK layers** with the smaller reference roster. Bare files without unit settings support placement only.
 
-The editor reuses existing IDs. Extra cartridge storage does not expand the 228-entry unit table. Use **F6** for custom desktop objects with independent IDs. Those definitions cannot be exported to the original game.
+F7 edits one of the 228 original types. To give a unit its own ID, name and sprite, use [F6 and F8 with Expanded retail](#custom-units-in-expanded-roms).
 
 ## Build N64 ROM
 
@@ -140,12 +140,28 @@ The editor reuses existing IDs. Extra cartridge storage does not expand the 228-
 | Target | What boots | Limits |
 | --- | --- | --- |
 | Retail cartridge | The 32 MiB game. Start the edited scenario through the normal menus. | Only the selected map changes. Its recompressed data must fit its existing archive slot. If it exceeds the limit, choose Expanded retail. Existing triggers can still change or remove units. |
-| Expanded retail | A 64 MiB copy of the game with the selected map stored at 0x02000000. Open the same mission through its normal menu. | Preserves the old compressed map and original trailing zeros. Console RAM and gameplay limits still apply. Tested on Boot Camp in Mupen64Plus-Next, unverified on hardware. |
+| Expanded retail | A 64 MiB copy of the game with the selected map stored at 0x02000000. Open the same mission through its normal menu. | Supports [custom units](#custom-units-in-expanded-roms). Preserves the old compressed map and original trailing zeros. Tested on Boot Camp in Mupen64Plus-Next, unverified on hardware. |
 | Homebrew | A 4 MiB native RealityDevKit image that starts directly on the selected map. | Preview of movement, selection, sight, basic combat, mining and limited training. Boot Camp has an initial transport landing. General campaign scripting, complete AI, menus, full animation, audio and saves are missing. |
 
-All three targets support terrain, native placements and Retail Units settings. Native types run from 0 through 227 and owner IDs from 0 through 11. Some types are special markers or subunits. The current export limit is 700 total placement records, including resources and starts. The runtime can have tighter gameplay limits. Save fog, location and Object Editor changes in a patch and undo those changes before building. Patches with appended units use version 4. Retail Units edits require version 5. Use this build or newer to read them.
+All three targets support terrain, native placements and Retail Units settings. Native types run from 0 through 227 and owner IDs from 0 through 11. Some types are special markers or subunits. The current export limit is 700 total placement records, including resources and starts. The runtime can have tighter gameplay limits. Save and undo fog and location edits before building. Choose Expanded retail for F6 ground or air units with F8 artwork. Patches with appended units use version 4. Retail Units edits require version 5. Use this build or newer to read them.
 
 **Homebrew controller** — Move the cursor with the stick or D-pad. Pan with the C buttons or at the edges. A selects a friendly unit or issues a move, attack or mine order. B deselects, R cycles through your units, L centers the view, Z stops a unit or trains a basic unit at a supported building and Start pauses or resumes. Use ParaLLEl N64 with Angrylion and cxd4 for the tested setup. The tested Mupen64Plus-Next build ran the edited retail ROM but failed during RealityDevKit startup.
+
+## Custom units in expanded ROMs
+
+For a quick test load **Tutorial 1** from the US cartridge and choose **Load patch → [Scout-Flight.lwpatch](examples/Scout-Flight.lwpatch)**. Build an expanded ROM and start Boot Camp with 8 MiB of emulator RAM. Look for the Marine on the left, Rover in the middle and Kestrel on the right. Select each custom unit to see its name and issue a move order.
+
+1. Open a cartridge map. In **F6 → Units**, create a ground or air unit. Give it a name of 1–16 printable ASCII characters. Choose an active owner (0–7), select **Apply changes** and left-click a free tile to place it. Right-click erases a placement.
+2. In **F8**, select the unit, choose **Idle** and **Import PNGs…**. Set the [frame grid and directions](#add-artwork), then choose **Apply artwork**. Every custom definition needs visible Idle art. Ground units also support Move, Attack and Death.
+3. **Save patch** keeps the editable F6 IDs and embedded PNGs in a version 6 patch. Click **Build N64 ROM**. The editor selects **Expanded retail** and previews the first four cartridge IDs. Choose a fresh `.n64` filename.
+4. Start a new mission. Use a separate save folder. Loading a saved mission and running on physical hardware are unverified.
+
+| Feature | Cartridge behavior |
+| --- | --- |
+| Identity | Up to 64 new types. The builder sorts the editor IDs and allocates cartridge IDs 256–319 for that build. Reordering rows keeps the mapping. Removing a definition may shift later cartridge IDs. Multiple instances can share a type. The original roster retains its artwork. |
+| Rules | Ground units use Marine behavior and air units use Wraith behavior. Stats, weapons, portraits, shadows, AI, upgrades and retail trigger checks follow that profile. F7 changes to the profile apply to those units too. Custom IDs are available for placement only. Production, F6 combat settings, buildings, linked weapons, custom upgrades, abilities, races, resources and new triggers stay on desktop. |
+| Art | At 100% the longest side is 16 pixels. Adjust scale and offset to fit a 32 × 32 canvas. Alpha below 128 becomes transparent. Colors use the map palette without player recoloring. Compiled sprites share a 192 KiB budget. Reduce scale, frames or directions if the build exceeds it. |
+| Animation | Retail timing applies. Aircraft use the first Idle frame per heading. Ground units use one standing, four attack, eight walk and eight death poses, sampling the assigned clips and falling back to Idle. Westward headings mirror eastward art. |
 
 ## Game Assets
 
@@ -315,7 +331,7 @@ Missing activity clips fall back to Idle, then to the built-in drawing. Owner ma
 
 **Replace…** updates every clip using the selected sheet, keeping each grid and frame range. An incompatible replacement leaves the draft intact. **Save PNG…** exports the entire sheet to a new file. To detach a clip select **No artwork** or **Original PC artwork**. Choose **Sheet library** at the bottom of the object menu to inspect or delete unused sheets. Duplicating an object shares the source sheet but gives the copy independent animation settings.
 
-Each sheet can be up to 2048 × 2048 pixels and 1,024 cells. A project can hold 128 sheets, 4,096 clips, 4 MiB of encoded PNG data and 8,388,608 decoded pixels. The custom project or patch inside a PC map still has an 8 MiB budget. Artwork is embedded in plain project data, so share only art you intend to distribute. Artwork works on desktop projects, custom scenario objects and PC unit slots. Raw CHK files and N64 builds cannot carry this library.
+Each sheet can be up to 2048 × 2048 pixels and 1,024 cells. A project can hold 128 sheets, 4,096 clips, 4 MiB of encoded PNG data and 8,388,608 decoded pixels. The custom project or patch inside a PC map still has an 8 MiB budget. Artwork is embedded in plain project data, so share only art you intend to distribute. Artwork works on desktop projects, custom scenario objects and PC unit slots. Raw CHK files omit the library. [Expanded retail](#custom-units-in-expanded-roms) compiles supported unit clips into cartridge sprites.
 
 ## Object Editor
 

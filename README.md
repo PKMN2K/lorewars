@@ -30,6 +30,8 @@ Open **Game Assets** with the archive password or choose **ROM** to read a local
 
 Press **F7** on a map to open [Retail Units](rts/README.md#retail-units). Find an unplaced hero, customize its name and stats, and place it alongside existing troops. Try [Vanguard](rts/examples/Vanguard.lwpatch) on Tutorial 1. Use **[Build N64 ROM](rts/README.md#build-n64-rom)** for a private 32 MiB or expanded 64 MiB cartridge copy, or boot the map directly in the [RealityDevKit homebrew preview](rts/homebrew). All three targets use your verified US image locally.
 
+**[New units in expanded ROMs](rts/README.md#custom-units-in-expanded-roms)** get their own cartridge IDs, names and PNG sprites. Load [Scout-Flight.lwpatch](rts/examples/Scout-Flight.lwpatch) on Tutorial 1 to try Rover and Kestrel next to a Marine. Use **F6** to place ground or air units, **F8** to import artwork and **Build N64 ROM → Expanded retail** to play. Units inherit Marine or Wraith gameplay rules.
+
 Press **F6** in LoreWars to open the [Object Editor](rts/README.md#object-editor). Edit units and buildings, share weapons and design research upgrades for projects and scenario patches. Try [Crosswind](rts/examples/Crosswind.lorewars) to research a weapon upgrade and train a custom aircraft without a cartridge.
 
 Press **F5** in LoreWars to play the current draft, including unsaved CHK edits. Open **StarCraft64X** to play a training skirmish, a saved project or a scenario from your local game data. The two programs share movement, combat, harvesting, building and production rules. See [skirmish controls and limits](rts/README.md#play-a-skirmish). Original cartridge mission scripts remain outside this preview. The encrypted game data is separate from the open-source engine and editor licenses.

@@ -92,7 +92,7 @@ def apply_retail(data, out, layers, edits):
         out[start+size:start+size] = extra
 
 
-def apply(data, patch, member, tile_count):
+def apply(data, patch, member, tile_count, *, extra=()):
     info = cartridge.describe(data)
     if (not isinstance(patch, dict) or patch.get("entry") != member or
             patch.get("source_sha256") != info["sha256"] or type(patch.get("version")) is not int or
@@ -129,16 +129,19 @@ def apply(data, patch, member, tile_count):
             (patch["version"] == 4 or "added" in patch) != bool(added) or
             (patch["version"] < 4 and added) or (added and b"UNIT" not in layers)):
         raise ValueError("Unexpected new placements or more than 700 units.")
-    if added:
+    if extra and (b"UNIT" not in layers or len(added)+len(extra)+info["units"] > 700):
+        raise ValueError("Missing UNIT section or too many placements.")
+    if added or extra:
         start, size = layers[b"UNIT"]
         used = {struct.unpack_from("<I", out, p)[0] for p in range(start, start+size, 36)}
         fresh = bytearray()
         uid = 1
-        for row in added:
+        for index, row in enumerate([*added, *extra]):
             if not isinstance(row, list) or len(row) != 4 or any(type(v) is not int for v in row):
                 raise ValueError("Invalid new placement.")
             x, y, kind, owner = row
-            if not (0 <= x < w*32 and 0 <= y < h*32 and 0 <= kind < 228 and 0 <= owner < 12):
+            valid_id = 0 <= kind < 228 if index < len(added) else 256 <= kind < 320
+            if not (0 <= x < w*32 and 0 <= y < h*32 and valid_id and 0 <= owner < 12):
                 raise ValueError("New unit outside map or native type range.")
             while uid in used:
                 uid += 1
@@ -163,7 +166,7 @@ def repack(rom, member, original, edited, *, expand=False, report=None):
     entry, old, budget = slot["entry"], slot["offset"], slot["stored_bytes"]
     if min(entry, old) < 0x101000 or not 0 < len(edited) <= cartridge.MAX_CHK:
         raise ValueError("Unsupported map storage")
-    # The retail header and its entire CRC input stay unchanged. Never allocate
+    # Map repacking leaves the header and CRC input unchanged. Never allocate
     # from apparent gaps in the original data or from its trailing zeros.
     if original == edited:
         encoded = rom[old:old+budget]
@@ -245,15 +248,32 @@ def build(source, member, patch, destination, target="retail"):
     original, _ = cartridge.rom_entry(rom, member)
     info = cartridge.describe(original)
     groups = cartridge.rom_entry(rom, f"00B/{info['tileset'] * 15 + 3:03X}")[0]
-    edited = apply(original, patch, member, len(groups) // 52 * 16)
     storage = {}
+    extra = ()
+    if isinstance(patch, dict) and patch.get("version") == 6:
+        if target != "expanded":
+            raise ValueError("Custom units require Expanded retail (64 MiB).")
+        import cart_runtime
+        import cart_units
+        if patch.get("entry") != member or patch.get("source_sha256") != info["sha256"]:
+            raise ValueError("The patch does not match this cartridge map.")
+        palette = cartridge.rom_entry(rom, f"00B/{info['tileset'] * 15 + 4:03X}")[0]
+        ids, extra, bank = cart_units.prepare(patch, info, palette)
+        # Only compiler-generated placements may carry extension IDs.
+        version = 5 if "retail" in patch else 4 if "added" in patch else 3
+        patch = dict(patch, version=version, objects={})
+        storage.update(custom_ids=ids, custom_placements=len(extra),
+                       sprite_bytes=len(bank)-(cart_runtime.ART-cart_runtime.BASE))
+    edited = apply(original, patch, member, len(groups) // 52 * 16, extra=extra)
     if target == "homebrew":
         import homebrew
         image = homebrew.pack(rom, edited, member)
     else:
         image = repack(rom, member, original, edited, expand=target == "expanded", report=storage)
+    if extra:
+        image = cart_runtime.install(image, bank, len(ids))
     result = byte_order(image, order)
     write_new(path, result)
     return dict(built=target, order=order, storage=storage, size=len(result), sha256=hashlib.sha256(result).hexdigest(),
                 revision=cartridge.rom_info.NTSC_U_SHA1, retail=len(patch.get("retail", [])),
-                tiles=len(patch["terrain"]), units=len(patch["units"])+len(patch.get("added", [])))
+                tiles=len(patch["terrain"]), units=len(patch["units"])+len(patch.get("added", []))+len(extra))

@@ -20,6 +20,13 @@ Select PC ISO to use your local StarCraft or Brood War discs or matching
 encrypted ZIPs. Keep both games together for shared art. No game discs or
 passwords are included. Game Assets opens the N64 archives.
 
+Adding units to an expanded N64 ROM
+Open your US image and select Tutorial 1. Load Scout-Flight.lwpatch to try
+two new unit IDs. Edit ground or air units in F6 and assign Idle PNGs in F8.
+Choose Build N64 ROM, Expanded retail and a new .n64 filename. Start Boot
+Camp with 8 MiB of RAM. Gameplay uses Marine and Wraith rules. See README.md
+in the installed folder for sprite limits and supported settings.
+
 Creating a standalone Windows game
 Choose PC ISO, open your source and select New PC map. Save project keeps
 an editable .lwpc map with its assets. Use F6 for objects, F8 for PNG
