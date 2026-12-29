@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Godot 4.8 x64 C ABI. The extension has no C++ runtime dependencies.
 #include "gdextension_interface.h"
-#include "opening.h"
+#include "campaign.h"
 
 namespace {
 GDExtensionInterfaceGetProcAddress resolve;
@@ -39,6 +39,7 @@ Operation operations[] = {
 	{"damage", lw::Damage::COUNT, lw::Damage::run},
 	{"splash", lw::Splash::COUNT, lw::Splash::run},
 	{"opening", 0, nullptr},
+	{"campaign", -1, nullptr},
 };
 
 void call(void *data, GDExtensionClassInstancePtr, const GDExtensionConstVariantPtr *args,
@@ -55,7 +56,12 @@ void call(void *data, GDExtensionClassInstancePtr, const GDExtensionConstVariant
 	unpack(array, const_cast<void *>(args[0]));
 	int64_t size = 0;
 	size_of(array, nullptr, &size, 0);
-	if (op.run ? size == op.count : lw::Opening::valid(size)) {
+	if (op.count == -1 && size >= lw::Campaign::FIXED && lw::Campaign::valid(elements(array, 0), size)) {
+		lw::Campaign state(elements(array, 0));
+		state.step();
+		pack(out, array);
+		error->error = GDEXTENSION_CALL_OK;
+	} else if (op.run ? size == op.count : op.count == 0 && lw::Opening::valid(size)) {
 		if (op.run) {
 			op.run(elements(array, 0));
 		} else {

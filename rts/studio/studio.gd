@@ -1471,7 +1471,7 @@ func finish_scan(result: Dictionary) -> void:
 			if result.has("note"):
 				report(result.note,GOLD)
 			else:
-				report("Right-click to sample terrain. F5 runs a skirmish. Race selection applies to open starting slots.",BRAND)
+				report("Right-click to sample terrain. F5 tests the mission or skirmish. Choose a race for open starting slots.",BRAND)
 			if standalone:
 				toggle_test()
 

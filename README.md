@@ -14,6 +14,8 @@ The encrypted StarCraft and Brood War archives are in [Game Assets / Source File
 
 **[PC combat](rts/README.md#pc-weapon-timing)** now uses a shared C++ extension for shot timing, flight and damage. Reimport native animations on older maps for release cues, projectile graphics and weapon sounds.
 
+**[PC campaign missions](rts/README.md#pc-campaign-missions)** now run original map triggers and a subset of enemy AI commands in C++. Use **F5** to test a mission and **O** to read its objectives. Refresh older maps through **PC project → Import native animations…** to include AI script data. Some scripted sequences and mission endings remain incomplete.
+
 **First Strike** is back in the StarCraft catalog as **SC-C0049**. If the PC entry is unreadable, LoreWars opens the verified StarCraft 64 layout with PC artwork, unit statistics and desktop mission rules. [Add the encrypted map bank](Game%20Assets/Source%20Files#first-strike) to an existing PC download.
 
 Open [Amber Ford](rts/examples/Amber-Ford.lorewars) and press **F10** to edit [harvesting rules and custom resources](rts/README.md#harvesting-and-custom-resources). Press **Ctrl+F11** to open the [Campaign Editor](rts/README.md#campaign-editor) and try [Vesper Signal](rts/examples/Vesper-Signal.lwcampaign).

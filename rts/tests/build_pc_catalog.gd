@@ -26,7 +26,7 @@ func build(folder: String,template: String,output: String) -> String:
 	if Export.exists(output):
 		return "Choose a new destination."
 	var info := Bundle.settings("LoreWars • PC Playtest")
-	info.tagline="Campaign layouts use skirmish rules except where mission logic is available."
+	info.tagline="Campaign missions use imported triggers and AI. Some scripted events are approximate."
 	info.format=4
 	info.atlases=[]
 	info.maps=[]

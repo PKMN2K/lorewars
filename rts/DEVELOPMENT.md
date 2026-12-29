@@ -321,7 +321,13 @@ godot --headless --path studio --script "$PWD/tests/check_harvesting.gd" -- "$PW
 
 ## C++ PC combat
 
-The editor and standalone player carry the same two x64 libraries in their PCKs. [combat.h](combat/combat.h) handles launch, acceleration, tracking, impact delay, splash bands and fixed-point health. [opening.h](combat/opening.h) reads the opening actions of supported PC campaign records. It evaluates force membership, directional alliance changes, switch state, elapsed time at startup, initial unit counts and balances. Unknown conditions fail closed. It stops a sequence at a wait, transmission or terminal action. It does not run later trigger cycles.
+The editor and standalone player carry the same two x64 libraries in their PCKs. [combat.h](combat/combat.h) handles launch, acceleration, tracking, impact delay, splash bands and fixed-point health.
+
+[campaign.h](combat/campaign.h) maintains per-owner CHK action cursors and a per-match clock. A fresh condition pass runs every 30 simulation ticks. Waits resume on their scheduled frame. The runtime processes up to 512 records, 255 locations, 32,768 actors and 1,024 emitted actions per pass. An unsupported condition cannot satisfy a trigger. Unit operations update a temporary snapshot in script order. The [bridge](studio/runtime/campaign_runtime.gd) applies emitted commands to the battlefield and refreshes the snapshot on later passes.
+
+[ai.h](combat/ai.h) resolves four-byte tags against the original directory-first and later directory-offset layouts. It supports two bounded 64 KiB banks, 96 concurrent threads and up to 256 instructions per thread per update. Unknown opcodes and invalid branches halt the affected thread. Recognized commands with unimplemented effects increment the skipped counter. The interpreter groups some town requests and uses the existing economy for affordability, queues, placement and prerequisites. Each team has a production cap per unit type and four defense lists. The approximation uses the target tile to distinguish blocked and open ground, and the unit destroy score for strength. An attack order uses the project’s pathfinder. The local scanner obtains AI data from the selected disc archives. Never commit the imported banks or projects.
+
+[opening.h](combat/opening.h) retains the one-pass API and integer comparison helpers for compatibility.
 
 [extension.cpp](combat/extension.cpp) binds those operations using the Godot 4.8 C ABI. The adapter accepts bounded integer arrays, detaches them before mutation and keeps no pointers into the simulation. [combat.gd](studio/runtime/combat.gd) schedules actions on the simulation clock, owns references to actors and submits native operations. The renderer consumes the resulting positions, effects and audio cues. Code comes only from the editor pack. No project may supply a library path. A writable user data folder that permits native code is required.
 
@@ -331,6 +337,8 @@ The tracked binaries can be rebuilt on Linux x64 with Godot 4.8, g++ and Zig 0.1
 python3 rts/combat/build.py
 g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined rts/tests/check_combat.cpp -o /tmp/lw-check
 /tmp/lw-check
+g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined rts/tests/check_campaign.cpp -o /tmp/lw-campaign
+/tmp/lw-campaign
 ```
 
 Use the normal pack and preview build steps after changing these files. The ISO tests also cover real release markers, delayed damage, a projectile surviving the shooter, invalid events, original sounds and project round trips.
@@ -343,6 +351,16 @@ The following local command takes the two supported PC images, one installed x64
 python3 rts/tests/build_pc_catalog.py "$SC_ISO" "$BW_ISO" "$PLAYER_TEMPLATE" "$OUTPUT" --fallback
 "$OUTPUT" --headless -- --verify-game --sample-groups --ticks=240
 "$OUTPUT" --headless -- --verify-game --by-terrain --ticks=96
+"$OUTPUT" --headless -- --verify-game --by-terrain --campaign-only --ticks=240
 ```
 
 The read-only format 4 catalog groups layouts by game and by campaign or multiplayer origin. It shares one bank per game and tileset, with limits of 320 records, 13 banks and 320 MiB. Each record retains its own size and digest checks. The editor project and branching campaign limits stay unchanged. The group sample exercises menu selection and restart. The terrain sweep loads each bank once, opens every record and steps its match. The sweep checks playback startup. Mission completion and original AI behavior require separate tests. Multiplayer maps run locally against the simulation.
+
+
+For the release-template integration suite, pass a private directory prepared by
+`build_pc_catalog.collect` to `python3 rts/tests/run_native.py /path/to/lorewars --pc-catalog /path/to/catalog`.
+The suite opens eight maps in each scene. It creates a rescue and barracks victory
+on Wasteland, advances the Desperate Alliance countdown to the final attack and
+removes the five installations on Braxis. It also checks both loss paths and
+restarts. These tests manipulate match state to reach the conditions quickly.
+They do not play a complete campaign.

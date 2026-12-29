@@ -28,7 +28,7 @@ def run(binary, test="check_studio.gd", args=(), stdin=None):
         shutil.copytree(binary.parent / "backend", path / "backend")
         subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
                         "--", dest.with_suffix(".pck"), "--test"], check=True)
-        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test=="check_pc_projects.gd" else 180,
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test in ("check_pc_projects.gd", "check_pc_campaign.gd") else 180,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout.decode(errors="replace"))
         if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
@@ -46,6 +46,7 @@ if __name__ == "__main__":
                         help="Test two local PC Data ZIPs or source archives")
     parser.add_argument("--first-strike", type=Path,
                         help="Test the damaged StarCraft ISO, Data ZIP or first encrypted part with Maps.zip")
+    parser.add_argument("--pc-catalog", type=Path, help="Private build_pc_catalog input directory")
     args = parser.parse_args()
     run(args.binary)
     run(args.binary, "check_runtime.gd")
@@ -71,6 +72,9 @@ if __name__ == "__main__":
         if args.rom:
             paths.append(args.rom.resolve())
         run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())
+    if args.pc_catalog:
+        for role in ("editor", "player"):
+            run(args.binary, "check_pc_campaign.gd", [args.pc_catalog.resolve(), role])
     if args.pc_iso:
         images = [path.resolve() for path in args.pc_iso]
         run(args.binary, "check_pc.gd", images)

@@ -99,7 +99,7 @@ func schedule(sim,a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 				"fired":sim.tick,"air":b.data.flying,"power":power,"gun":gun,"art":art,
 				"state":state,"heading":bank.direction(a.facing),"previous":-1,"pierced":{}})
 
-static func apply_damage(sim,b: Dictionary,power: int,kind: int,divisor: int) -> void:
+static func apply_damage(sim,b: Dictionary,power: int,kind: int,divisor: int,team:=-1) -> void:
 	if b.hp<=0 or b.invulnerable or power<=0:
 		return
 	var result: PackedInt32Array=ClassDB.class_call_static(CLASS,&"damage",
@@ -107,7 +107,7 @@ static func apply_damage(sim,b: Dictionary,power: int,kind: int,divisor: int) ->
 	b.hp=result[0]
 	b.shield=result[1]
 	if b.hp<=0:
-		sim.remove_actor(b)
+		sim.remove_actor(b,team)
 
 func splash(sim,shot: Dictionary,at: Vector2i,line:=false) -> void:
 	var gun: Dictionary=shot.gun
@@ -128,7 +128,7 @@ func splash(sim,shot: Dictionary,at: Vector2i,line:=false) -> void:
 		if scale[0]>0:
 			if line:
 				shot.pierced[c.id]=true
-			apply_damage(sim,c,shot.power,gun.kind,scale[0])
+			apply_damage(sim,c,shot.power,gun.kind,scale[0],shot.team)
 			hits+=1
 
 func rebound(sim,shot: Dictionary,at: Vector2i) -> bool:
@@ -167,7 +167,7 @@ func impact(sim,shot: Dictionary,at: Vector2i) -> bool:
 	elif sim.live(shot.target):
 		var b: Dictionary=sim.actors[shot.target]
 		if not b.hidden and not b.invulnerable:
-			apply_damage(sim,b,shot.power,gun.kind,[1,3,9][v[BOUNCES]])
+			apply_damage(sim,b,shot.power,gun.kind,[1,3,9][v[BOUNCES]],shot.team)
 			hits+=1
 	return gun.mode==7 and rebound(sim,shot,at)
 

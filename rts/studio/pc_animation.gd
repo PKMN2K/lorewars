@@ -11,6 +11,7 @@ var pictures := PackedInt32Array()
 var turrets := PackedInt32Array()
 var missiles := PackedInt32Array()
 var sounds := {}
+var campaign_ai := [PackedByteArray(),PackedByteArray()]
 
 static func number(v: Variant,low: int,high: int) -> bool:
 	return (v is int or v is float) and v>=low and v<=high and v==int(v)
@@ -65,6 +66,17 @@ func decode(data: Variant,units: PackedByteArray,load_texture: Callable) -> bool
 		return false
 	if not data.get("sheets") is Array or data.sheets.size()>400 or not data.get("images") is Dictionary or data.images.size()>500:
 		return false
+	var banks: Variant=data.get("campaign_ai",["",""])
+	if not banks is Array or banks.size()!=2:
+		return false
+	for i in 2:
+		if not banks[i] is String or banks[i].length()>87384:
+			return false
+		if not banks[i].is_empty():
+			var script := Marshalls.base64_to_raw(banks[i])
+			if script.size()<12 or script.size()>65536:
+				return false
+			campaign_ai[i]=script
 	var audio: Variant=data.get("sounds",{})
 	if not audio is Dictionary or audio.size()>128:
 		return false

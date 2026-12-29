@@ -33,6 +33,9 @@ var player := 0
 var races := {}
 var sides := {}
 var relations := {}
+var shared_vision := {}
+const CampaignRuntime := preload("res://runtime/campaign_runtime.gd")
+var campaign_runtime: CampaignRuntime
 var passive := {}
 var participants := {}
 var cpu := {}
@@ -222,17 +225,20 @@ func gap(a: Dictionary,b: Dictionary) -> int:
 	var sep := (s.position-r.end).max(r.position-s.end).max(Vector2i.ZERO)
 	return roundi(Vector2(sep).length()*32.0)+1
 
+func shares_sight(team: int) -> bool:
+	return allied(player,team) or (team>=0 and team<8 and bool(shared_vision.get(player,0)&(1<<team)))
+
 func reveal() -> void:
 	vision.fill(0)
 	detectors.fill(0)
 	for entry in revealers:
-		if allied(player,entry[0]):
+		if shares_sight(entry[0]):
 			for i in cells(Rect2i(point(entry[1])-Vector2i(5,5),Vector2i(11,11))):
 				if point(i).distance_squared_to(point(entry[1]))<=25:
 					vision[i]=1
 					seen[i]=1
 	for a in actors:
-		if a.hp<=0 or a.hidden or not allied(a.team,player):
+		if a.hp<=0 or a.hidden or not shares_sight(a.team):
 			continue
 		var center := point(a.cell)
 		var r: int=3 if a.left>0 else a.data.sight

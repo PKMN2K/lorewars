@@ -161,6 +161,9 @@ func _process(dt: float) -> void:
 		while clock>=1.0/Battle.HZ:
 			sim.step()
 			clock-=1.0/Battle.HZ
+	if sim.campaign_runtime!=null and sim.campaign_runtime.focus>=0:
+		center(sim.campaign_runtime.focus)
+		sim.campaign_runtime.focus=-1
 	if mode=="cast" and (lead()!=cast_source or sim.winner>=0):
 		mode=""
 	if not panning:
@@ -444,6 +447,8 @@ func _draw() -> void:
 			box(14,102,382,mini(h,334),Color(INK,0.95))
 			box(14,102,3,mini(h,334),GOLD)
 			draw_multiline_string(font,Vector2(28,125),sim.briefing,HORIZONTAL_ALIGNMENT_LEFT,350,14,16,FG)
+	if sim.campaign_runtime!=null:
+		draw_campaign(sim.campaign_runtime)
 	if sim.winner>=0 or paused:
 		box(468,267,344,80,INK)
 		text_at("PAUSED" if sim.winner<0 else "VICTORY" if sim.winner==sim.player else "DEFEAT",503,313,26,CYAN)
@@ -451,6 +456,20 @@ func _draw() -> void:
 		button(Rect2(507,356,266,46),"Return to campaign","leave",-1,true)
 	draw_head()
 	draw_panel()
+
+func draw_campaign(runtime: Battle.CampaignRuntime) -> void:
+	var font := ThemeDB.fallback_font
+	if runtime.state[runtime.TIMER_SET]:
+		var seconds := (runtime.state[runtime.TIMER]+23)/24
+		box(580,74,120,36,Color(INK,0.95))
+		text_at("%02d:%02d"%[seconds/60,seconds%60],605,99,22,GOLD)
+	var top := 74
+	for entry in runtime.notices:
+		var h := mini(136,ceili(font.get_multiline_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,448,15).y)+20)
+		box(790,top,474,h,Color(INK,0.95))
+		box(790,top,3,h,CYAN)
+		draw_multiline_string(font,Vector2(804,top+22),entry.text,HORIZONTAL_ALIGNMENT_LEFT,446,15,6,FG)
+		top+=h+4
 
 func draw_mission() -> void:
 	var m: Battle.Mission=sim.mission

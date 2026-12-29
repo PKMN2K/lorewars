@@ -282,10 +282,15 @@ func load_scenario(m,art,race: int) -> void:
 		if not profiles.has(player) and first>=0 and (not starts.has(player) or distance_from_start(first)>14):
 			start=first
 		note="Skirmish only   /   No mission scripts or objectives."
-		if combat!=null and start_error.is_empty() and profiles.is_empty() and m.game_sections.has("opening_records") and not m.objects.has("mission") and m.digest!=FirstStrike.DIGEST:
-			briefing=Combat.opening(self,m.game_sections)
-			if not briefing.is_empty():
-				note="Campaign opening   /   O toggles the briefing. Skirmish victory rules apply."
+		if combat!=null and start_error.is_empty() and profiles.is_empty() and CampaignRuntime.valid(m.game_sections) and not m.objects.has("mission") and m.digest!=FirstStrike.DIGEST:
+			campaign_runtime=CampaignRuntime.new(self,m,art.native)
+			campaign_runtime.run(self)
+			note="Campaign   /   O toggles objectives. Some scripted events are approximate."
+			if first<0:
+				for a in actors:
+					if a.team==player and a.hp>0:
+						first=a.cell
+						break
 		# A campaign may normally hand over the human force via a cutscene.
 		# Preserve the human slot, never silently take control of the enemy.
 		if first<0 and starts.has(player) and not profiles.has(player):
@@ -294,9 +299,10 @@ func load_scenario(m,art,race: int) -> void:
 			if rally>=0:
 				start=rally
 				generated_start=true
-				for n in 4:
-					spawn(Rules.SOLDIER[faction],player,rally)
-				spawn(Rules.WORKER[faction],player,rally)
+				for n in 5:
+					var id := spawn(Rules.WORKER[faction] if n==4 else Rules.SOLDIER[faction],player,rally)
+					if campaign_runtime!=null and id>=0:
+						campaign_runtime.temporary.append(id)
 				note="Skirmish   /   Stand-in squad for a scripted start."
 	if ignored:
 		note+="   %d records skipped."%ignored
@@ -665,6 +671,9 @@ func ai_step(team: int) -> void:
 				troops.append(a)
 		elif enemy(team,a.team) and (objective<0 or a.data.depot):
 			objective=a.cell
+	if campaign_runtime!=null and campaign_runtime.controls(team):
+		# Native town scripts decide what to build and when to attack.
+		return
 	if not base.is_empty() and profiles.has(team):
 		cpu_faction(team,base,workers)
 	elif not base.is_empty():
@@ -718,6 +727,10 @@ func step() -> void:
 	if winner>=0:
 		return
 	tick+=1
+	if campaign_runtime!=null:
+		campaign_runtime.run(self)
+		if winner>=0 or campaign_runtime.frozen:
+			return
 	ability_tick()
 	if tick%6==1:
 		reveal()
@@ -750,4 +763,5 @@ func step() -> void:
 		mission.evaluate(self)
 		if winner>=0 or mission.scripted:
 			return
-	check_victory()
+	if campaign_runtime==null or not campaign_runtime.scripted:
+		check_victory()

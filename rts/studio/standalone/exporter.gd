@@ -12,7 +12,7 @@ const TEMPLATES := ["StarCraft64X.exe","StarCraft64X"]
 const HASHES := ["a67c4f39fb2c74db9624679d6b7ae43b53dbb0e06d27d44267daef25c465db52",
 	"33de5aab26cfb9435e5396e4628c3cc0f3e56ce078bfa85188536599fd0183d0"]
 const CORE := ["standalone/pc_map.gd","scenario.gd","retail.gd","chk_layout.gd","atlas.gd","pc_animation.gd",
-		"runtime/combat.gd","runtime/native/hashes.gd","runtime/native/dll.bin","runtime/native/so.bin",
+		"runtime/combat.gd","runtime/campaign_runtime.gd","runtime/native/hashes.gd","runtime/native/dll.bin","runtime/native/so.bin",
 	"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","runtime/first_strike.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","harvest_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",

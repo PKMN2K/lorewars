@@ -95,6 +95,20 @@ def tables(fetch):
     return u, f, w
 
 
+def ai_banks(fetch):
+    """Opaque data for the bounded native interpreter. A bank may be absent on older discs."""
+    result = []
+    for path in ("scripts/aiscript.bin", "scripts/bwscript.bin"):
+        try:
+            data = fetch(path)
+        except KeyError:
+            data = b""
+        if len(data) > 65536:
+            raise ValueError("Unsupported campaign AI bank size.")
+        result.append(gfx.encoded(data))
+    return result
+
+
 def render(fetch, era):
     stem = "tileset/" + TILES[era] + "."
     cv5, vf4, vr4, vx4, wpe = (fetch(stem + ext) for ext in ("cv5", "vf4", "vr4", "vx4", "wpe"))
@@ -108,6 +122,7 @@ def render(fetch, era):
     animations = {}
     if len(frames) == 228:
         animations["animations"] = images.compile(era, palette)
+        animations["animations"]["campaign_ai"] = ai_banks(fetch)
     play = dict(units=gfx.encoded(u), motion=gfx.encoded(f), weapons=gfx.encoded(w),
                 flags=gfx.encoded(vf4), groups=gfx.encoded(cv5[2::52]))
     return dict(play=play, tile_pixels=32, table=gfx.encoded(table), **animations,

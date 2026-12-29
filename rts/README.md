@@ -23,7 +23,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 
 **Asset privacy.** PC projects and exports contain readable artwork and game data. They do not copy the disc, game executables or source password. Keep private projects local. Use only content you have permission to share in any game you distribute.
 
-**Runtime scope.** The same [desktop simulation](#what-this-preview-simulates) runs F5 and exported games. The PC runtime handles selected campaign opening actions. Later trigger sequences, cinematics, music and original opponent scripts remain incomplete. Create your own rules in F12.
+**Runtime scope.** F5 and exported games share the [desktop simulation](#what-this-preview-simulates). Maps imported from the two PC campaign catalogs can run their [mission triggers and AI](#pc-campaign-missions). F12 missions take precedence.
 
 ## Original PC unit animations
 
@@ -35,6 +35,14 @@ Opening a PC map or creating one from a supported local source imports the origi
 - **Upgrade a saved map** by opening the earlier `.lwpc`, choosing **PC project → Import native animations…**, and selecting the matching PC ISO, Data ZIP or first source part. Save after checking F8. In an older `.lwgame`, use **Edit selected map** and **Ctrl+S** for each map, then rebuild with F11. The import preserves placements, triggers, custom artwork and statistics. An older project without animation data still loads with its original still images.
 
 The animation player follows a deterministic selection of the original visual instructions. Random waits and branching idles can differ from retail. Some glow, palette, weapon and layered effects are approximate. A previewable cast, morph or burrow sequence does not add the corresponding gameplay ability. The simulation reads bounded attack and damage markers from the imported clips. This update applies to PC projects and leaves cartridge rendering unchanged.
+
+## PC campaign missions
+
+Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show objectives and **F11** to export. For older projects, use **PC project → Import native animations…** with the matching source and save again. This also refreshes the AI data. Each new match starts with fresh timers, switches, alliances and script positions.
+
+The C++ runtime checks the original map conditions during play. It handles location checks, resources, switches, unit counts, kills, deaths, score counters, timers, waits, selected transmissions as text, map pings, camera movement, reinforcements, ownership transfers, scripted orders and mission outcomes. Edited locations and placements feed those same checks. A custom F12 mission or custom race assignment overrides the imported campaign logic. Multiplayer maps retain the local skirmish rules.
+
+Computer towns can run production requests, force limits, defensive assignments and attack instructions imported from the base game and expansion. LoreWars chooses building sites and attack targets using its own terrain and movement rules. Some commands are approximate or skipped. Examples include transport loading, bunker occupancy, technology research, special abilities, sound playback for dialogue and cinematic sequences. These gaps can prevent a mission from finishing. The PC catalog lets you select missions individually. On victory, a Set Next Scenario action can preselect a matching mission in the same game when you return to the menu. Use the Campaign Editor for a custom sequence.
 
 ## PC weapon timing
 
@@ -50,7 +58,7 @@ The x64 game carries the C++ extension inside the executable. It writes a versio
 2. If the disc arrived in two pieces, keep both halves together and use 7-Zip to extract the file ending in .7z.001. Repeat for the second disc. Put both unpacked ISO files in one folder. The names can change.
 3. Run **lorewars.exe** on Windows or **./lorewars** on Linux. Click **PC ISO**, select either image and choose a campaign (C) or multiplayer (M) map. You can also drop one ISO on the editor. StarCraft 64X offers the same picker under **Open PC ISO**.
 4. Use **Save project** for a portable PC map or **Save patch** to keep just your changes. To reopen it, select the same disc and map, then **Load patch**. **Save CHK copy** writes a separate scenario for edits that fit the original format. A standalone CHK needs its source disc for original artwork. **Maps** returns to the current disc list.
-5. **F5** starts a LoreWars skirmish. PC campaign scripts, original AI, cutscenes and original game executable behavior are outside the skirmish simulator. The palette uses thumbnails. The map, F8 preview and battlefield play the original unit animations. **Build N64 ROM** requires an N64 source.
+5. **F5** tests the selected mission or skirmish. The palette uses thumbnails. The map, F8 preview and battlefield play the original unit animations. **Build N64 ROM** requires an N64 source.
 
 Only the two supported English disc editions and a matching repair of the damaged region of the base disc are recognized. The reader checks the disc signature and bytes before opening its archives read-only. It never launches an installer or writes to a disc. A temporary directory holds the nested archives during a read and is removed at the end of the operation. Original ISO scenarios work offline without a password. The optional First Strike recovery uses the Game Assets password.
 
@@ -102,7 +110,7 @@ The two Data ZIPs are sufficient for PC map editing. Matching disc and ZIP scena
 
 The programs share a fixed-step simulation with terrain-aware ground movement, flight, fog, targeting, armor and shield damage, resource trips, construction, training and a basic computer opponent. The local reader supplies the cartridge's terrain flags, unit and weapon columns and static sprite frames. Neither program executes cartridge code. Skirmishes on open-start maps end when the opposing buildings are destroyed. Scenario skirmishes use elimination where there are opposing forces.
 
-**Campaign limits.** The runtime reads placed units, owner slots and map overrides. It runs [custom desktop missions](#trigger-editor). The recovered [First Strike](#first-strike) has dedicated desktop objectives. For other PC campaign layouts, the engine reads a subset of the original opening conditions, switches, alliances, resource assignments and briefing text. Press **O** to toggle available objectives. Skirmish victory rules remain active on these layouts. Timed events, scripted reinforcements, cutscenes and mission completion still need support. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. On PC, LoreWars looks for open ground outside enemy range and delays the generic AI’s large attack orders for 45 seconds on those starts. Nearby enemies can still attack. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
+**Campaign limits.** PC missions use the [campaign runtime](#pc-campaign-missions). On maps that start without a controllable force, LoreWars may supply a temporary squad. Its members are excluded from the campaign unit counts and leave when the player receives the scripted force. The [First Strike](#open-a-starcraft-or-brood-war-pc-disc) recovery uses its dedicated mission rules. Some scenarios have no viable economy or opponent. Choose an open-start map for a melee game.
 
 **Accuracy limits.** Tile-level movement, projectile turning, bounce target choices, line and area hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research and abilities. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
 

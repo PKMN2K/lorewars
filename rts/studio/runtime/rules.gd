@@ -79,6 +79,8 @@ static func from_tables(art) -> Dictionary:
 		t.size = u[8628+i]
 		t.sight = clampi(u[8172+i],1,16)
 		t.acquire = u[7944+i]
+		t.group_flags = fac
+		t.destroy_score = u.decode_u16(18280+2*i)
 		t.building = bool(flags&1)
 		t.flying = bool(flags&4)
 		t.worker = bool(flags&8)

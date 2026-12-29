@@ -681,8 +681,10 @@ func service(a: Dictionary) -> void:
 		a.repair_g=g%divisor
 		b.hp+=amount
 
-func remove_actor(a: Dictionary) -> void:
-	if (a.data.has("id") or (a.type<228 and not a.resource)) and revealed(a):
+func remove_actor(a: Dictionary,killer:=-1,silent:=false,record:=true) -> void:
+	if campaign_runtime!=null and record and not a.resource:
+		campaign_runtime.died(a.team,a.type,killer)
+	if not silent and (a.data.has("id") or (a.type<228 and not a.resource)) and revealed(a):
 		effect.emit(a.type,"death",a.cell,a.facing)
 	a.research={}
 	a.hp=0
@@ -691,6 +693,6 @@ func remove_actor(a: Dictionary) -> void:
 	selected.erase(a.id)
 	if live(a.builder):
 		finish(actors[a.builder])
-	if gas_site(a.team,a.type):
+	if not silent and gas_site(a.team,a.type):
 		spawn(Rules.GEYSER,NEUTRAL,a.cell,a.stock)
 	recount()

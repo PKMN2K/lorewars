@@ -14,6 +14,18 @@ from mpq_reader import Item, _Found, _find_data_type
 
 
 class PCTests(unittest.TestCase):
+    def test_campaign_banks(self):
+        import base64
+        files = {"scripts/aiscript.bin": b"a" * 128}
+        main, bw = pcdisc.ai_banks(files.__getitem__)
+        self.assertEqual(base64.b64decode(main), b"a" * 128)
+        self.assertEqual(bw, "")
+        files["scripts/bwscript.bin"] = b"b" * 456
+        self.assertEqual(base64.b64decode(pcdisc.ai_banks(files.__getitem__)[1]), b"b" * 456)
+        files["scripts/aiscript.bin"] = bytes(65537)
+        with self.assertRaises(ValueError):
+            pcdisc.ai_banks(files.__getitem__)
+
     def test_find_data_for_each_bundled_stormlib(self):
         # Both are x64, but their file name buffers have different lengths.
         # A shifted block index makes otherwise distinct scenarios look identical.

@@ -185,7 +185,7 @@ func select_map(index: int) -> void:
 			var sim := Battlefield.Battle.new({},pc.map,pc.art,pc_race)
 			var sides: PackedByteArray=pc.map.game_sections.get("SIDE",PackedByteArray())
 			pc_meta={"player":sim.player,"melee":sim.melee,"teams":sim.participants.size(),
-				"mission":sim.mission!=null,"open":sim.melee and (sides.size()!=12 or sides[sim.player]>=3)}
+				"mission":sim.mission!=null or (sim.campaign_runtime!=null and sim.campaign_runtime.scripted),"open":sim.melee and (sides.size()!=12 or sides[sim.player]>=3)}
 			pc_overview=make_overview()
 	var doc := lineup_doc()
 	picks=doc.get("assignments",[]).duplicate()
@@ -255,6 +255,10 @@ func return_to_menu() -> void:
 	game=null
 	if not progress.is_empty() and not verifying:
 		resolve(battle)
+	elif not verifying and data.get("format",0)==4 and battle.winner==battle.player and battle.campaign_runtime!=null:
+		var route: int=battle.campaign_runtime.follow_up(data.maps,selected)
+		if route>=0:
+			select_map(route)
 	menu.show()
 	queue_redraw()
 
@@ -450,6 +454,13 @@ func verify_catalog(ticks: int) -> void:
 	var skipped := 0
 	var early := 0
 	var groups := [0,0,0,0]
+	var campaign_only := "--campaign-only" in OS.get_cmdline_user_args()
+	var expected := 0
+	var totals := {"fired":0,"scripts":0,"instructions":0,"script_errors":0,"orders":0,"attacks":0,"defenders":0,
+		"spawns":0,"transfers":0,"production":0,"missed":0,"skipped":0,"scripted":0}
+	for meta in data.maps:
+		if not campaign_only or meta.group in [0,2]:
+			expected+=1
 	for n in data.atlases.size():
 		var art := Bundle.read_record(Bundle.atlas_path(n),data.atlases[n])
 		var bank := Bundle.PC.Atlas.new()
@@ -459,7 +470,7 @@ func verify_catalog(ticks: int) -> void:
 			return
 		for i in data.maps.size():
 			var meta: Dictionary=data.maps[i]
-			if meta.atlas!=n:
+			if meta.atlas!=n or (campaign_only and meta.group not in [0,2]):
 				continue
 			var doc := Bundle.read_record(Bundle.record_path(i),meta)
 			doc.art=art
@@ -477,6 +488,18 @@ func verify_catalog(ticks: int) -> void:
 				sim.step()
 				if sim.winner>=0:
 					break
+			if sim.start_error!="":
+				push_error(doc.entry+" "+sim.start_error)
+				get_tree().quit(1)
+				return
+			if sim.campaign_runtime!=null:
+				var counters: Dictionary=sim.campaign_runtime.stats()
+				for k in totals:
+					totals[k]+=int(counters[k])
+			elif sim.mission!=null and sim.mission.scripted:
+				totals.scripted+=1
+			if sim.tick<ticks:
+				print("Ended ",doc.entry," tick ",sim.tick," winner ",sim.winner)
 			briefings+=int(not sim.briefing.is_empty())
 			shots+=sim.combat.launched
 			skipped+=sim.ignored
@@ -485,8 +508,8 @@ func verify_catalog(ticks: int) -> void:
 			count+=1
 		print("Catalog bank ",n," checked through map ",count)
 	print("Verified catalog ",JSON.stringify({"maps":count,"groups":groups,"briefings":briefings,
-		"launched":shots,"ignored":skipped,"early":early,"ticks":ticks}))
-	get_tree().quit(0 if count==data.maps.size() else 1)
+		"launched":shots,"ignored":skipped,"early":early,"ticks":ticks,"campaign":totals}))
+	get_tree().quit(0 if expected>0 and count==expected else 1)
 
 # Headless deployment check for authors. Exercise the real menu, match and restart path.
 func verify_game() -> void:
@@ -529,6 +552,8 @@ func verify_game() -> void:
 					get_tree().quit(1)
 					return
 				checked.back().pc.animations=report
+		if game.sim.campaign_runtime!=null:
+			checked.back().campaign=game.sim.campaign_runtime.stats()
 		if game.sim.mission!=null:
 			var m=game.sim.mission
 			checked.back().mission={"fired":Array(m.fired),"spawned":m.spawned,"skipped":m.skipped,
