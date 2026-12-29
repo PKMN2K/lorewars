@@ -31,6 +31,12 @@ static func valid_track(c: Variant,count: int,source: Dictionary,audio: Dictiona
 		end=int(row[0])
 	if not number(c.get("loop"),-1,end-1):
 		return false
+	if c.has("stride"):
+		if not c.stride is Array or c.stride.size()!=c.keys.size():
+			return false
+		for distance in c.stride:
+			if not number(distance,0,255):
+				return false
 	for field in ["fire","damage"]:
 		var events: Variant=c.get(field,[])
 		if not events is Array or events.size()>16:
@@ -151,6 +157,8 @@ func decode(data: Variant,units: PackedByteArray,load_texture: Callable) -> bool
 			return false
 		for s in rec.clips:
 			if s not in ACTIONS or not valid_track(rec.clips[s],sheet.count,data.images,sounds):
+				return false
+			if s!="move" and rec.clips[s].has("stride"):
 				return false
 			key_budget-=rec.clips[s].keys.size()
 			if key_budget<0:
@@ -359,7 +367,7 @@ func actor_pose(a: Dictionary,tick: int) -> Dictionary:
 	elif cast_age<256 and cast_age<duration(id,"cast"):
 		state="cast"
 		age=cast_age
-	elif a.move>0 and a.prev!=a.cell and tick<a.travel_end:
+	elif a.move>0 and (a.prev!=a.cell or not a.get("kin",{}).is_empty()) and tick<a.travel_end:
 		state="move"
 		age=tick-a.travel_start
 	elif shot_age<256 and a.fired>=a.travel_end:

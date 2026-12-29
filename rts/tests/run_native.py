@@ -37,7 +37,14 @@ def run(binary, test="check_studio.gd", args=(), stdin=None, discs=()):
                     shutil.copyfile(disc, dest_iso)
         subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
                         "--", dest.with_suffix(".pck"), "--test"], check=True)
-        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if discs or test in ("check_pc_projects.gd", "check_pc_campaign.gd", "check_pc_portraits.gd", "check_pc_cinema.gd", "check_pc_music.gd") else 180,
+        # Full projects write both soundtracks repeatedly across map, game,
+        # campaign and standalone formats. Keep the short limit for unit runs.
+        timeout = 180
+        if test == "check_pc_projects.gd":
+            timeout = 1200
+        elif discs or test in ("check_pc_campaign.gd", "check_pc_portraits.gd", "check_pc_cinema.gd", "check_pc_music.gd"):
+            timeout = 420
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=timeout,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout.decode(errors="replace"))
         if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
@@ -107,6 +114,7 @@ if __name__ == "__main__":
         for role, template in (("editor", args.binary), ("player", player)):
             for disc in ("SC", "BW"):
                 run(template, "check_pc_powers.gd", [args.pc_catalog.resolve(), role, disc])
+                run(template, "check_pc_movement.gd", [args.pc_catalog.resolve(), role, disc])
             run(template, "check_pc_campaign.gd", [args.pc_catalog.resolve(), role])
     if args.pc_iso:
         images = [path.resolve() for path in args.pc_iso]

@@ -113,14 +113,17 @@ Both programs use the same desktop template, the same gameplay scripts and the s
 | File | Responsibility |
 | --- | --- |
 | [match.gd](studio/match.gd) | Assemble a session from an editor project, CHK or training field. Process orders, targeting, combat, AI and victory at 24 fixed steps per simulated second. |
-| [field.gd](studio/runtime/field.gd) | Occupancy, fog, groups and pathing. The native grid search and script fallback use the same neighbor order. |
+| [field.gd](studio/runtime/field.gd) | Occupancy, fog, groups and pathing. The legacy native grid search and script fallback use the same neighbor order. |
+| [PC motion](studio/runtime/pc_motion.gd) and [routes](studio/runtime/pc_path.gd) | Fixed-point travel, turning, timed strides and body clearance on the PC walk grid. |
 | [economy.gd](studio/runtime/economy.gd) | Worker trips, resource accounting, construction, morphs and queues. |
 | [rules.gd](studio/runtime/rules.gd) | Decode local data tables, apply map overrides and supply a small fallback roster. |
 | [research.gd](studio/runtime/research.gd) | Team-specific research, costs, cancellation, derived stats and inherited bonuses. |
 | [object_dialog.gd](studio/object_dialog.gd) | Five-tab definition editor and draft lifecycle. [Object templates](studio/object_templates.gd) supply read-only stat presets for scenario maps. |
 | [battlefield.gd](studio/runtime/battlefield.gd) | Shared desktop input, clock, minimap, viewport, placement preview and command panel. |
 
-The session owns actor state. Commands reference stable actor IDs. Time advances only through `step()`. Rendering interpolates the most recent move and does not alter the simulation. CHK coordinates use 32 pixels per tile while the atlas contains 16-pixel images. VF4 walk flags are aggregated per tile. At least eight of sixteen minitiles must be walkable to traverse it. Building requires all sixteen and a clear CV5 unbuildable flag. Synthetic training terrain and the editor project use their own passability masks. Bare CHKs lack tile flag tables.
+The session owns actor state. Commands reference stable actor IDs. Time advances only through `step()`. Rendering interpolates the most recent move and does not alter the simulation. CHK coordinates use 32 pixels per tile. PC maps with animation banks preserve the 16 VF4 walk flags for every tile. The ground planner expands blocked 8-pixel squares by the unit’s inclusive collision dimensions. It caches grids by clearance, invalidates them when buildings or reserved sites change and forbids diagonal corner cuts. Mobile units still reserve their current tile. A blocked route retries with temporary reservations. Aircraft use a separate plane. Cartridge maps retain the eight-of-sixteen walkability threshold. Building requires all sixteen and a clear CV5 unbuildable flag. Synthetic training terrain and the editor project use their own passability masks. Bare CHKs lack tile flag tables.
+
+PC movement stores positions and velocities in units of 1/256 pixel. The reader records one numeric stride per pose interval for animation-driven walkers. Only move tracks can carry these values. A zero is a real pause in the stride. Other units use the normalized motion columns from the selected disc. Position drives the renderer, projectile origin and ranged separation. Transport, recall and scripted relocation discard the old trajectory. A matching local ISO can fill missing strides on a private playback copy when the pose keys match.
 
 The [US instruction booklet](https://nintendo64.pl/wp-content/uploads/StarCraft-64-USA.pdf) documents the 18-unit selection, grouped orders, automatic harvesting, five-place queues, rally points and Master Build routing. The [MappingCoreLib layouts](https://github.com/TheNitesWhoSay/Chkdraft/tree/fc6c77856c528d959cabdc9b2aa27732128f6d8b) informed the CHK, DAT, CV5 and VF4 readers. [Mining](https://liquipedia.net/starcraft/Mining) and [larva production](https://liquipedia.net/starcraft/Larva_%28Unit%29) provide provisional Brood War frame timings. These are gameplay references. No frame-for-frame N64 equivalence is claimed. The [play guide](README.md#play-a-skirmish) lists current limits.
 
@@ -401,6 +404,8 @@ on Wasteland, advances the Desperate Alliance countdown to the final attack and
 removes the five installations on Braxis. It also checks both loss paths and
 restarts. Check the enemy lab retry and actual bunker occupancy on those maps.
 [PC ability checks](tests/check_pc_powers.gd) also run with `--pc-catalog` in each corresponding release executable. Give the runner sibling editor and player templates and a private catalog directory containing both terrain-zero atlases. The tests exercise all 24 base and 33 expansion technology entries, a live statistic for each researchable upgrade, targeted and automatic commands, ability interactions, movement and ammunition. They use controlled units and advance long timers explicitly.
+
+[Movement checks](tests/check_pc_movement.gd) run with the same option. Regenerate both private terrain-zero atlases with the current reader so their movement clips contain stride data. The suite checks animation waits, diagonal travel, stopping, range, speed modifiers, edition-specific Dropship acceleration, transport, obstacles, narrow passages and temporary reservations. The separate `--pc-defaults` suite checks upgrades to existing PC projects and the F11 defaults.
 
 A separate field for each disc exercises map prices, cancellations, team-specific
 effects, ability commands, carrier capacity, blocked drops and bunker fire.

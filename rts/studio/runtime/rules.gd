@@ -2,6 +2,7 @@
 # Numeric IDs are the map format's references. No cartridge data is bundled.
 extends RefCounted
 
+const Motion := preload("res://runtime/pc_motion.gd")
 const ZERG := 0
 const TERRAN := 1
 const PROTOSS := 2
@@ -105,6 +106,8 @@ static func from_tables(art) -> Dictionary:
 		t.liftable = t.building and bool(flags&32)
 		var speed := f.decode_u32(418+4*u[i]) if u[i]<209 else 0
 		t.speed = 0 if t.building or i in SIEGED else int(SPEED.get(i,clampi(roundi(speed/256.0),1,12) if speed>1 else 4))
+		if art.tile_pixels==32 and art.native!=null:
+			Motion.configure(t,i,u,f,art.native)
 		if t.building:
 			t.w = clampi(u.decode_u16(11284+4*i)/32,1,8)
 			t.h = clampi(u.decode_u16(11286+4*i)/32,1,8)

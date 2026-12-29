@@ -395,6 +395,8 @@ func recall(sim,a: Dictionary,at: int) -> void:
 			continue
 		sim.set_order(b,"idle")
 		sim.mark(b,false)
+		b.kin={}
+		b.move=0
 		b.cell=dest
 		b.prev=dest
 		b.travel_end=sim.tick

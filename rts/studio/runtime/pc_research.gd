@@ -94,6 +94,7 @@ static func derive(sim,team: int) -> void:
 		t.armor+=v[1]
 		t.plating=v[2]
 		t.speed=v[3]
+		t.boosted=t.speed>base.speed
 		t.sight=v[4]
 		if t.has("energy_max"):
 			t.energy_max+=v[5]

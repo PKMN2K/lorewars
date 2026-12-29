@@ -22,6 +22,20 @@ func check(ok: bool,label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 
+# The soundtrack prefix is binary. Verify its indexed recordings and inspect
+# only the JSON of the new, movie-free map for source paths and credentials.
+func project_text(path: String) -> String:
+	var file := FileAccess.open(path,FileAccess.READ)
+	if file.get_32()==PC.Music.MAGIC:
+		if PC.Music.read_bank(file).is_empty():
+			return ""
+	else:
+		file.seek(0)
+	var size := file.get_length()-file.get_position()
+	if size<=0 or size>PC.LIMIT:
+		return ""
+	return file.get_buffer(size).get_string_from_utf8()
+
 func check_animation(editor,expansion: bool) -> void:
 	var bank=editor.art.native
 	check(bank!=null and bank.pictures.size()==228,"PC animations available in editor")
@@ -199,8 +213,8 @@ func run() -> void:
 		if not FileAccess.file_exists(path):
 			quit(1)
 			return
-		var text := FileAccess.get_file_as_string(path)
-		check(not text.contains(args[n]) and not text.contains(args[2]) and not text.contains("password"),"no source paths or unlock data")
+		var text := project_text(path)
+		check(not text.is_empty() and not text.contains(args[n]) and not text.contains(args[2]) and not text.contains("password"),"no source paths or unlock data")
 		editor._lock()
 		editor.load_file(path)
 		check(editor.map!=null and editor.rom=="" and editor.session_key=="" and editor.available_maps.is_empty(),"open without source")
@@ -257,8 +271,11 @@ func run() -> void:
 		return
 	var repeat := Exporter.prepare(game_settings,[docs[0],docs[0].merged({"name":"Basin revisited"},true)])
 	check(repeat.atlases.size()==1 and repeat.info.maps[0].atlas==repeat.info.maps[1].atlas,"shared tileset written only once")
+	repeat={}
+	docs.clear()
 	var pack := dir.path_join("preview.pck")
 	check(Exporter.make_pack(pack,payload)=="" and ProjectSettings.load_resource_pack(pack,false),"pack and mount self-contained data")
+	payload={}
 	var menu=load("res://standalone/game.tscn").instantiate()
 	root.add_child(menu)
 	await process_frame
@@ -276,6 +293,7 @@ func run() -> void:
 	check(game.sim.mission.objectives.size()==1 and game.sim.profiles.has(1),"custom mission and faction")
 	check(game.sprites.bindings.has(64) and game.sprites.bindings.has(65536) and game.sim.types.has(65536),"art and roster loaded")
 	check(game.native!=null and game.native.supports(34,"cast"),"standalone reads the expansion animations")
+	check(game.sim.motion!=null and game.sim.types[37].has("strides"),"exported PC movement data")
 	check_combat(game)
 	game.restart()
 	check(game.sim.races[0]==2 and game.sim.types[0].hp==82,"restart keeps settings")

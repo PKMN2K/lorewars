@@ -69,8 +69,13 @@ unload. PC abilities run by default in both programs and new exports.
 Select a caster to see its researched commands. Click a target or press
 Esc to cancel. Medics heal automatically. Use the production buttons on
 Carriers, Reavers and Nuclear Silos to build ammunition. Re-export older
-games to pick up the new runtime. Ability timing, movement and computer
-tactics can differ. Some scripted events and endings remain incomplete.
+games to pick up the new runtime.
+
+Both programs and new exports use PC movement timing and 8-pixel ground
+paths by default. Original walking distances travel with new PC imports.
+On older maps, use PC project, Import animations and sounds, then save.
+Moving units still reserve one tile per layer. Crowds, braking, ability
+timing and computer tactics can differ. Some scripted events and endings remain incomplete.
 
 Press F11 to save an editable .lwgame project or export one executable.
 The resulting game runs without StarCraft, Brood War or LoreWars installed.

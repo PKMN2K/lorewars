@@ -56,6 +56,7 @@ static func tick(sim,a: Dictionary) -> void:
 			sim.set_order(a,"hold")
 			sim.selected.erase(a.id)
 			a.hidden=true
+			a.kin={}
 			a.carrier=b.id
 			a.fired=-100000
 			b.passengers.append(a.id)
@@ -94,6 +95,7 @@ static func release(sim,b: Dictionary,a: Dictionary,destroyed:=false,killer:=-1,
 		sim.remove_actor(a,killer,silent)
 	else:
 		sim.set_order(a,"idle")
+		a.kin={}
 		a.cell=at
 		a.prev=at
 		a.travel_end=sim.tick

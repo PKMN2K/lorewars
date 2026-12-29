@@ -239,8 +239,12 @@ func laboratory(scene,expansion: bool) -> void:
 	check(not sim.selected.has(tank.id) and sim.ground[507]<0 and not sim.can_target(other,tank),"remove from grid, selection and targeting")
 	check(not sim.Cargo.order(sim,marine.id,ship.id),"no overbooking")
 	sim.selected.assign([ship.id])
+	var launch: Vector2i=sim.Combat.center(sim,ship)
 	sim.command(520,"move")
 	advance(sim,24)
+	check(sim.Combat.center(sim,ship).x<launch.x and tank.cell==ship.cell,"turn and accelerate with passenger")
+	# The expansion Dropship takes longer to reverse and cross its first tile.
+	advance(sim,8)
 	check(ship.cell!=508 and tank.cell==ship.cell,"passenger tracks moving dropship")
 	sim.blocked.fill(1)
 	field.action("unload")

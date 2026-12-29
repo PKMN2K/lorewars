@@ -140,6 +140,9 @@ func reset_order(a: Dictionary) -> void:
 	a.mine=-1
 	a.progress=0
 	a.path.clear()
+	if not a.kin.is_empty():
+		a.kin.goal=-1
+		a.kin.avoid=false
 	a.stuck=0
 	a.hidden=a.carrier>=0
 

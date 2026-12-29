@@ -30,6 +30,15 @@ class NativeAnimationTests(unittest.TestCase):
         self.assertEqual(t["keys"], [[3, 0, 0, 0, 0], [5, 17, -2, 3, 0], [10, 34, -2, 3, 0]])
         self.assertEqual(t["loop"], 3)
 
+    def test_walking_distance_is_timed_and_bounded_by_the_animation(self):
+        data = bytes([0, 41, 0, 5, 2, 41, 5, 5, 1, 5, 3, 41, 2, 5, 1, 7, 5, 0])
+        walk = pcanim.track(data, 1, 0, "move")
+        self.assertEqual(walk["stride"], [0, 5, 5, 2])
+        self.assertEqual([key[0] for key in walk["keys"]], [2, 3, 6, 7])
+        self.assertEqual(walk["loop"], 2)
+        self.assertNotIn("stride", pcanim.track(data, 1, 0, "attack"))
+        self.assertNotIn("stride", pcanim.track(bytes([0, 5, 1, 22]), 1, 0, "move"))
+
     def test_directory_calls_and_long_tail(self):
         # A sound list is skipped, the subroutine changes frame and returns.
         data = bytes([0, 25, 2, 4, 0, 7, 0, 53, 15, 0, 5, 2, 5, 125, 22, 0, 51, 0, 54])

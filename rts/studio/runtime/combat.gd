@@ -56,6 +56,8 @@ func _init(animations) -> void:
 	bank=animations
 
 static func center(sim,actor: Dictionary) -> Vector2i:
+	if sim.Motion.positioned(actor):
+		return actor.kin.pos
 	var box: Rect2i=sim.footprint(actor.type,actor.cell)
 	var position := box.position*TILE+box.size*(TILE/2)
 	if actor.move>0 and actor.travel>0 and actor.prev!=actor.cell:

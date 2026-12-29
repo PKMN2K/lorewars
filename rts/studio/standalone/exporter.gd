@@ -18,7 +18,7 @@ const CORE := ["standalone/pc_map.gd","scenario.gd","retail.gd","chk_layout.gd",
 	"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","runtime/first_strike.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","harvest_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
-	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/music_bank.gd","runtime/music.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/pc_ordnance.gd","runtime/pc_powers.gd","runtime/transport.gd","runtime/battlefield.gd"]
+	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/music_bank.gd","runtime/music.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/pc_ordnance.gd","runtime/pc_powers.gd","runtime/pc_motion.gd","runtime/pc_path.gd","runtime/transport.gd","runtime/battlefield.gd"]
 const MAGIC := 0x43504447 # Godot's self-contained PCK trailer.
 const CHUNK := 1024*1024
 
@@ -109,6 +109,8 @@ static func apply_pc_defaults(state: Dictionary,sources: Dictionary) -> void:
 	var campaign := m.member.contains("-C")
 	var animations: Dictionary=art.packet.get("animations",{})
 	var needs_bank := not animations.has("research") or not animations.has("sounds") or not animations.has("campaign_ai")
+	var needs_stride: bool= art.native!=null and art.native.has(0) and not art.native.image_for(0).clips.get("move",{}).has("stride")
+	needs_bank=needs_bank or needs_stride
 	var needs_scene := campaign and (m.audio_packet.is_empty() or m.portraits.packet.is_empty() or (m.films.is_empty() and not Movies.route(m.member).is_empty()))
 	var needs_music := m.music.size()<(7 if campaign else 19 if disc=="SC" else 20)
 	if not (needs_bank or needs_scene or needs_music):
@@ -128,6 +130,15 @@ static func apply_pc_defaults(state: Dictionary,sources: Dictionary) -> void:
 	if needs_bank and packet.has("animations"):
 		var updated := art.packet.duplicate()
 		updated.animations=animations.merged(packet.animations)
+		# Supply missing stride timing only when the old pose keys still match.
+		if needs_stride:
+			var images: Dictionary=updated.animations.images.duplicate(true)
+			for id in images:
+				var walk: Dictionary=images[id].clips.get("move",{})
+				var source: Dictionary=packet.animations.images.get(id,{}).get("clips",{}).get("move",{})
+				if not walk.has("stride") and source.has("stride") and walk.keys==source.keys:
+					walk.stride=source.stride
+			updated.animations.images=images
 		var atlas := PC.Atlas.new()
 		if atlas.decode(updated):
 			state.art=atlas

@@ -1,0 +1,262 @@
+# SPDX-License-Identifier: MIT
+# The real disc columns and movement clips are exercised on small controlled
+# maps. No fixture, raw animation program or game artwork is checked in.
+extends SceneTree
+
+const PC := preload("res://standalone/pc_map.gd")
+const Motion := preload("res://runtime/pc_motion.gd")
+const Combat := preload("res://runtime/combat.gd")
+const Bank := preload("res://pc_animation.gd")
+var checks := 0
+var failures := 0
+var disc: String
+var sim
+var field
+var art
+
+func check(ok: bool,label: String) -> void:
+	checks+=1
+	if not ok:
+		failures+=1
+		push_error(disc+" "+label)
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func fresh() -> void:
+	field.restart()
+	field.paused=true
+	sim=field.sim
+	sim.ai_enabled=false
+	sim.blocked.fill(0)
+	sim.motion.paths.masks.fill(65535)
+	sim.unbuildable.fill(0)
+	sim.vision.fill(1)
+	sim.seen.fill(1)
+
+func unit(kind: int,x: int,y: int) -> Dictionary:
+	var id: int=sim.spawn(kind,0,sim.cell(Vector2i(x,y)))
+	check(id>=0,"spawn "+str(kind))
+	return sim.actors[id]
+
+func step(n: int) -> void:
+	for i in n:
+		sim.step()
+
+func timing() -> void:
+	fresh()
+	var marine := unit(0,4,4)
+	var start := Combat.center(sim,marine)
+	var origin: int=marine.cell
+	sim.set_order(marine,"move",origin+3)
+	step(1)
+	check(Combat.center(sim,marine)==start+Vector2i(4*256,0),"first stride without a tile jump")
+	check(marine.cell==origin and sim.ground[origin]==marine.id,"reservation stays until boundary")
+	check(art.native.actor_pose(marine,sim.tick).state=="move","in-cell walking pose")
+	step(3)
+	check(marine.cell==origin+1 and sim.ground[origin]==-1 and sim.ground[origin+1]==marine.id,"transfer on boundary")
+	step(18)
+	check(marine.order=="move" and marine.cell==origin+3,"finish inside destination tile")
+	step(3)
+	check(marine.order=="idle" and Combat.center(sim,marine)==start+Vector2i(96*256,0),"stop at center")
+	sim.set_order(marine,"move",origin+5)
+	step(2)
+	sim.set_order(marine,"hold")
+	var paused_at := Combat.center(sim,marine)
+	step(8)
+	check(paused_at==start+Vector2i(104*256,0) and Combat.center(sim,marine)==paused_at,"hold without snapping")
+	sim.set_order(marine,"move",origin)
+	step(1)
+	check(Combat.center(sim,marine)==paused_at and marine.body_facing.y!=0,"turn before reversal")
+	step(34)
+	check(Combat.center(sim,marine)==start,"complete return")
+	var ling := unit(37,4,8)
+	var z := Combat.center(sim,ling)
+	var reaver := unit(83,4,12)
+	var p := Combat.center(sim,reaver)
+	sim.set_order(ling,"move",ling.cell+18)
+	sim.set_order(reaver,"move",reaver.cell+18)
+	step(2)
+	check(Combat.center(sim,reaver)==p and reaver.stuck==0,"stationary lead-in")
+	step(5)
+	check(absi(Combat.center(sim,ling).x-z.x-39*256)<32,"seven variable Zergling steps")
+	check(Combat.center(sim,reaver)==p+Vector2i(9*256,0),"Reaver walk advances by pose")
+	z=Combat.center(sim,ling)
+	sim.apply_level(0,sim.upgrades[sim.Book.FIRST+27],1)
+	step(7)
+	check(absi(Combat.center(sim,ling).x-z.x-39*384)<32,"live Metabolic Boost and stride loop")
+	marine.stim_until=sim.tick+6
+	sim.set_order(marine,"move",origin-2)
+	step(1)
+	check(start.x-Combat.center(sim,marine).x==6*256,"stim movement")
+	marine.status.ensnared=sim.tick+48
+	step(1)
+	check(start.x-Combat.center(sim,marine).x==9*256,"ensnare and stim")
+
+func targeting() -> void:
+	fresh()
+	var rifle := unit(0,4,4)
+	var target := unit(0,10,4)
+	check(sim.gap(rifle,target)==161,"initial separation")
+	sim.set_order(rifle,"move",rifle.cell+4)
+	step(1)
+	check(sim.gap(rifle,target)==157 and sim.gap(target,rifle)==157,"ranged distance within a tile")
+	step(7)
+	check(sim.gap(rifle,target)>rifle.data.ground.range,"outside range after 32 pixels")
+	step(1)
+	check(sim.gap(rifle,target)<=rifle.data.ground.range,"enter firing range between boundaries")
+	var walker := unit(0,8,16)
+	var start := Combat.center(sim,walker)
+	sim.set_order(walker,"move",walker.cell+6*(sim.width+1))
+	step(10)
+	check(absf(Vector2(Combat.center(sim,walker)-start).length()/256.0-40.0)<0.1,"diagonal distance budget")
+
+func momentum() -> void:
+	fresh()
+	var ship := unit(11,3,6)
+	var accel := 30 if disc=="SC" else 17
+	var top := 960 if disc=="SC" else 1133
+	var start := Combat.center(sim,ship)
+	sim.set_order(ship,"move",ship.cell+36)
+	step(10)
+	check(Combat.center(sim,ship)==start+Vector2i(55*accel,0),"edition-specific acceleration")
+	step(64)
+	check(ship.kin.velocity==top,"edition-specific cruise speed")
+	var at_speed := Combat.center(sim,ship)
+	step(24)
+	check(Combat.center(sim,ship)==at_speed+Vector2i(24*top,0),"fractional speed carries between cells")
+	var target := Motion.center(sim,ship.goal)
+	var braking := false
+	var overshoot := false
+	for i in 340:
+		sim.step()
+		if ship.kin.velocity>0 and ship.kin.velocity<top:
+			braking=true
+		if ship.kin.pos.x>target.x:
+			overshoot=true
+		if ship.order=="idle":
+			break
+	check(braking and not overshoot and Combat.center(sim,ship)==target,"brake and stop")
+	var overlord := unit(42,2,12)
+	sim.set_order(overlord,"move",overlord.cell+30)
+	step(20)
+	check(overlord.kin.velocity==213,"fractional Overlord cruise")
+	sim.apply_level(0,sim.upgrades[sim.Book.FIRST+26],1)
+	step(24)
+	check(overlord.kin.velocity==853,"Pneumatized Carapace")
+	var tank := unit(5,6,19)
+	sim.set_order(tank,"move",tank.cell+5)
+	step(1)
+	check(sim.motion.paths.revision==sim.nav_revision,"ground cache")
+	sim.set_order(tank,"hold")
+	var landing := Combat.center(sim,tank)
+	check(sim.Cargo.order(sim,tank.id,ship.id),"transport order")
+	sim.mark(ship,false)
+	ship.cell=tank.cell
+	sim.mark(ship,true)
+	step(2)
+	check(tank.carrier==ship.id and tank.kin.is_empty(),"boarding clears old trajectory")
+	sim.Cargo.unload(sim,ship.id)
+	check(not tank.hidden and Combat.center(sim,tank)!=landing and Combat.center(sim,tank)==Motion.center(sim,tank.cell),"unload uses new position")
+
+func wall(opening: int) -> void:
+	for y in sim.height:
+		var i: int=sim.cell(Vector2i(12,y))
+		# All but one column are open. A majority vote would permit crossing.
+		sim.motion.paths.masks[i]=0xdddd if y!=10 else opening
+	sim.nav_revision+=1
+
+func terrain() -> void:
+	fresh()
+	var trapped := unit(37,4,4)
+	var diagonal: int=trapped.cell+sim.width+1
+	sim.blocked.fill(1)
+	sim.blocked[trapped.cell]=0
+	sim.blocked[diagonal]=0
+	sim.set_order(trapped,"move",diagonal)
+	step(24)
+	check(sim.point(trapped.cell)==Vector2i(4,4),"no diagonal corner cutting")
+	fresh()
+	wall(0x0ff0)
+	var small := unit(37,6,10)
+	var large := unit(39,6,18)
+	var fly := unit(8,6,18)
+	check(small.data.clearance==Vector2i(2,2) and large.data.clearance==Vector2i(5,4),"unit footprints")
+	for a in [small,large,fly]:
+		sim.set_order(a,"move",a.cell+12)
+	step(110)
+	check(sim.point(small.cell).x==18,"two-row passage fits Zergling")
+	check(sim.point(large.cell).x==6,"same gap excludes Ultralisk")
+	check(sim.point(fly.cell).x==18,"aircraft ignores terrain")
+	fresh()
+	wall(0xdddd)
+	var marine := unit(0,6,10)
+	sim.set_order(marine,"move",marine.cell+10)
+	step(18)
+	check(sim.point(marine.cell).x==6,"blocked column prevents tunneling")
+	wall(0xffff)
+	step(98)
+	check(sim.point(marine.cell).x==16,"reopened route after revision")
+	fresh()
+	var walker := unit(0,4,10)
+	var goal: int=walker.cell+14
+	sim.set_order(walker,"move",goal)
+	step(12)
+	var building := unit(109,10,10)
+	var deviation := false
+	var collision := false
+	for i in 165:
+		sim.step()
+		if sim.point(walker.cell).y!=10:
+			deviation=true
+		if sim.footprint(building.type,building.cell).has_point(sim.point(walker.cell)):
+			collision=true
+	check(deviation and not collision and walker.cell==goal,"replan around a new building")
+	fresh()
+	var stationary := unit(0,10,10)
+	walker=unit(0,4,10)
+	sim.set_order(walker,"move",goal)
+	step(155)
+	check(walker.cell==goal and sim.ground[stationary.cell]==stationary.id,"bypass occupied ground tile")
+	var grid=sim.motion.paths.grid_for(sim,walker.data.clearance)
+	check(not grid.is_point_solid(Vector2i(42,42)),"temporary reservations released")
+
+func validation() -> void:
+	var clip := {"keys":[[1,0,0,0,0]],"loop":0,"layers":[]}
+	check(Bank.valid_track(clip,1,{}),"legacy clip remains valid")
+	for bad in [[],[2,3],[0.5],[-1],[256],"string"]:
+		clip.stride=bad
+		check(not Bank.valid_track(clip,1,{}),"reject invalid stride "+str(bad))
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var scene=load("res://player.tscn" if "player" in args else "res://studio.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	for edition in ["SC","BW"]:
+		if args.size()>2 and edition not in args:
+			continue
+		disc=edition
+		var m := PC.Scenario.new()
+		m.width=48
+		m.height=40
+		m.tiles.resize(m.width*m.height)
+		art=PC.Atlas.new()
+		check(art.decode(JSON.parse_string(FileAccess.get_file_as_string(args[0].path_join(disc+"0.json")))),"disc atlas")
+		scene.begin_match({},m,art)
+		field=scene.battlefield
+		field.set_process(false)
+		check(field.sim.motion!=null,"default movement")
+		validation()
+		timing()
+		targeting()
+		momentum()
+		terrain()
+		field.queue_redraw()
+		await process_frame
+		scene.toggle_test()
+		await process_frame
+	scene.queue_free()
+	await process_frame
+	print("PC movement ",args[1]," ",checks," checks, ",failures," failed. Native RTSScenario = ",ClassDB.class_exists("RTSScenario"))
+	quit(int(failures>0))

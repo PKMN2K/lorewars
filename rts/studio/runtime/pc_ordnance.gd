@@ -76,6 +76,8 @@ static func lift(sim,a: Dictionary,loading:=false) -> bool:
 	a.data.flying=true
 	a.data.speed=1
 	a.lifted=true
+	a.kin={}
+	a.move=0
 	a.cell=at
 	a.prev=at
 	if not loading:
@@ -92,6 +94,8 @@ static func land(sim,a: Dictionary,at: int) -> bool:
 		return true
 	sim.mark(a,false)
 	a.data=sim.type_for(a.team,a.type)
+	a.kin={}
+	a.move=0
 	a.lifted=false
 	sim.set_order(a,"idle")
 	sim.mark(a,true)
@@ -269,6 +273,7 @@ static func traverse(sim,a: Dictionary) -> void:
 	if dest<0 or exit_node.left or exit_node.disabled:
 		return
 	sim.mark(a,false)
+	a.kin={}
 	a.cell=dest
 	a.prev=dest
 	a.move=0

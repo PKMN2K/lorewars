@@ -917,7 +917,7 @@ func actor_clip(a: Dictionary) -> Dictionary:
 		return {}
 	if a.left and states.has("construct"):
 		return states.construct
-	if a.move>0 and a.prev!=a.cell and states.has("move"):
+	if a.move>0 and (a.prev!=a.cell or (sim.Motion.positioned(a) and sim.tick<a.travel_end)) and states.has("move"):
 		return states.move
 	if states.has("attack") and sim.tick-a.fired<Sprites.duration(states.attack):
 		return states.attack
@@ -944,7 +944,11 @@ func clip_time(a: Dictionary,clip: Dictionary) -> int:
 func draw_actor(a: Dictionary) -> void:
 	var bounds := rect_at(a.type,a.cell)
 	var c := bounds.get_center()
-	if a.move>0 and a.travel>0 and a.prev!=a.cell:
+	if sim.Motion.positioned(a):
+		var fraction := clampf(clock*Battle.HZ,0,1) if not paused and a.kin.tick==sim.tick else 1.0
+		var precise := Vector2(a.kin.prev).lerp(Vector2(a.kin.pos),fraction)/float(sim.Motion.TILE)
+		c=FIELD.position+(precise-Vector2(offset))*scale_px
+	elif a.move>0 and a.travel>0 and a.prev!=a.cell:
 		c+=Vector2(sim.point(a.prev)-sim.point(a.cell))*scale_px*clampf((a.move-clock*Battle.HZ)/a.travel,0,1)
 	if not FIELD.grow(110).has_point(c):
 		return

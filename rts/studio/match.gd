@@ -557,13 +557,19 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	if a.type in [13,47,50,85] and a.hp>0:
 		remove_actor(a)
 
+func reached(a: Dictionary) -> bool:
+	if Motion.arrived(self,a,a.goal):
+		return true
+	var occupant: int=(sky if a.data.flying else ground)[a.goal]
+	return occupant>=0 and occupant!=a.id and point(a.cell).distance_squared_to(point(a.goal))<=2
+
 func advance(a: Dictionary) -> void:
 	if a.order=="patrol" and a.orders.is_empty() and a.move<=0 and valid(a.patrol_anchor) and valid(a.goal) and a.patrol_anchor!=a.goal:
-		if a.cell==a.goal or (who(a.goal,false)>=0 and point(a.cell).distance_squared_to(point(a.goal))<=2):
+		if reached(a):
 			var end: int=a.goal
 			a.goal=a.patrol_anchor
 			a.patrol_anchor=end
-	if not valid(a.goal) or a.cell==a.goal or a.stuck>14 or (who(a.goal,false)>=0 and point(a.cell).distance_squared_to(point(a.goal))<=2):
+	if not valid(a.goal) or a.stuck>14 or reached(a):
 		if a.move<=0:
 			finish(a)
 	elif a.move<=0 and not walk(a,a.goal) and a.move==0:
@@ -653,7 +659,7 @@ func upkeep(a: Dictionary) -> void:
 		return
 	if a.lifted:
 		if a.order=="land":
-			if a.cell==a.goal:
+			if Motion.arrived(self,a,a.goal):
 				if not Powers.land(self,a,a.goal):
 					finish(a)
 			elif a.stuck>16:

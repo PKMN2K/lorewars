@@ -64,6 +64,7 @@ func check_launch(player) -> Array:
 	field=player.battlefield
 	check(field.movie==null and field.intro.active and field.sim.tick==0,"No repeated opening")
 	check(field.sim.combat!=null and field.sim.campaign_runtime.scripted,"Native gameplay enabled")
+	check(field.sim.motion!=null and field.sim.types[37].has("strides"),"disc player includes walking data")
 	check(not player.map.audio_streams.is_empty() and not player.map.portraits.speakers.is_empty(),"Dialogue and portraits")
 	var second := PC.capture(player.map,player.art,2)
 	second.erase("films")
@@ -95,6 +96,7 @@ func check_game(docs: Array) -> void:
 	await process_frame
 	skip_movie(game.game)
 	check(game.game.tutorial_action.is_valid(),"F11 tutorial enabled after rename")
+	check(game.game.sim.motion!=null and game.game.sim.types[37].has("strides"),"F11 motion is on by default")
 	if game.game.tutorial_action.is_valid():
 		game.game.tutorial_action.call()
 		await process_frame
@@ -145,6 +147,23 @@ func check_game(docs: Array) -> void:
 	game.queue_free()
 	await process_frame
 
+func check_strides(doc: Dictionary) -> void:
+	var earlier := doc.duplicate(true)
+	var bank: Dictionary=earlier.art.animations
+	var marine: Dictionary=bank.images[str(int(bank.pictures[0]))].clips.move
+	var ling: Dictionary=bank.images[str(int(bank.pictures[37]))].clips.move
+	marine.erase("stride")
+	ling.erase("stride")
+	# Leave a deliberately edited pose intact even with a matching disc.
+	ling.keys[0][2]=12
+	var prepared := Export.prepare(Export.Bundle.settings("Walk"),[earlier],true,Export.Bridge.pc_sources())
+	check(not prepared.has("error"),str(prepared.get("error","Motion upgrade")))
+	if not prepared.has("error"):
+		var images: Dictionary=prepared.projects[0].art.animations.images
+		check(images[str(int(bank.pictures[0]))].clips.move.get("stride",[]).size()==marine.keys.size(),"restore matching strides")
+		check(images[str(int(bank.pictures[37]))].clips.move==ling,"respect edited poses")
+	check(not marine.has("stride") and not ling.has("stride"),"motion upgrade leaves authoring data alone")
+
 func check_legacy(doc: Dictionary) -> void:
 	doc.art=doc.art.duplicate()
 	doc.art.erase("animations")
@@ -180,6 +199,7 @@ func run() -> void:
 		docs.clear()
 		await process_frame
 		print("Verifying legacy import")
+		check_strides(old)
 		check_legacy(old)
 	print("PC defaults ",checks," checks, ",failures," failed. Native RTSScenario = ",ClassDB.class_exists("RTSScenario"))
 	quit(int(failures>0))

@@ -328,6 +328,7 @@ func move(sim,a: Dictionary,cell: int) -> void:
 		Cargo.detach(sim,a)
 	sim.set_order(a,"idle")
 	sim.mark(a,false)
+	a.kin={}
 	a.cell=dest
 	a.prev=dest
 	a.move=0

@@ -6,6 +6,8 @@ signal effect(object_id: int,state: String,at: int,facing: Vector2i)
 
 const Powers := preload("res://runtime/pc_powers.gd")
 var powers: Powers
+const Motion := preload("res://runtime/pc_motion.gd")
+var motion: Motion
 const Rules := preload("res://runtime/rules.gd")
 const Model := preload("res://model.gd")
 const HZ := 24
@@ -93,6 +95,7 @@ func init_grid(w: int,h: int,ids,art=null,generated:=false) -> void:
 		array.resize(w*h)
 	ground.fill(-1)
 	sky.fill(-1)
+	motion=Motion.new(w*h) if art!=null and art.tile_pixels==32 and art.native!=null else null
 	var lookup := {}
 	for i in tiles.size():
 		var id: int=tiles[i]
@@ -106,14 +109,19 @@ func init_grid(w: int,h: int,ids,art=null,generated:=false) -> void:
 			var vf: PackedByteArray=art.play.flags
 			var mega := table.decode_u16(id*2) if id>=0 and id*2+2<=table.size() else -1
 			var count := 0
+			var mask := 0
 			var build := false
 			if mega>=0 and mega*32+32<=vf.size():
 				for k in 16:
-					count+=vf[mega*32+2*k]&1
+					var walkable := vf[mega*32+2*k]&1
+					count+=walkable
+					mask|=walkable<<k
 				build=count==16 and (art.play.groups[id/16]&128)==0
-			lookup[id]=Vector2i(int(count<8),int(not build))
+			lookup[id]=Vector3i(int(count==0 if motion!=null else count<8),int(not build),mask)
 		blocked[i]=lookup[id].x
 		unbuildable[i]=lookup[id].y
+		if motion!=null:
+			motion.paths.masks[i]=lookup[id].z
 
 func footprint(kind: int,at: int) -> Rect2i:
 	var d: Dictionary=types[kind]
@@ -196,7 +204,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
 		"status":{},"matrix":0,"spores":[],"parasites":0,"radiator":-1,"aura":false,
 		"storm_until":0,"healed_at":-1,"next_spell":0,"illusion":false,"expires":-1,
-		"pc_cast":-1,"patrol_anchor":-1,"home":-1,"ammo":3 if kind in [2,19] else 0,"wing":[],"docked_hp":[],
+		"kin":{},"pc_cast":-1,"patrol_anchor":-1,"home":-1,"ammo":3 if kind in [2,19] else 0,"wing":[],"docked_hp":[],
 		"lifted":false,"detached":false,"tunnel":-1,"warhead":false,"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
 	actors.append(a)
@@ -233,6 +241,16 @@ func gap(a: Dictionary,b: Dictionary) -> int:
 	var r := footprint(a.type,a.cell)
 	var s := footprint(b.type,b.cell)
 	var sep := (s.position-r.end).max(r.position-s.end).max(Vector2i.ZERO)
+	# Adjacent cells still count as contact for melee and service orders.
+	# Range, minimum range and splash outside contact use the moving centers.
+	if motion!=null and sep!=Vector2i.ZERO and (Motion.positioned(a) or Motion.positioned(b)):
+		var shift := Vector2i.ZERO
+		if Motion.positioned(b):
+			shift+=b.kin.pos-Motion.center(self,b.cell)
+		if Motion.positioned(a):
+			shift-=a.kin.pos-Motion.center(self,a.cell)
+		var precise := ((s.position-r.end)*Motion.TILE+shift).max((r.position-s.end)*Motion.TILE-shift).max(Vector2i.ZERO)
+		return roundi(Vector2(precise).length()/Motion.FP)+1
 	return roundi(Vector2(sep).length()*32.0)+1
 
 func shares_sight(team: int) -> bool:
@@ -348,7 +366,11 @@ func damage_of(a: Dictionary,gun: Dictionary) -> int:
 	return mini(65535,gun.damage+bonus(a,6))
 
 func walk(a: Dictionary,goal: int) -> bool:
-	if a.burrowed or not valid(goal) or not a.data.speed or a.move>0 or goal==a.cell:
+	if a.burrowed or not valid(goal) or not a.data.speed or a.move>0:
+		return false
+	if motion!=null and a.data.has("pace"):
+		return motion.walk(self,a,goal)
+	if goal==a.cell:
 		return false
 	var air: bool=a.data.flying
 	var at := nearby(goal,air,4,a.id)

@@ -58,6 +58,7 @@ def track(code, pc, era, action, initial=0, count=1024):
     """
     frames, layers, stack, fire, damage, sounds = [], [], [], [], [], []
     seen, choices = {}, set()
+    stride, speed = [], None
     x = y = time = 0
     frame, fixed, loop = initial, False, -1
     one_shot = action not in ("idle", "move", "active", "special", "special2")
@@ -91,6 +92,8 @@ def track(code, pc, era, action, initial=0, count=1024):
             index = word(data) + (era if op else 0)
             if op == 0 or index < count:
                 frame = index
+        elif op == 0x29 and action == "move":
+            speed = data[0]
         elif op in (2, 4):
             x = signed(data[0])
             if op == 4:
@@ -102,13 +105,14 @@ def track(code, pc, era, action, initial=0, count=1024):
             # Idle wait loops are frequently shared by the end of an attack.
             if one_shot and delay >= 60 and (time or action != "death"):
                 break
-            key = (at, frame, x, y, fixed, tuple(stack))
+            key = (at, frame, x, y, fixed, speed, tuple(stack))
             if key in seen:
                 loop = seen[key]
                 break
             seen[key] = time
             time += delay
             frames.append([time, frame, x, y, int(fixed)])
+            stride.append(speed or 0)
         elif op == 7:
             pc = word(data)
         elif op in (8, 9, 10, 13, 14):
@@ -144,7 +148,10 @@ def track(code, pc, era, action, initial=0, count=1024):
             frame = data[0]
     if not frames or (layers and layers[-1][0] >= time):
         frames.append([time+1, frame, x, y, int(fixed)])
+        stride.append(speed or 0)
     clip = dict(keys=frames, loop=loop, layers=layers)
+    if speed is not None:
+        clip["stride"] = stride
     if sounds:
         clip["sounds"] = sounds
     if fire:
