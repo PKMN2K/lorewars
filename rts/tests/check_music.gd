@@ -54,7 +54,15 @@ func run() -> void:
 	check(player.playlist==["SC-zerg1","BW-zerg2","BW-zerg3"],"Companion recordings fill missing tracks")
 	player.select("SC-C0431",fixture,"battle",1)
 	check(not player.playing,"No cross-race fallback")
-	player.silence()
+	player.select("BW-C0030",fixture,"menu")
+	var voice := AudioStreamPlayer.new()
+	player.add_child(voice)
+	voice.stream=player.stream
+	voice.play()
+	voice.stream_paused=true
+	var pending := Music.stop_playback(Engine.get_main_loop().root)
+	check(pending.size()==2,"Collect both title and paused speech playback")
+	check(not player.playing and player.stream==null and voice.stream==null,"Release audio on application close")
 	player.queue_free()
 	var path := OS.get_user_data_dir().path_join("music-bank-"+str(Time.get_ticks_usec()))
 	var doc := {"entry":"SC-C0431","music":{"BW-zrdyroom":fixture["BW-zrdyroom"]}}
@@ -67,5 +75,6 @@ func run() -> void:
 	# These rapid switches all happen in one frame. Give the mixer time to
 	# finish releasing the stopped streams before the test process exits.
 	await Engine.get_main_loop().create_timer(0.35).timeout
+	check(pending.all(func(ref): return ref.get_ref()==null),"Stopped playback was released by the mixer")
 	print("Music ",checks," checks, ",failures," failed. Native RTSScenario = ",ClassDB.class_exists("RTSScenario"))
 	quit(1 if failures else 0)

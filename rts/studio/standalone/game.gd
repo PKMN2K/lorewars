@@ -95,6 +95,8 @@ func _ready() -> void:
 		return
 	if preview_maps.is_empty():
 		get_window().title=data.title
+		if get_tree().current_scene==self:
+			get_tree().auto_accept_quit=false
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	accent=Bundle.PALETTE[int(data.theme)]
 	add_child(menu_music)
@@ -696,9 +698,13 @@ func verify_game() -> void:
 	print("Verified standalone game ",JSON.stringify({"title":data.title,"maps":checked,"native":ClassDB.class_exists("RTSScenario")}))
 	get_tree().quit()
 
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and is_inside_tree() and get_tree().current_scene==self:
+		exit_game()
+
 func exit_game() -> void:
 	if preview_maps.is_empty():
-		get_tree().quit()
+		menu_music.quit_application()
 	else:
 		closed.emit()
 

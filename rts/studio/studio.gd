@@ -595,7 +595,7 @@ func _choose_tile() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		confirm(func(): get_tree().quit())
+		confirm(menu_music.quit_application)
 
 func _exit_tree() -> void:
 	if worker.is_started():

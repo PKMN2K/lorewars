@@ -496,7 +496,7 @@ func acquire(a: Dictionary) -> int:
 	var center := point(a.cell)/8
 	var radius := maxi(1,ceili(maxi(a.data.sight,a.data.acquire)/8.0))
 	var best := -1
-	var score := 99999
+	var score := 99999.0
 	for y in range(center.y-radius,center.y+radius+1):
 		for x in range(center.x-radius,center.x+radius+1):
 			for id in zones.get(Vector2i(x,y),[]):
@@ -526,6 +526,8 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	a.aim=b.cell
 	a.flash=3
 	a.facing=point(b.cell)-point(a.cell)
+	if motion!=null and a.data.has("extent_before") and b.data.has("extent_before"):
+		a.facing=Motion.position(self,b)-Motion.position(self,a)
 	a.fired=tick
 	a.weapon_fx=gun.get("weapon",-1)
 	if a.illusion:
@@ -548,7 +550,7 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 			for c in actors:
 				if c.id==a.id or c.hp<=0 or c.hidden or c.team>=8 or c.data.flying!=b.data.flying or (gun.effect!=2 and not enemy(a.team,c.team)):
 					continue
-				var dist := 0 if c.id==b.id else gap(c,b)
+				var dist := 0.0 if c.id==b.id else gap(c,b)
 				if dist<=gun.radii[2]:
 					var scale := 256 if dist<=gun.radii[0] else 128 if dist<=gun.radii[1] else 64
 					hit(c,damage*scale,gun.kind)
@@ -612,10 +614,10 @@ func fight(a: Dictionary) -> void:
 					Book.command(self,a,0)
 				shoot(a,b,weapon)
 			return
-		elif a.order=="hold" or not a.data.speed or (a.order!="attack" and d>a.data.sight*32):
+		elif a.order=="hold" or not a.data.speed or d<weapon.min or (a.order!="attack" and d>a.data.sight*32):
 			a.target=-1
 		else:
-			approach(a,b)
+			approach(a,b,weapon.range)
 			return
 	if a.order in ["advance","patrol"]:
 		advance(a)

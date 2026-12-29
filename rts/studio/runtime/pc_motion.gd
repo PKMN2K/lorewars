@@ -12,12 +12,19 @@ func _init(count: int) -> void:
 	paths=Paths.new(count)
 
 static func configure(t: Dictionary,i: int,u: PackedByteArray,f: PackedByteArray,bank) -> void:
+	# Units.dat gives inclusive distances from the sprite center. Static
+	# buildings also have combat bounds, often smaller than the building site.
+	var at := 12580+8*i
+	var left := Vector2i(u.decode_u16(at),u.decode_u16(at+2))
+	var right := Vector2i(u.decode_u16(at+4),u.decode_u16(at+6))
+	var limit := Vector2i.ONE*(255 if t.building else 63)
+	left=left.min(limit)
+	right=right.min(limit)
+	t.extent_before=left*FP
+	t.extent_after=right*FP
 	var k := int(u[i])
 	if k>=209 or (t.building and not t.liftable):
 		return
-	var at := 12580+8*i
-	var left := Vector2i(u.decode_u16(at),u.decode_u16(at+2)).min(Vector2i(63,63))
-	var right := Vector2i(u.decode_u16(at+4),u.decode_u16(at+6)).min(Vector2i(63,63))
 	# The right and bottom pixels are inclusive. Off-center sprites need
 	# an anchor offset to fit in the smallest legal corridor.
 	var size := (left+right+Vector2i(8,8))/8
@@ -43,6 +50,44 @@ static func positioned(a: Dictionary) -> bool:
 
 static func center(sim,cell: int) -> Vector2i:
 	return sim.point(cell)*TILE+Vector2i.ONE*(TILE/2)
+
+static func position(sim,a: Dictionary) -> Vector2i:
+	if positioned(a):
+		return a.kin.pos
+	var box: Rect2i=sim.footprint(a.type,a.cell)
+	var at := box.position*TILE+box.size*(TILE/2)
+	if a.move>0 and a.travel>0 and a.prev!=a.cell:
+		var delta: Vector2i=sim.point(a.prev)-sim.point(a.cell)
+		at+=delta*(TILE*a.move/a.travel)
+	return at
+
+# Displacement from the closest point on the attacker to the target body.
+# Zero on either axis means the projections on that axis already overlap.
+static func separation(from: Vector2i,attacker: Dictionary,to: Vector2i,target: Dictionary) -> Vector2i:
+	var delta := to-from
+	return delta-delta.clamp(-attacker.extent_before-target.extent_after,attacker.extent_after+target.extent_before)
+
+# A tile reservation can be adjacent while the unit is still several strides
+# away. Find a firing point inside it, or let the caller try another side.
+func contact(sim,a: Dictionary,b: Dictionary,tile: int,reach: int) -> Vector2i:
+	var origin := position(sim,a) if tile==a.cell else center(sim,tile)
+	var target := position(sim,b)
+	var delta := separation(origin,a.data,target,b.data)
+	var radius := reach*FP
+	if Vector2(delta).length()<=radius:
+		return origin
+	var low: Vector2i=sim.point(tile)*TILE
+	var high := low+Vector2i.ONE*(TILE-1)
+	var stop := origin+delta-Vector2i(Vector2(delta).normalized()*radius)
+	stop=stop.clamp(low,high)
+	if Vector2(separation(stop,a.data,target,b.data)).length()>radius:
+		# At a corner it may be possible to close the other axis further.
+		stop=(origin+delta).clamp(low,high)
+		if Vector2(separation(stop,a.data,target,b.data)).length()>radius:
+			return -Vector2i.ONE
+	if not a.data.flying and not paths.clear_contact(sim,a,b,origin,stop):
+		return -Vector2i.ONE
+	return stop
 
 static func arrived(sim,a: Dictionary,goal: int) -> bool:
 	if not positioned(a):
@@ -101,7 +146,7 @@ static func blocked(a: Dictionary) -> bool:
 	a.kin.velocity=0
 	return false
 
-func walk(sim,a: Dictionary,goal: int) -> bool:
+func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 	if not positioned(a) or a.kin.kind!=a.type:
 		var initial: Vector2i=a.kin.pos if positioned(a) else center(sim,a.cell)
 		a.kin={"pos":initial,"prev":initial,"kind":a.type,"cell":a.cell,"tick":-2,
@@ -116,7 +161,15 @@ func walk(sim,a: Dictionary,goal: int) -> bool:
 	s.prev=s.pos
 	a.prev=a.cell
 	a.travel=0
-	if s.goal!=goal or s.revision!=sim.nav_revision:
+	if contact_at.x>=0:
+		# The target can move every tick. Keep the normal turn, stride and
+		# speed budget but discard this short path on any change of order.
+		s.path=[contact_at]
+		s.index=0
+		s.goal=-1
+		s.done=false
+		s.avoid=false
+	elif s.goal!=goal or s.revision!=sim.nav_revision:
 		var at: int=sim.nearby(goal,a.data.flying,4,a.id)
 		if at<0:
 			return blocked(a)

@@ -138,6 +138,7 @@ static func burst(sim,a: Dictionary,b: Dictionary) -> void:
 	var gun: Dictionary=a.data.ground
 	var team: int=a.team
 	var cell: int=b.cell
+	var impact := Combat.center(sim,b)
 	var power: int=sim.damage_of(a,gun)*256
 	sim.remove_actor(a,-1,false,false)
 	for c in sim.actors:
@@ -145,9 +146,7 @@ static func burst(sim,a: Dictionary,b: Dictionary) -> void:
 			continue
 		if gun.effect!=2 and not sim.enemy(team,c.team):
 			continue
-		var bounds: Rect2i=sim.footprint(c.type,c.cell)
-		var p: Vector2i=sim.point(cell)
-		var d := roundi(p.distance_to(p.clamp(bounds.position,bounds.end-Vector2i.ONE))*32)
+		var d := Vector2(Combat.impact_gap(sim,c,impact)).length()/Combat.ONE
 		var band: Array=gun.radii
 		if d<=band[2]:
 			Combat.apply_damage(sim,c,power,gun.kind,1 if d<=band[0] else 2 if d<=band[1] else 4,team)
@@ -174,10 +173,11 @@ static func mine_tick(sim,a: Dictionary) -> void:
 		a.cloak=false
 		a.burrowed=false
 		var b: Dictionary=sim.actors[a.target]
-		if sim.distance(a.cell,b)<=1:
+		var reach: int=a.data.ground.range
+		if sim.gap(a,b)<=reach:
 			burst(sim,a,b)
 		else:
-			sim.approach(a,b)
+			sim.approach(a,b,reach)
 
 static func payload_tick(sim,a: Dictionary) -> void:
 	if a.type==85:
