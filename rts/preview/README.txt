@@ -36,12 +36,14 @@ through its movement or attack. For older projects, open each map, choose
 PC project > Import animations and sounds and save before exporting again.
 The PC combat update adds firing and hit timing, missile graphics and
 weapon sounds. The game writes its bundled C++ library to the user data
-folder on first use. Campaign briefings support voice and subtitles.
+folder on first use. Briefings and in-game transmissions play
+the original animated PC portraits with their voices and subtitles.
+Save the .lwpc project after import to keep the portrait clips.
 Press Space to pause, Right Arrow for the next line, R to replay and
 Enter to start the mission. Press O during play to see objectives.
 Campaign maps can now run their triggers, unit orders and enemy town
 scripts. Refresh older projects with the import step above for mission
-audio, AI and research data. Select labs for research. Select troops and right-click a
+portraits, audio, AI and research data. Select labs for research. Select troops and right-click a
 friendly transport or bunker to board. Select the carrier and press U to
 unload. Some abilities, scripted events and endings remain incomplete.
 
@@ -59,6 +61,8 @@ and the First Strike map bank in Game Assets/Maps.zip. If you already
 have the PC archives, add --maps-only to the matching command above.
 Choose SC-C0049 to open First Strike. For the damaged disc, both programs
 use the StarCraft 64 layout with PC graphics and desktop mission rules.
+The PC tutorial supplies the matching Aldaris briefing. Fenix uses the
+original mission recordings.
 Choose PC ISO in the editor or Open PC ISO in the player. Select
 source-01.zip.001 for StarCraft or source-02.zip.001 for Brood War.
 Enter the password locally. Allow 1.5 GiB of temporary space.

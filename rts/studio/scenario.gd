@@ -29,6 +29,8 @@ var original_tiles := PackedInt32Array()
 var original_units := []
 var title := ""
 var member := ""
+var portraits := preload("res://runtime/pc_portraits.gd").new()
+var first_intro := ""
 var audio_packet := {}
 var audio_streams := {}
 var game_sections := {}
@@ -104,6 +106,10 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 		if native.has("error"):
 			return native.error
 	objects = Catalog.empty()
+	portraits.install({})
+	first_intro=""
+	audio_packet={}
+	audio_streams={}
 	base_sections=play
 	section_offsets=offsets
 	available_names=Retail.free_names(data,offsets["STR "],play["STR "]) if play.has("STR ") else []

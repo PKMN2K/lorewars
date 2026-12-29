@@ -3,12 +3,23 @@
 # edits, undo boundaries and the identity of source-specific missions survive.
 extends RefCounted
 
+const Portraits := preload("res://runtime/pc_portraits.gd")
 const Audio := preload("res://runtime/mission_audio.gd")
 const Scenario := preload("res://scenario.gd")
 const Atlas := preload("res://atlas.gd")
 const Model := preload("res://model.gd")
 const LIMIT := 32*1024*1024
 const RACES := ["Zerg","Terran","Protoss"]
+
+# Only the verified duplicate of the missing First Strike MBRF + STR is
+# accepted here. It never replaces the map's own strings or trigger records.
+static func valid_intro(m: Scenario,value: Variant) -> bool:
+	if not value is String:
+		return false
+	if value.is_empty():
+		return true
+	return m.member=="SC-C0049" and value.length()==8684 and \
+		Scenario.fingerprint(Marshalls.base64_to_raw(value))=="dee58ba5d5163be91158325841a1979740afaa600af46d9bdc0eee6515718d46"
 
 static func is_pc(id: String) -> bool:
 	if id.left(3) not in ["SC-","BW-"]:
@@ -30,6 +41,10 @@ static func capture(m: Scenario,art: Atlas,race: int) -> Dictionary:
 		return {}
 	var doc := {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
 		"entry":m.member,"chk":Marshalls.raw_to_base64(m.source),"patch":m.changes(),"art":art.packet}
+	if not m.portraits.packet.is_empty():
+		doc.portraits=m.portraits.packet
+	if not m.first_intro.is_empty():
+		doc.first_intro=m.first_intro
 	if not m.audio_packet.is_empty():
 		doc.audio=m.audio_packet
 	return doc
@@ -44,8 +59,11 @@ static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 	var m := Scenario.new()
 	if m.load_data(Marshalls.base64_to_raw(doc.chk),doc.name,doc.entry)!="" or not m.apply_changes(doc.get("patch")):
 		return {}
-	if not Audio.install(m,doc.get("audio",{})):
+	if not m.portraits.install(doc.get("portraits",{})) or not Audio.install(m,doc.get("audio",{})):
 		return {}
+	if not valid_intro(m,doc.get("first_intro","")):
+		return {}
+	m.first_intro=doc.get("first_intro","")
 	if doc.entry[3]=="T" and int(doc.entry[4])!=m.tileset:
 		return {}
 	var art := validated if validated!=null else Atlas.new()

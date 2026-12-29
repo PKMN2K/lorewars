@@ -22,6 +22,46 @@ func advance(sim,ticks: int) -> void:
 			break
 		sim.step()
 
+func first_strike(field) -> void:
+	var sim=field.sim
+	var rt=sim.campaign_runtime
+	check(field.intro.active and rt.intro.filter(func(c): return c.op==8).size()==3,"recovered PC briefing")
+	check(field.intro.labels[0]=="Aldaris" and field.intro.slot_pose(field,0).get("talking")==true,"recovered advisor")
+	check(sim.credits[7]==400 and sim.gas[7]==100 and sim.mission!=null,"PC mission state preserved")
+	var key := InputEventKey.new()
+	key.pressed=true
+	key.keycode=KEY_ENTER
+	field._input(key)
+	field.paused=true
+	for kind in [77,154]:
+		var actor=sim.actors.filter(func(a): return a.type==kind)[0]
+		sim.spawn(65,sim.player,actor.cell)
+		advance(sim,24)
+		check(actor.team==sim.player,"rescued "+str(kind))
+	for voice in [42,40,39,41,37]:
+		if voice==39:
+			sim.spawn(64,sim.player,sim.start)
+		if voice==41:
+			sim.spawn(162,sim.player,sim.cell(Vector2i(8,8)))
+		if voice==37:
+			for actor in sim.actors:
+				if actor.team==0 and actor.data.building:
+					actor.hp=0
+		if voice!=42:
+			# Jump over the preceding line and evaluate the next mission condition.
+			sim.tick=rt.transmission.get("until",sim.tick)
+			rt.run(sim)
+			sim.mission.evaluate(sim)
+		field.process_dialogue()
+		check(field.current_transmission().get("audio")==voice and field.dialogue[0].stream==rt.audio[voice],"Fenix voice "+str(voice))
+		check(field.transmission_pose().get("talking")==true,"Fenix animation "+str(voice))
+	check(sim.winner==sim.player and rt.played==5,"recovered victory with five lines")
+	field.paused=false
+	field.process_dialogue(15.0)
+	check(field.transmission_pose().is_empty(),"victory speech ends on a stopped clock")
+	field.restart()
+	check(field.intro.active and field.sim.tick==0 and field.transmission_pose().is_empty(),"recovered restart")
+
 func wasteland(scene) -> void:
 	var sim=scene.sim
 	check(sim.credits[sim.player]==40 and sim.campaign_runtime.scripted,"campaign resources and ending")
@@ -29,6 +69,21 @@ func wasteland(scene) -> void:
 	sim.spawn(0,sim.player,hero.cell)
 	advance(sim,24)
 	check(hero.team==sim.player and sim.winner<0,"Raynor rescued before victory")
+	if not sim.campaign_runtime.portraits.speakers.is_empty():
+		# The rescue fires the authored camera move, wait and transmission.
+		for i in 100:
+			if not sim.campaign_runtime.transmission.is_empty():
+				break
+			sim.step()
+		var t: Dictionary=sim.campaign_runtime.transmission
+		check(t.get("unit")==19 and t.get("audio")==157 and not t.text.is_empty(),"rescue transmission and sound")
+		check(t.get("speaker")=="RAYNOR" and not t.text.contains("RAYNOR") and not t.text.contains("     "),"use the authored name once and reflow the subtitle")
+		var face: Dictionary=scene.battlefield.transmission_pose()
+		check(face.get("talking")==true and face.get("frame")==0,"rescue portrait appears")
+		advance(sim,3)
+		check(scene.battlefield.transmission_pose().get("frame")==1,"rescue speaker animates")
+		advance(sim,96)
+		check(scene.battlefield.transmission_pose().is_empty(),"rescue transmission expires")
 	sim.spawn(111,sim.player,sim.start)
 	for j in 10:
 		sim.spawn(0,sim.player,sim.start)
@@ -240,6 +295,50 @@ func laboratory(scene,expansion: bool) -> void:
 	controller.update_strikes(sim)
 	check(victim.hp<=0 and bystander.hp>0 and controller.strikes.is_empty(),"impact radius and one-shot cleanup")
 
+# Exercise the two consecutive Braxis transmission actions in isolation.
+# Suppress the first subtitle to cover the voice-only presentation too.
+func braxis_exchange(field) -> void:
+	var section: Dictionary=field.scenario.game_sections
+	var saved: PackedByteArray=section.opening_records
+	var record := PackedByteArray()
+	record.resize(2400)
+	record[15]=22
+	record[2372+field.sim.player]=1
+	var at := 28*2400+320+3*32
+	for i in 64:
+		record[320+i]=saved[at+i]
+	record.encode_u32(324,0)
+	section.opening_records=record
+	field.restart()
+	section.opening_records=saved
+	var key := InputEventKey.new()
+	key.pressed=true
+	key.keycode=KEY_ENTER
+	field._input(key)
+	field.process_dialogue()
+	var rt=field.sim.campaign_runtime
+	check(rt.transmission.get("unit")==88 and rt.transmission.text=="" and rt.transmission.audio==281,"voice-only transmission")
+	check(field.transmission_pose().get("talking")==true and field.dialogue[0].playing,"voice without subtitle has a moving face")
+	var first: Dictionary=field.transmission_pose()
+	field.speed=4
+	field._process(0.13)
+	check(field.sim.tick==12 and field.transmission_pose().get("frame")==1,"transmission keeps natural speed")
+	field.speed=1
+	field.paused=true
+	field._process(1.0)
+	check(field.transmission_pose().get("frame")==1 and field.dialogue[0].stream_paused,"paused transmission")
+	advance(field.sim,257)
+	field.paused=false
+	field.process_dialogue()
+	check(rt.transmission.get("unit")==75 and rt.transmission.audio==101,"next speaker and voice")
+	check(field.transmission_pose().get("texture")!=first.get("texture") and field.transmission_pose().get("talking")==true,"second speaker gets own take")
+	advance(field.sim,90)
+	check(field.current_transmission().get("unit")==75 and rt.transmission.is_empty(),"voice outlasts script wait")
+	field.process_dialogue(4.0)
+	check(field.transmission_pose().is_empty(),"finished voice releases portrait")
+	field.restart()
+	check(field.transmission_pose().is_empty() and field.intro.active,"restart clears the transmission")
+
 func briefing(field,id: String) -> void:
 	var rt=field.sim.campaign_runtime
 	check(field.intro.active and rt.intro_ms>60000,id+" native briefing")
@@ -250,14 +349,30 @@ func briefing(field,id: String) -> void:
 	field._process(0.12)
 	check(field.intro.elapsed>0 and field.intro.speaker>=0 and not field.intro.line.is_empty(),id+" speaking slot and subtitles")
 	check(not field.dialogue.is_empty() and field.dialogue[0].playing and field.dialogue[0].stream.get_length()>0,id+" voice playback")
+	var slot: int=field.intro.speaker
+	var faces: bool=not rt.portraits.speakers.is_empty()
+	if faces:
+		var pose: Dictionary=field.intro.slot_pose(field,slot)
+		check(pose.get("talking")==true and pose.get("frame")==1 and pose.texture.get_width()==60,id+" talking portrait")
+		for other in 4:
+			if other!=slot and field.intro.units[other]>=0:
+				check(field.intro.slot_pose(field,other).get("talking")==false,id+" listener idle")
+		field._process(0.12)
+		check(field.intro.slot_pose(field,slot).get("frame")==2,id+" advances at 10 fps")
 	key.keycode=KEY_SPACE
 	field._input(key)
 	var now: float=field.intro.elapsed
 	field._process(1.0)
 	check(field.paused and field.intro.elapsed==now and field.sim.tick==0,id+" paused timeline")
+	if faces:
+		check(field.intro.slot_pose(field,slot).get("frame")==2,id+" paused portrait")
 	key.keycode=KEY_R
 	field._input(key)
 	check(field.intro.active and field.intro.elapsed==0 and not field.paused,id+" replay")
+	if faces:
+		key.keycode=KEY_RIGHT
+		field._input(key)
+		check(field.intro.speaker==slot and field.intro.slot_pose(field,slot).get("frame")==0,id+" replay starts on first frame")
 	key.keycode=KEY_ENTER
 	field._input(key)
 	check(not field.intro.active and field.sim.tick==0 and not field.paused,id+" briefing exits at tick zero")
@@ -272,17 +387,22 @@ func run() -> void:
 	var scene=load("res://player.tscn" if "player" in args else "res://studio.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	for id in ["SC-C0409","SC-C0194","SC-C0225","BW-C0124","SC-C0430","SC-C0176","BW-C0704","BW-C0720","BW-C0260"]:
+	for id in ["SC-C0049","SC-C0409","SC-C0194","SC-C0225","BW-C0124","SC-C0430","SC-C0176","BW-C0704","BW-C0720","BW-C0260"]:
 		if args.size()>2 and id not in args:
+			continue
+		if id=="SC-C0049" and not FileAccess.file_exists(folder.path_join(id+".intro")):
 			continue
 		var m := PC.Scenario.new()
 		var raw := FileAccess.get_file_as_bytes(folder.path_join(id+".chk"))
 		check(m.load_data(raw,id,id)=="",id+" CHK")
+		if id=="SC-C0049":
+			m.first_intro=FileAccess.get_file_as_string(folder.path_join(id+".intro"))
+			check(PC.valid_intro(m,m.first_intro) and not PC.valid_intro(m,m.first_intro.left(-1)),"verified recovery media")
 		var art := PC.Atlas.new()
 		var path := folder.path_join(id.left(2)+str(m.tileset)+".json")
 		check(art.decode(JSON.parse_string(FileAccess.get_file_as_string(path))),id+" art")
 		var audio_path := folder.path_join(id+".audio")
-		var voiced: bool=id in ["SC-C0194","BW-C0124","SC-C0409"] and (FileAccess.file_exists(audio_path) or FileAccess.file_exists(audio_path+".ima"))
+		var voiced: bool=id in ["SC-C0049","SC-C0194","BW-C0124","SC-C0409"] and (FileAccess.file_exists(audio_path) or FileAccess.file_exists(audio_path+".ima"))
 		if voiced and not FileAccess.file_exists(audio_path):
 			check(PC.Audio.install(m,JSON.parse_string(FileAccess.get_file_as_string(audio_path+".ima"))),id+" local audio bank")
 		elif voiced:
@@ -290,6 +410,13 @@ func run() -> void:
 			var packet := PC.Audio.encode(audio)
 			check(packet.size()==audio.size() and PC.Audio.install(m,packet),id+" encode mission sounds")
 			check(not PC.Audio.install(m,{"1":[48000,"AAAA"]}) and m.audio_streams.size()==audio.size(),id+" atomic audio validation")
+		var face_path := folder.path_join(id+".portraits")
+		if voiced and FileAccess.file_exists(face_path):
+			check(m.portraits.install(JSON.parse_string(FileAccess.get_file_as_string(face_path))),id+" install portraits")
+			var invalid: Dictionary=m.portraits.packet.duplicate(true)
+			invalid.faces[0].talk[0]="AAAA"
+			check(not m.portraits.install(invalid) and not m.portraits.speakers.is_empty(),id+" reject truncated portrait atomically")
+			check(m.portraits.pose(228,false,0).is_empty(),id+" missing portrait falls back")
 		# The catalog shares a validated atlas between maps of the same terrain.
 		var loaded := PC.unpack(PC.capture(m,art,1),art)
 		scene.begin_match({},loaded.map,loaded.art)
@@ -299,8 +426,11 @@ func run() -> void:
 		await process_frame
 		if voiced:
 			check(loaded.map.audio_streams.size()==m.audio_streams.size(),id+" PC project audio round trip")
-			briefing(scene.battlefield,id)
+			check(loaded.map.portraits.packet==m.portraits.packet,id+" PC project portrait round trip")
+			if id!="SC-C0049":
+				briefing(scene.battlefield,id)
 		match id:
+			"SC-C0049": first_strike(scene.battlefield)
 			"SC-C0409":
 				var rt=scene.sim.campaign_runtime
 				check(rt.can_skip_tutorial and rt.intro.filter(func(c): return c.op==8).size()==6,"skip option keeps all six tutorial lines")
@@ -327,6 +457,8 @@ func run() -> void:
 				if id=="SC-C0176":
 					check(scene.sim.campaign_runtime.spawned>=28,"single-unit Create With Properties")
 		check(loaded.map.encode()==raw,id+" match leaves the CHK untouched")
+		if id=="BW-C0124" and not m.portraits.speakers.is_empty():
+			braxis_exchange(scene.battlefield)
 		if id in ["SC-C0225","BW-C0124"]:
 			laboratory(scene,id.begins_with("BW"))
 		scene.toggle_test()

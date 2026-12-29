@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Runs independently of combat speed. The C++ briefing decoder supplies
-# authored times and portrait slots. Sprites use the current scenario atlas.
+# authored times and portrait slots. Sprites cover missing portrait data.
 extends RefCounted
 
 const START := Rect2(927,647,259,49)
@@ -13,6 +13,10 @@ var active := false
 var elapsed := 0.0
 var index := 0
 var units := [-1,-1,-1,-1]
+var labels := ["","","",""]
+var shown_at := [0,0,0,0]
+var speaking_at := 0
+var speech_end := 0
 var speaker := -1
 var line := ""
 var objectives := ""
@@ -28,6 +32,10 @@ func restart(field) -> void:
 	line=""
 	speaker=-1
 	units.fill(-1)
+	labels.fill("")
+	shown_at.fill(0)
+	speaking_at=0
+	speech_end=0
 	objectives=""
 	highlight_end=0
 	text_end=0
@@ -47,14 +55,33 @@ func advance(field,dt: float) -> void:
 				text_end=cue.at+cue.duration
 				if cue.op==8:
 					speaker=cue.slot
+					# A briefing may select a building to show its advisor.
+					# Use the authored speaker name when the caption supplies it.
+					if line.contains(":  "):
+						var parsed: Dictionary=rt.caption(line)
+						if not parsed.speaker.is_empty():
+							labels[speaker]=parsed.speaker
+							line=parsed.text
 					highlight_end=text_end
+					speaking_at=cue.at
+					speech_end=text_end
+					if rt.audio.has(cue.audio):
+						speech_end=mini(speech_end,cue.at+roundi(rt.audio[cue.audio].get_length()*1000))
 					field.play_dialogue(cue.audio,true)
 			4: objectives=cue.text
-			5: units[cue.slot]=cue.unit
-			6: units[cue.slot]=-1
+			5:
+				units[cue.slot]=cue.unit
+				labels[cue.slot]=field.sim.types.get(cue.unit,{}).get("name","")
+				shown_at[cue.slot]=cue.at
+			6:
+				units[cue.slot]=-1
+				if speaker==cue.slot:
+					speaker=-1
 			7:
 				speaker=cue.slot
 				highlight_end=cue.at+cue.duration
+				speaking_at=cue.at
+				speech_end=highlight_end
 	if elapsed>=highlight_end:
 		speaker=-1
 	if elapsed>=text_end and elapsed<rt.intro_ms:
@@ -109,6 +136,13 @@ func input(field,e: InputEvent) -> void:
 	field.get_viewport().set_input_as_handled()
 	field.queue_redraw()
 
+func slot_pose(field,slot: int) -> Dictionary:
+	if units[slot]<0:
+		return {}
+	var talk := slot==speaker and elapsed<speech_end
+	var start: int=speaking_at if talk else shown_at[slot]
+	return field.sim.campaign_runtime.portraits.pose(units[slot],talk,int(elapsed)-start)
+
 func draw(field) -> void:
 	var rt=field.sim.campaign_runtime
 	var font := ThemeDB.fallback_font
@@ -119,31 +153,35 @@ func draw(field) -> void:
 		var x := 94+slot*275
 		var selected := slot==speaker
 		var border: Color=field.CYAN if selected else field.EDGE
-		var rect := Rect2(x,149,267,163)
+		var rect := Rect2(x,139,267,199)
 		field.draw_rect(rect,field.PANEL if units[slot]>=0 else Color("0d1b26"))
 		field.draw_rect(rect,border,false,2)
 		if not field.sim.types.has(units[slot]):
 			continue
-		if field.native!=null:
-			field.native.draw(field,units[slot],"idle",int(elapsed*0.024),12,Vector2(x+133,213),56,Rect2(x+4,153,259,117))
-		field.box(x+2,271,263,39,field.INK)
-		field.text_at(field.sim.types[units[slot]].name,x+13,296,15,border if selected else field.FG,241)
-	field.box(94,339,685,237,field.PANEL)
-	field.box(94,339,3,237,field.CYAN)
+		var face := slot_pose(field,slot)
+		if not face.is_empty():
+			# Keep all 60 x 56 source pixels at an integral scale.
+			rt.portraits.draw(field,face,Rect2(x+43,141,180,168))
+		elif field.native!=null:
+			field.native.draw(field,units[slot],"idle",int(elapsed*0.024),12,Vector2(x+133,225),56,Rect2(x+4,143,259,165))
+		field.box(x+2,309,263,27,field.INK)
+		field.text_at(labels[slot],x+13,328,15,border if selected else field.FG,241)
+	field.box(94,354,685,237,field.PANEL)
+	field.box(94,354,3,237,field.CYAN)
 	var name := "TRANSMISSION"
-	if speaker>=0 and field.sim.types.has(units[speaker]):
-		name=field.sim.types[units[speaker]].name.to_upper()
-	field.text_at(name,121,376,15,field.CYAN,627)
+	if speaker>=0 and not labels[speaker].is_empty():
+		name=labels[speaker].to_upper()
+	field.text_at(name,121,386,15,field.CYAN,627)
 	var text := line
 	if text.is_empty():
 		text="Briefing complete." if elapsed>=rt.intro_ms else "Standing by…"
 	var size := 20
-	while size>14 and font.get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,626,size).y>161:
+	while size>13 and font.get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,626,size).y>162:
 		size-=1
-	field.draw_multiline_string(font,Vector2(121,413),text,HORIZONTAL_ALIGNMENT_LEFT,626,size,8,field.FG)
-	field.box(800,339,386,237,field.PANEL)
-	field.text_at("OBJECTIVES",825,376,15,field.GOLD)
-	field.draw_multiline_string(font,Vector2(825,410),objectives,HORIZONTAL_ALIGNMENT_LEFT,337,16,8,field.FG)
+	field.draw_multiline_string(font,Vector2(121,422),text,HORIZONTAL_ALIGNMENT_LEFT,626,size,9,field.FG)
+	field.box(800,354,386,237,field.PANEL)
+	field.text_at("OBJECTIVES",825,386,15,field.GOLD)
+	field.draw_multiline_string(font,Vector2(825,418),objectives,HORIZONTAL_ALIGNMENT_LEFT,337,16,8,field.FG)
 	field.box(94,607,1092,4,field.EDGE)
 	field.box(94,607,1092*elapsed/maxi(1,rt.intro_ms),4,field.CYAN)
 	field.button(EXIT,"Back","exit")

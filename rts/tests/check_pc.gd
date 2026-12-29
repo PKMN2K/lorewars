@@ -99,13 +99,22 @@ func run() -> void:
 			if i==campaign and not packed:
 				var sounds: int=m.audio_streams.size()
 				check(sounds>0 and restored.map.audio_streams.size()==sounds,"campaign voice bank in PC project")
+				var faces: Dictionary=m.portraits.packet
+				check(not faces.is_empty() and restored.map.portraits.packet==faces,"campaign portraits in PC project")
+				# Release the second atlas before reading a full disc bank again.
+				restored={}
+				captured={}
 				var changed: PackedByteArray=m.encode()
+				m.portraits.install({})
 				PC.Audio.install(m,{})
 				scene.action="animate"
 				scene._file_chosen(path)
 				while scene.scanning:
 					await process_frame
 				check(scene.map==m and m.encode()==changed and m.audio_streams.size()==sounds,"restore sounds without losing edits "+scene.notice)
+				check(scene.map.portraits.packet==faces,"refresh original portraits without losing edits")
+			if i==multi:
+				check(not captured.has("portraits"),"no campaign portraits on a skirmish")
 			var delta = JSON.parse_string(FileAccess.get_file_as_string(stem+".lwpatch"))
 			check(duplicate.load_data(m.source,m.title,m.member)=="" and duplicate.apply_changes(delta) and duplicate.encode()==FileAccess.get_file_as_bytes(stem+".chk"),"reload patch matches CHK")
 			DirAccess.remove_absolute(stem+".lwpatch")

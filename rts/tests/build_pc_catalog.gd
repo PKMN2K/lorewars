@@ -59,6 +59,16 @@ func build(folder: String,template: String,output: String) -> String:
 			total+=bytes.size()
 		var doc := {"pc_version":1,"entry":uid,"name":row.name,"race":1,
 			"chk":Marshalls.raw_to_base64(chk),"patch":m.changes()}
+		var intro_path := folder.path_join(uid+".intro")
+		if FileAccess.file_exists(intro_path):
+			doc.first_intro=FileAccess.get_file_as_string(intro_path)
+			if not PC.valid_intro(m,doc.first_intro):
+				return "Invalid recovered briefing for "+uid
+		var portrait_path := folder.path_join(uid+".portraits")
+		if FileAccess.file_exists(portrait_path):
+			doc.portraits=JSON.parse_string(FileAccess.get_file_as_string(portrait_path))
+			if not m.portraits.install(doc.portraits):
+				return "Invalid portraits for "+uid
 		var audio_path := folder.path_join(uid+".audio")
 		if FileAccess.file_exists(audio_path):
 			var audio: Variant=JSON.parse_string(FileAccess.get_file_as_string(audio_path))

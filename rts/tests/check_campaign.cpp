@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Synthetic CHK and AI data. No retail assets or engine required.
 #include "../combat/campaign.h"
+#include "../combat/portrait.h"
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -363,7 +364,43 @@ static void posts_and_strikes() {
 	assert(f.v[C::EVENT+19]==4 && f.v[C::EVENT+20]==180 && f.v[C::EVENT+21]==3);
 }
 
+// A synthetic SMK2 movie. Four constant trees select palette entry zero.
+// Change only the palette in frame two, then exercise malformed packets.
+static void portrait() {
+	using P = Portrait;
+	constexpr int length=139, words=(length+3)/4;
+	std::vector<Word> data(P::HEADER+words+2*P::FRAME+P::WORK);
+	data[0]=length;
+	auto *file=data.data()+P::HEADER;
+	file[0]=0x324b4d53;
+	file[1]=60; file[2]=56; file[3]=2; file[4]=-10000;
+	file[13]=1;
+	file[26]=file[27]=12;
+	auto *src=reinterpret_cast<uint8_t *>(file);
+	src[112]=src[113]=1;
+	for (int frame=0;frame<2;++frame) {
+		auto *pal=src+115+frame*12;
+		pal[0]=2; pal[1+frame]=63;
+		pal[4]=255; pal[5]=254;
+	}
+	auto decode=[&]() { return P::decode(data.data(),data.size()); };
+	assert(decode() && data[1]==2);
+	auto *pixels=reinterpret_cast<uint8_t *>(file+words);
+	for (int i=0;i<2*P::PIXELS;++i) for (int c=0;c<3;++c)
+		assert(*pixels++==(i/P::PIXELS==c ? 255 : 0));
+	assert(!P::decode(data.data(),data.size()-1));
+	for (int byte : {0,4,8,12,16,20,52,104,108,112,114,115,117,120,127}) {
+		auto saved=src[byte];
+		src[byte]=255;
+		assert(!decode());
+		src[byte]=saved;
+	}
+	data[0]=length-1;
+	assert(!decode());
+}
+
 int main() {
+	portrait();
 	briefing();
 	broadcast();
 	posts_and_strikes();
@@ -375,5 +412,5 @@ int main() {
 	geography();
 	timer_and_rescue();
 	ai(false,false); ai(true,false); ai(false,true);
-	std::puts("Briefings, sound cues, scoreboards, guard replacement, missiles, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
+	std::puts("Portraits, briefings, sound cues, scoreboards, guard replacement, missiles, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
 }

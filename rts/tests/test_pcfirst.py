@@ -72,6 +72,26 @@ class FirstStrikeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Maps.zip"):
                 pcfirst.map_bank(self.iso, None)
 
+    def test_duplicate_briefing_does_not_replace_mission_dialogue(self):
+        payload = b"verified fallback layout"
+        item = Item("campaign/protoss/tutorial/staredit/scenario.chk", 126697, 187)
+        primary = {"42": "rescue", "64": "briefing"}
+        duplicate = {"42": "different conversation", "58": "opening", "64": "other take"}
+        with patch.object(pcfirst, "PC_SHA", hashlib.sha256(payload).hexdigest()), \
+                patch.object(pcfirst, "tutorial_intro", return_value=(item, b"tutorial", b"intro")), \
+                patch.object(pcdisc, "mission_sounds", side_effect=[primary, duplicate]) as read:
+            media = pcdisc.campaign_media(payload, pcfirst.ORIGINAL, [], Mock())
+            self.assertEqual(media["mission_sounds"], {"42": "rescue", "58": "opening", "64": "briefing"})
+            self.assertEqual(set(read.call_args_list[0].args[4]), {42, 40, 37, 39, 41, 58, 64, 67})
+
+    def test_intro_is_limited_to_verified_tutorial_and_recovered_layout(self):
+        item = Item("campaign/protoss/tutorial/staredit/scenario.chk", 126697, 187)
+        self.assertIsNone(pcfirst.tutorial_intro([item], lambda _: bytes(item.size)))
+        self.assertIsNone(pcfirst.tutorial_intro([item], Mock(side_effect=ValueError("damaged"))))
+        with patch.object(pcfirst, "tutorial_intro") as backup:
+            self.assertEqual(pcdisc.campaign_media(b"", pcfirst.ORIGINAL, [], Mock()), {"mission_sounds": {}})
+            backup.assert_not_called()
+
     def test_download_verifies_reuses_and_preserves_other_files(self):
         data = bytes(3866028)
         lock = {"Maps.zip": hashlib.sha256(data).hexdigest()}

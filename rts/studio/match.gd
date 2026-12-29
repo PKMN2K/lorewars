@@ -56,7 +56,7 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks:
 	elif (scenario!=null and scenario.member=="SC-C0049" and scenario.digest==FirstStrike.DIGEST
 			and art!=null and art.tile_pixels==32 and start_error.is_empty()
 			and player==7 and allowed.size()==5700 and profiles.is_empty()):
-		mission=FirstStrike.new(self)
+		mission=FirstStrike.new(self,scenario)
 		mission.evaluate(self)
 
 func load_project(p: Dictionary) -> void:

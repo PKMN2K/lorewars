@@ -9,6 +9,7 @@ import tempfile
 import graphics as gfx
 import pcfirst
 import pcanim
+import pcportraits
 from mpq_reader import Archive
 
 DISCS = {
@@ -184,7 +185,7 @@ def tileset_id(key, member):
     return None
 
 
-def attach_art(result, key, era, fetch, has_base, source):
+def attach_art(result, key, era, fetch, has_base, source, chk=None):
     if key == "BW" and not has_base:
         if "tileset" in result:
             raise ValueError(f"Keep both {source} together to create a Brood War map.")
@@ -193,6 +194,8 @@ def attach_art(result, key, era, fetch, has_base, source):
             result["basic"] = True
             return result
     result["art"] = render(fetch, era)
+    if chk is not None and "mission_sounds" in result:
+        result["portraits"] = campaign_portraits(chk, tables(fetch)[0], fetch, result)
     return result
 
 
@@ -208,7 +211,33 @@ def candidates(entries, key):
         yield f"{key}-{cat}{item.block:04d}", item
 
 
-def mission_sounds(chk, item, entries, read):
+def campaign_portraits(chk, units, fetch, media):
+    # The verified duplicate briefing shows the Protoss Advisor via the Nexus.
+    return pcportraits.collect(chk, units, fetch, (154,) if "first_intro" in media else ())
+
+
+def campaign_media(chk, item, entries, read):
+    if item != pcfirst.ORIGINAL or hashlib.sha256(chk).hexdigest() != pcfirst.PC_SHA:
+        return {"mission_sounds": mission_sounds(chk, item, entries, read)}
+    # The cartridge points its five transmissions at blank.wav, but retains
+    # the PC filenames in STR. Prefer the five actual mission recordings.
+    result = {"mission_sounds": mission_sounds(chk, item, entries, read, (42, 40, 37, 39, 41, 58, 64, 67))}
+    backup = pcfirst.tutorial_intro(entries, read)
+    if backup:
+        tutorial, raw, intro = backup
+        result["first_intro"] = gfx.encoded(intro)
+        # Only missing briefing lines can use the duplicate. The tutorial
+        # has a different Fenix conversation, despite using similar names.
+        clips = result["mission_sounds"]
+        if any(key not in clips for key in ("58", "64", "67")):
+            other = mission_sounds(raw, tutorial, entries, read)
+            for key in ("58", "64", "67"):
+                if key in other:
+                    clips.setdefault(key, other[key])
+    return result
+
+
+def mission_sounds(chk, item, entries, read, extra_slots=()):
     """Resolve CHK sound references only inside the selected mission's WAV folder."""
     import io
     import wave
@@ -218,7 +247,7 @@ def mission_sounds(chk, item, entries, read):
         return {}
     root = item.path.lower()[:-len(suffix)]
     files = {e.path.lower(): e for e in entries if e.path.lower().startswith(root + 'staredit/wav/')}
-    slots, strings = set(), b''
+    slots, strings = set(extra_slots), b''
     cursor = 0
     while cursor + 8 <= len(chk):
         tag, size = struct.unpack_from('<4sI', chk, cursor)
@@ -356,13 +385,13 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
                 maps.append(info)
                 continue
             result.update(map=info, payload=gfx.encoded(data))
-            if "-C" in uid and not info.get("layout_source"):
-                result["mission_sounds"] = mission_sounds(data, item, entries, disc.read)
+            if "-C" in uid:
+                result.update(campaign_media(data, item, entries, disc.read))
             if info.get("layout_source"):
                 result["note"] = pcfirst.NOTE
             base = companion(path) if key == "BW" else None
             return attach_art(result, key, info["tileset"], layers(stack, folder, disc, key, base),
-                              bool(base), "ISO images")
+                              bool(base), "ISO images", data)
         if command == "read":
             raise ValueError("This map ID does not belong to the selected disc.")
         result.update(maps=maps, resources=len(entries), skipped=len(errors), unreadable=errors)

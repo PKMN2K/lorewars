@@ -1433,16 +1433,24 @@ func finish_scan(result: Dictionary) -> void:
 			if map.member!=requested_id or result.get("map",{}).get("sha256")!=map.digest:
 				report("The source mission differs from this project. No changes made.",RED)
 				return
+			var portraits := PC.Portraits.new()
+			if not portraits.install(result.get("portraits",{})) or not PC.valid_intro(map,result.get("first_intro","")):
+				report("Mission portraits could not be imported. No changes made.",RED)
+				return
 			var audio: Dictionary=result.get("mission_sounds",{})
 			if not audio.is_empty():
 				var clips := PC.Audio.encode(audio)
 				if clips.size()!=audio.size() or not PC.Audio.install(map,clips):
 					report("Mission audio could not be imported. No changes made.",RED)
 					return
+			if not portraits.packet.is_empty():
+				map.portraits=portraits
+			if result.has("first_intro"):
+				map.first_intro=result.first_intro
 		art=upgraded
 		dirty=true
 		rebuild()
-		report("Imported unit animations, weapon effects and sounds. Save to keep them.",BRAND)
+		report("Imported animations, effects, sounds and available portraits. Save to keep them.",BRAND)
 		return
 	if requested_id.is_empty():
 		if result.get("maps",[]).is_empty():
@@ -1477,6 +1485,10 @@ func finish_scan(result: Dictionary) -> void:
 			report("Could not read terrain or sprites. The current draft is unchanged.",RED)
 			return
 		if open_scenario(bytes,display_map(result.map),requested_id):
+			if result.has("first_intro") and PC.valid_intro(map,result.first_intro):
+				map.first_intro=result.first_intro
+			if not map.portraits.install(result.get("portraits",{})):
+				result.note="Campaign portraits unavailable. Using unit artwork."
 			if result.has("mission_sounds"):
 				var clips := PC.Audio.encode(result.mission_sounds)
 				if clips.size()!=result.mission_sounds.size() or not PC.Audio.install(map,clips):

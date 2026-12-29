@@ -2,8 +2,8 @@
 extends RefCounted
 
 const Cart := preload("res://cartridge.gd")
-# Up to 24 MiB mono PCM before base64, plus the normal map/atlas budget.
-const MAX_RESPONSE := (18 + 32) * 1024 * 1024
+# Up to 24 MiB mono PCM and 2 MiB of portraits before base64, plus the normal map/atlas budget.
+const MAX_RESPONSE := (18 + 32 + 3) * 1024 * 1024
 
 static func script_path() -> String:
 	if OS.has_feature("editor"):

@@ -10,8 +10,48 @@ const FENIX := 77
 const NEXUS := 154
 var base_rescued := false
 
-func _init(sim) -> void:
+# Only the media is shared with the PC campaign runtime. Never execute the
+# cartridge's separate economy, defeat, AI or unit creation actions here.
+class Dialogue extends "res://runtime/campaign_runtime.gd":
+	var sent := {}
+
+	func _init(sim,m) -> void:
+		super(sim,m,{"campaign_ai":[PackedByteArray(),PackedByteArray()]})
+		scripted=true
+		if not m.first_intro.is_empty():
+			var data := Marshalls.base64_to_raw(m.first_intro)
+			var original := strings
+			strings=data.slice(2400)
+			read_briefing(sim,data.slice(0,2400))
+			strings=original
+
+	func run(sim) -> void:
+		if not transmission.is_empty() and sim.tick>=transmission.until:
+			transmission={}
+
+	# These IDs are from the pinned layout's STR. Its TRIG actions point
+	# to a silent placeholder, but the matching PC filenames are still in STR.
+	func say(sim,subtitle: int,voice: int) -> void:
+		if sent.has(voice):
+			return
+		sent[voice]=true
+		var voiced := audio.has(voice)
+		var seconds: float=audio[voice].get_length() if voiced else 5.0
+		# At victory simulation ticks stop. Let the speech clock finish the line.
+		var duration := 0 if sim.winner>=0 and voiced else ceili(seconds*sim.HZ)
+		transmission=caption(read_text(subtitle))
+		transmission.merge({"unit":77,"at":sim.tick,"until":sim.tick+duration,"audio":voice if voiced else 0})
+		if voiced:
+			cues.append([voice,1,transmission])
+			played+=1
+
+var dialogue: Dialogue
+
+func _init(sim,m) -> void:
 	super({"scripted":true,"rules":[]})
+	if sim.combat!=null and (not m.first_intro.is_empty() or m.portraits.speakers.has(FENIX)):
+		dialogue=Dialogue.new(sim,m)
+		sim.campaign_runtime=dialogue
 	sim.credits[sim.player]=400
 	sim.gas[sim.player]=100
 	sim.credits[ZERG]=4000
@@ -35,6 +75,7 @@ func evaluate(sim) -> void:
 	var alive := false
 	var army := false
 	var enemy_base := false
+	var unpowered := false
 	for a in sim.actors:
 		if a.hp<=0 or a.resource:
 			continue
@@ -42,9 +83,13 @@ func evaluate(sim) -> void:
 			alive=true
 			if a.team==sim.player and not objectives[1].complete:
 				objectives[1].complete=true
+				if dialogue!=null:
+					dialogue.say(sim,13,42)
 				notify_player(sim,"Fenix has joined your force.",4)
 		if a.team==sim.player:
 			army=true
+			if a.type==160 and a.disabled:
+				unpowered=true
 			# Proximity to the rescuable Nexus gives control of Antioch.
 			if a.type==NEXUS and not base_rescued:
 				base_rescued=true
@@ -63,3 +108,12 @@ func evaluate(sim) -> void:
 	elif not enemy_base:
 		objectives[2].complete=true
 		sim.winner=sim.player
+		if dialogue!=null:
+			dialogue.say(sim,17,37)
+	elif dialogue!=null and objectives[1].complete and base_rescued and dialogue.transmission.is_empty():
+		if not sim.owns(sim.player,64) and not dialogue.sent.has(40):
+			dialogue.say(sim,15,40)
+		elif sim.owns(sim.player,64) and not dialogue.sent.has(39):
+			dialogue.say(sim,20,39)
+		elif unpowered and sim.owns(sim.player,162) and not dialogue.sent.has(41):
+			dialogue.say(sim,24,41)

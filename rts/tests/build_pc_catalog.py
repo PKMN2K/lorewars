@@ -26,13 +26,20 @@ def collect(folder, sc, bw, password):
             scratch = Path(scratch)
             disc = stack.enter_context(pcdisc.Archive(source))
             fetch = pcdisc.layers(stack, scratch, disc, key, sc)
+            units = pcdisc.tables(fetch)[0]
             by_terrain = defaultdict(list)
             entries = disc.entries()
             for uid, item in pcdisc.candidates(entries, key):
                 chk, info = pcdisc.scenario(disc, item, scratch, uid, cartridge.describe,
                                             source, None, password, False)
-                if '-C' in uid and not info.get("layout_source"):
-                    clips = pcdisc.mission_sounds(chk, item, entries, disc.read)
+                if '-C' in uid:
+                    media = pcdisc.campaign_media(chk, item, entries, disc.read)
+                    if "first_intro" in media:
+                        (folder / (uid + '.intro')).write_text(media["first_intro"], encoding="ascii")
+                    portraits = pcdisc.campaign_portraits(chk, units, fetch, media)
+                    if portraits:
+                        (folder / (uid + '.portraits')).write_text(json.dumps(portraits, separators=(',', ':')), encoding="ascii")
+                    clips = media["mission_sounds"]
                     if clips:
                         (folder / (uid + '.audio')).write_text(json.dumps(clips, separators=(',', ':')), encoding="ascii")
                 era = info['tileset']

@@ -22,6 +22,8 @@ var next_tick := 0
 var strings := PackedByteArray()
 var properties := PackedByteArray()
 var notices := []
+var transmission := {}
+var portraits: RefCounted
 var audio := {}
 var cues := []
 var played := 0
@@ -96,6 +98,7 @@ func _init(sim,m,bank) -> void:
 		state.append_array(data.to_int32_array())
 	actors_at=state.size()
 	audio=m.audio_streams
+	portraits=m.portraits
 	read_briefing(sim,sections.get("briefing_records",PackedByteArray()))
 
 # Briefings run on a separate clock. They never consume mission ticks.
@@ -184,6 +187,30 @@ func read_text(id: int) -> String:
 		if c==10 or c>=32:
 			msg+=String.chr(c)
 	return msg.strip_edges()
+
+# The PC strings often have a speaker heading followed by lines padded
+# around the original portrait. Let the new panel wrap those lines itself.
+static func caption(msg: String) -> Dictionary:
+	var lines := msg.split("\n")
+	var heading := ""
+	if lines.size()>1 and lines[0].length()<=32 and lines[0]==lines[0].to_upper():
+		heading=lines[0].strip_edges().trim_suffix(":")
+		lines.remove_at(0)
+	elif lines.size()==1:
+		var split := msg.find(":  ")
+		if split>0 and split<=32 and msg.left(split).is_valid_ascii_identifier():
+			heading=msg.left(split)
+			lines[0]=msg.substr(split+1)
+	var body := ""
+	for line in lines:
+		var clean := line.strip_edges()
+		if clean.is_empty():
+			body+="\n"
+		else:
+			if not body.is_empty() and not body.ends_with("\n"):
+				body+=" "
+			body+=clean
+	return {"speaker":heading,"text":body.strip_edges()}
 
 func died(team: int,kind: int,killer: int) -> void:
 	if kind<0 or kind>=228 or team<0 or team>=12:
@@ -413,17 +440,24 @@ func dispatch(sim) -> void:
 		match op:
 			8:
 				if audio.has(x):
+					if y and not transmission.is_empty() and transmission.at==sim.tick:
+						transmission.audio=x
 					if cues.size()<48:
-						cues.append([x,y])
+						# Carry the speaker even if a short wait expires
+						# before the renderer drains the audio queue.
+						cues.append([x,y,transmission if y else {}])
 					played+=1
-			7,9:
+			7:
+				# The speaker is a CHK unit type, independent of actors on the map.
+				# Some transmissions deliberately have voice and no subtitle.
+				transmission=caption(read_text(x))
+				transmission.merge({"unit":w,"at":sim.tick,"until":sim.tick+maxi(1,y),"audio":0})
+			9:
 				var msg := read_text(x)
 				if msg!="":
 					if notices.size()>=3:
 						notices.pop_front()
-					if op==7 and sim.types.has(w):
-						msg=sim.types[w].name+"   /   "+msg
-					notices.append({"text":msg,"until":sim.tick+clampi(y if op==7 else 168,72,720)})
+					notices.append({"text":msg,"until":sim.tick+168})
 			10: focus=x
 			12: sim.briefing=read_text(x)
 			28:
@@ -501,6 +535,8 @@ func run(sim) -> void:
 	dispatch(sim)
 	if not frozen and not strikes.is_empty():
 		update_strikes(sim)
+	if not transmission.is_empty() and sim.tick>=transmission.until:
+		transmission={}
 	for i in range(notices.size()-1,-1,-1):
 		if notices[i].until<=sim.tick:
 			notices.remove_at(i)

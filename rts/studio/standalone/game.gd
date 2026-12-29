@@ -465,6 +465,8 @@ func verify_catalog(ticks: int) -> void:
 	var skipped := 0
 	var early := 0
 	var groups := [0,0,0,0]
+	var portrait_maps := 0
+	var portrait_speakers := 0
 	var voice_maps := 0
 	var clips := 0
 	var intros := 0
@@ -507,6 +509,23 @@ func verify_catalog(ticks: int) -> void:
 				get_tree().quit(1)
 				return
 			if sim.campaign_runtime!=null:
+				var faces=sim.campaign_runtime.portraits
+				portrait_maps+=int(not faces.speakers.is_empty())
+				for unit in faces.speakers:
+					portrait_speakers+=1
+					for mode in 2:
+						var track: Dictionary=faces.speakers[unit][mode]
+						var seen := {}
+						var ms := 0
+						for take in track.variants:
+							if not seen.has(take.id):
+								var pose: Dictionary=faces.pose(unit,bool(mode),ms)
+								if pose.get("clip")!=take.id or pose.texture.get_height()!=take.frames*56:
+									push_error(doc.entry+" invalid portrait for unit "+str(unit))
+									get_tree().quit(1)
+									return
+								seen[take.id]=true
+							ms+=int(take.frames)*100
 				voice_maps+=int(not sim.campaign_runtime.audio.is_empty())
 				clips+=sim.campaign_runtime.audio.size()
 				intros+=int(sim.campaign_runtime.intro_ms>0)
@@ -525,6 +544,7 @@ func verify_catalog(ticks: int) -> void:
 			count+=1
 		print("Catalog bank ",n," checked through map ",count)
 	print("Verified catalog ",JSON.stringify({"maps":count,"groups":groups,"briefings":briefings,"intros":intros,"voice_maps":voice_maps,"clips":clips,
+		"portrait_maps":portrait_maps,"portrait_speakers":portrait_speakers,
 		"launched":shots,"ignored":skipped,"early":early,"ticks":ticks,"campaign":totals}))
 	get_tree().quit(0 if expected>0 and count==expected else 1)
 

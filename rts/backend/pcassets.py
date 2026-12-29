@@ -73,7 +73,7 @@ class Data:
         raise KeyError(name)
 
 
-def attach_art(stack, result, pack, path, password, era):
+def attach_art(stack, result, pack, path, password, era, chk=None):
     key = pack.key
     base = None
     if key == "BW":
@@ -91,7 +91,7 @@ def attach_art(stack, result, pack, path, password, era):
                 raise
             return base.fetch(name)
 
-    return pcdisc.attach_art(result, key, era, fetch, bool(base), "Data ZIPs")
+    return pcdisc.attach_art(result, key, era, fetch, bool(base), "Data ZIPs", chk)
 
 
 def request(command, path, member, password, describe, cache=None):
@@ -133,11 +133,10 @@ def request(command, path, member, password, describe, cache=None):
                 maps.append(info)
                 continue
             result.update(map=info, payload=graphics.encoded(chk))
-            if "-C" in uid and not info.get("layout_source"):
+            if "-C" in uid:
                 paths = {r["original_path"]: r["path"] for r in pack.records.values() if r["source"] == "disc"}
-                result["mission_sounds"] = pcdisc.mission_sounds(chk, item, pack.disc,
-                                                                lambda e: pack.read(paths[e.path]))
-            return attach_art(stack, result, pack, path, password, info["tileset"])
+                result.update(pcdisc.campaign_media(chk, item, pack.disc, lambda e: pack.read(paths[e.path])))
+            return attach_art(stack, result, pack, path, password, info["tileset"], chk)
         if command == "scenario":
             raise ValueError("This map ID does not belong to the selected archive.")
         result.update(maps=maps, resources=len(pack.records), skipped=len(pack.errors), unreadable=pack.errors)

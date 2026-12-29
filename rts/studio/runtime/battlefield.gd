@@ -31,6 +31,8 @@ const Native := preload("res://pc_animation.gd")
 var native: Native
 var voices: Array[AudioStreamPlayer]=[]
 var dialogue: Array[AudioStreamPlayer]=[]
+var spoken := {}
+var speech_elapsed := 0.0
 var tutorial_action := Callable()
 var intro := preload("res://runtime/briefing_panel.gd").new()
 var race := 1
@@ -158,6 +160,8 @@ func tell(text: String) -> void:
 	expires=Time.get_ticks_msec()+3000
 
 func stop_dialogue() -> void:
+	spoken={}
+	speech_elapsed=0.0
 	for channel in dialogue:
 		channel.stop()
 		channel.stream=null
@@ -179,11 +183,21 @@ func play_dialogue(id: int,speech: bool) -> void:
 	player.volume_db=-2.0 if speech else -5.0
 	player.play()
 
-func process_dialogue() -> void:
+func process_dialogue(dt:=0.0) -> void:
 	if sim.campaign_runtime!=null and not intro.active:
+		# Dialogue plays at normal speed even when combat runs at 2x or 4x.
+		# The script can also continue before its current line has finished.
+		if not paused:
+			speech_elapsed+=dt
 		for cue in sim.campaign_runtime.cues:
+			if cue[1]:
+				spoken=cue[2]
+				speech_elapsed=0.0
 			play_dialogue(cue[0],bool(cue[1]))
 		sim.campaign_runtime.cues.clear()
+		var cue_now: Dictionary=sim.campaign_runtime.transmission
+		if not cue_now.is_empty() and not is_same(cue_now,spoken):
+			spoken={}
 	for channel in dialogue:
 		if channel.stream_paused!=paused:
 			channel.stream_paused=paused
@@ -202,7 +216,7 @@ func _process(dt: float) -> void:
 		while clock>=1.0/Battle.HZ:
 			sim.step()
 			clock-=1.0/Battle.HZ
-	process_dialogue()
+	process_dialogue(dt)
 	if sim.campaign_runtime!=null and sim.campaign_runtime.focus>=0:
 		center(sim.campaign_runtime.focus)
 		sim.campaign_runtime.focus=-1
@@ -513,7 +527,7 @@ func _draw() -> void:
 			box(14,102,382,mini(h,334),Color(INK,0.95))
 			box(14,102,3,mini(h,334),GOLD)
 			draw_multiline_string(font,Vector2(28,125),sim.briefing,HORIZONTAL_ALIGNMENT_LEFT,350,14,16,FG)
-	if sim.campaign_runtime!=null:
+	if sim.campaign_runtime!=null and sim.mission==null:
 		draw_campaign(sim.campaign_runtime)
 	if sim.winner>=0 or paused:
 		box(468,267,344,80,INK)
@@ -522,6 +536,58 @@ func _draw() -> void:
 		button(Rect2(507,356,266,46),"Return to campaign","leave",-1,true)
 	draw_head()
 	draw_panel()
+
+func current_transmission() -> Dictionary:
+	var rt=sim.campaign_runtime
+	if rt==null:
+		return {}
+	if not rt.transmission.is_empty() and sim.tick<rt.transmission.until:
+		return rt.transmission
+	if not spoken.is_empty() and speech_elapsed<rt.audio[spoken.audio].get_length():
+		return spoken
+	return {}
+
+func transmission_pose() -> Dictionary:
+	var t := current_transmission()
+	if t.is_empty():
+		return {}
+	var rt=sim.campaign_runtime
+	var age: int=(sim.tick-int(t.at))*1000/Battle.HZ
+	if is_same(t,spoken):
+		age=int(speech_elapsed*1000.0)
+	var talking: bool=not rt.audio.has(t.audio) or age<roundi(rt.audio[t.audio].get_length()*1000)
+	return rt.portraits.pose(t.unit,talking,age)
+
+func draw_transmission(rt: Battle.CampaignRuntime,top: int) -> int:
+	var t := current_transmission()
+	if t.is_empty():
+		return top
+	var face := transmission_pose()
+	var font := ThemeDB.fallback_font
+	var name: String=t.speaker
+	if name.is_empty():
+		name=sim.types[t.unit].name if sim.types.has(t.unit) else "Transmission"
+	var text: String=t.text
+	var show_picture: bool=not face.is_empty() or (native!=null and sim.types.has(t.unit))
+	var left := 858 if show_picture else 729
+	var width := 1250-left
+	var size := 15
+	while size>12 and font.get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,width,size).y>246:
+		size-=1
+	var height := maxi(136 if show_picture else 48,ceili(font.get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,width,size).y)+49)
+	height=mini(height,310)
+	box(715,top,549,height,Color(INK,0.96))
+	box(715,top,3,height,CYAN)
+	if show_picture:
+		var portrait := Rect2(728,top+12,120,112)
+		if not face.is_empty():
+			rt.portraits.draw(self,face,portrait)
+		else:
+			native.draw(self,t.unit,"idle",sim.tick,12,portrait.get_center(),48,portrait)
+		draw_rect(portrait.grow(1),EDGE,false,1)
+	text_at(name,left,top+23,15,CYAN,width)
+	draw_multiline_string(font,Vector2(left,top+46),text,HORIZONTAL_ALIGNMENT_LEFT,width,size,16,FG)
+	return top+height+4
 
 func draw_campaign(runtime: Battle.CampaignRuntime) -> void:
 	var font := ThemeDB.fallback_font
@@ -547,9 +613,11 @@ func draw_campaign(runtime: Battle.CampaignRuntime) -> void:
 			text_at("You" if row[0]==sim.player else "Player "+str(row[0]+1),26,y+14,14,CYAN if row[0]==sim.player else FG,124)
 			text_at(tally,166,y+14,14,FG,120)
 			y+=21
-	var top := 74
+	var top := draw_transmission(runtime,74)
 	for entry in runtime.notices:
 		var h := mini(136,ceili(font.get_multiline_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,448,15).y)+20)
+		if top+h>FIELD.end.y:
+			break
 		box(790,top,474,h,Color(INK,0.95))
 		box(790,top,3,h,CYAN)
 		draw_multiline_string(font,Vector2(804,top+22),entry.text,HORIZONTAL_ALIGNMENT_LEFT,446,15,6,FG)
@@ -576,7 +644,7 @@ func draw_mission() -> void:
 				text_at("✓" if obj.complete else str(slot),25,y+19,14,color,24)
 				draw_multiline_string(font,Vector2(50,y+19),obj.text,HORIZONTAL_ALIGNMENT_LEFT,324,14,-1,CYAN if obj.complete else FG)
 				y+=h+2
-	var top := 74
+	var top := draw_transmission(sim.campaign_runtime,74) if sim.campaign_runtime!=null else 74
 	for entry in m.notices:
 		var font := ThemeDB.fallback_font
 		var h := ceili(font.get_multiline_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,448,15).y)+16

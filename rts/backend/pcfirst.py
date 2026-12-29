@@ -14,10 +14,33 @@ MEMBER = "SC-C0049"
 ORIGINAL = Item("campaign/protoss/protoss01/staredit/scenario.chk", 146838, 49)
 CART_SHA = "612f61f194e4a45a24b483940c7ff47a9af8399511ca1ec63449ae7e8ef4100a"
 PC_SHA = "b6497872b4d912c3bcd9a6aae199f4b1d61f4e6f4660aad46836e91beb0fca6f"
+TUTORIAL_SHA = "32ef9e86a07566c39d5434bd738c7decb328588763b128725ffbc522c16a6a41"
 TITLE = "Protoss01  /  First Strike  [N64 layout, PC rules]"
 NOTE = "First Strike uses the StarCraft 64 layout with PC artwork and rules."
 MISSING = "First Strike needs Game Assets/Maps.zip. Run get_sources.py --maps-only."
 BACKEND = Path(__file__).resolve().parent
+
+
+def tutorial_intro(entries, read):
+    """The PC Protoss tutorial carries a second copy of First Strike's briefing."""
+    item = next((e for e in entries if e.path == "campaign/protoss/tutorial/staredit/scenario.chk"), None)
+    if item is None or item.size != 126697:
+        return None
+    try:
+        raw = read(item)
+    except (KeyError, ValueError, EOFError):
+        return None
+    if hashlib.sha256(raw).hexdigest() != TUTORIAL_SHA:
+        return None
+    sections = {}
+    pos = 0
+    while pos < len(raw):
+        tag, size = struct.unpack_from("<4sI", raw, pos)
+        pos += 8
+        if tag in (b"MBRF", b"STR "):
+            sections[tag] = raw[pos:pos + size]
+        pos += size
+    return item, raw, sections[b"MBRF"] + sections[b"STR "]
 
 
 def map_bank(source, cache):

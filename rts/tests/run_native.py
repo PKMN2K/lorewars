@@ -28,7 +28,7 @@ def run(binary, test="check_studio.gd", args=(), stdin=None):
         shutil.copytree(binary.parent / "backend", path / "backend")
         subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
                         "--", dest.with_suffix(".pck"), "--test"], check=True)
-        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test in ("check_pc_projects.gd", "check_pc_campaign.gd") else 180,
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test in ("check_pc_projects.gd", "check_pc_campaign.gd", "check_pc_portraits.gd") else 180,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout.decode(errors="replace"))
         if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
@@ -73,6 +73,8 @@ if __name__ == "__main__":
             paths.append(args.rom.resolve())
         run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())
     if args.pc_catalog:
+        if any(args.pc_catalog.glob("*.portraits")):
+            run(args.binary, "check_pc_portraits.gd", [args.pc_catalog.resolve()])
         for role in ("editor", "player"):
             run(args.binary, "check_pc_campaign.gd", [args.pc_catalog.resolve(), role])
     if args.pc_iso:
