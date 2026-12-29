@@ -98,6 +98,11 @@ static func from_tables(art) -> Dictionary:
 		t.cloak = bool(flags&0x400000)
 		t.invulnerable = bool(flags&0x20000000)
 		t.machine = bool(flags&0x40000000)
+		t.organic = bool(flags&0x10000)
+		t.robot = bool(flags&0x4000)
+		t.psionic = bool(flags&256)
+		t.hero = bool(flags&64)
+		t.liftable = t.building and bool(flags&32)
 		var speed := f.decode_u32(418+4*u[i]) if u[i]<209 else 0
 		t.speed = 0 if t.building or i in SIEGED else int(SPEED.get(i,clampi(roundi(speed/256.0),1,12) if speed>1 else 4))
 		if t.building:

@@ -353,6 +353,8 @@ Only projects with movies use the LWM1 envelope. Its four-byte magic and little-
 
 [research.h](combat/research.h) reads the base and expansion DAT column layouts plus CHK restrictions and price overrides. Slots 0–60 represent upgrades. Slots 61–104 represent technologies. The [adapter](studio/runtime/pc_research.gd) offsets these slots by 32768, below the project ID range. Tables are optional so old PC projects still load. Imported levels reset per map and remain separate from custom campaign research carryover. Research requests retain the desired level and priority while the bridge reports completed and active work. The AI waits for the requested upgrade level to start and retries interrupted jobs.
 
+[PC commands](studio/runtime/pc_powers.gd) use the original technology indices and the player's completed levels. The match creates the controller when the PC research tables are present. The command panel, context orders and computer tactics share validation and execution. Only the simulation advances timers. An approach stores its target and pays on arrival after validation. The field retains vision, detection and terrain occupancy. Combat applies temporary defenses to incoming damage. [Ammunition and travel](studio/runtime/pc_ordnance.gd) handles production limits, launched units, nuclear strikes, flight and canal links. Placed units and trigger-created units share the same property decoder. Both runtime files must be in the desktop and export pack lists.
+
 [transport.h](combat/transport.h) checks eligibility and slot transitions. The campaign snapshot includes available capacity or passenger size. The AI reserves seats in unit order and selects by squared distance. [transport.gd](studio/runtime/transport.gd) owns actor links and updates occupancy on the live pathing grid. A passenger keeps its ID and supply usage. Its location follows the carrier for trigger checks. The verifier counts accepted boarding orders separately from completed embarkations and bunker entries.
 
 [opening.h](combat/opening.h) retains the one-pass API and integer comparison helpers for compatibility.
@@ -398,6 +400,8 @@ It creates a rescue and barracks victory
 on Wasteland, advances the Desperate Alliance countdown to the final attack and
 removes the five installations on Braxis. It also checks both loss paths and
 restarts. Check the enemy lab retry and actual bunker occupancy on those maps.
+[PC ability checks](tests/check_pc_powers.gd) also run with `--pc-catalog` in each corresponding release executable. Give the runner sibling editor and player templates and a private catalog directory containing both terrain-zero atlases. The tests exercise all 24 base and 33 expansion technology entries, a live statistic for each researchable upgrade, targeted and automatic commands, ability interactions, movement and ammunition. They use controlled units and advance long timers explicitly.
+
 A separate field for each disc exercises map prices, cancellations, team-specific
 effects, ability commands, carrier capacity, blocked drops and bunker fire.
 These tests manipulate match state to reach the conditions quickly.

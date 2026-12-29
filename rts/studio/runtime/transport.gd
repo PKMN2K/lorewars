@@ -11,7 +11,7 @@ static func enabled(sim,b: Dictionary) -> bool:
 	return b.type!=42 or sim.level(b.team,Book.FIRST+24)>0
 
 static func space(sim,a: Dictionary) -> int:
-	if a.left or a.disabled or a.hidden or a.burrowed:
+	if a.left or a.disabled or a.hidden or a.burrowed or a.illusion or sim.Powers.blocked(a):
 		return 0
 	if a.data.get("room",0)>0:
 		return a.data.room-a.occupied if enabled(sim,a) else 0
@@ -24,7 +24,7 @@ static func rule(sim,b: Dictionary,a: Dictionary,op: int,at:=-1) -> int:
 		return BLOCKED
 	var invalid: bool=b.left>0 or b.disabled or b.team!=a.team
 	if op in [CHECK,BOARD]:
-		invalid=invalid or a.burrowed or a.hidden or a.disabled or a.left>0 or a.data.flying or a.data.building or not a.data.speed
+		invalid=invalid or b.illusion or a.illusion or sim.Powers.blocked(a) or sim.Powers.blocked(b) or a.burrowed or a.hidden or a.disabled or a.left>0 or a.data.flying or a.data.building or not a.data.speed
 	var state: PackedInt32Array=ClassDB.class_call_static(Native.CLASS,&"transport",
 		PackedInt32Array([b.type,b.data.room,b.occupied,int(enabled(sim,b)),a.type,a.data.space,
 			sim.distance(a.cell,b),int(invalid),at,op]))

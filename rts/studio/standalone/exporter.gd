@@ -18,7 +18,7 @@ const CORE := ["standalone/pc_map.gd","scenario.gd","retail.gd","chk_layout.gd",
 	"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","runtime/first_strike.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","harvest_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
-	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/music_bank.gd","runtime/music.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/transport.gd","runtime/battlefield.gd"]
+	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/music_bank.gd","runtime/music.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/pc_ordnance.gd","runtime/pc_powers.gd","runtime/transport.gd","runtime/battlefield.gd"]
 const MAGIC := 0x43504447 # Godot's self-contained PCK trailer.
 const CHUNK := 1024*1024
 

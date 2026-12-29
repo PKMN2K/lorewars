@@ -153,6 +153,8 @@ func set_order(a: Dictionary,order: String,at:=-1,target:=-1,append:=false) -> v
 	reset_order(a)
 	a.orders.clear()
 	a.order=order
+	if order=="patrol":
+		a.patrol_anchor=a.cell
 	a.goal=at
 	a.target=target
 	if order=="mine":
@@ -165,6 +167,8 @@ func finish(a: Dictionary) -> void:
 	if not a.orders.is_empty():
 		var next: Array=a.orders.pop_front()
 		a.order=next[0]
+		if a.order=="patrol":
+			a.patrol_anchor=a.cell
 		a.goal=next[1]
 		a.target=next[2]
 		if a.order=="mine":
@@ -176,10 +180,12 @@ func recount() -> void:
 	used.fill(0)
 	capacity.fill(0)
 	for a in actors:
-		if a.hp<=0 or a.team>=8:
+		if a.hp<=0 or a.team>=8 or a.illusion:
 			continue
 		var team: int=a.team
 		used[team]+=a.data.supply
+		if a.warhead and types.has(14):
+			used[team]+=types[14].supply
 		if not a.left or a.morph>=0:
 			capacity[team]=mini(options(team).cap*2,capacity[team]+a.data.capacity)
 		if a.morph>=0:
@@ -189,7 +195,7 @@ func recount() -> void:
 
 func owns(team: int,kind: int) -> bool:
 	for b in actors:
-		if b.team!=team or b.hp<=0 or b.left>0 or b.disabled:
+		if b.team!=team or b.hp<=0 or b.left>0 or b.disabled or b.illusion or b.detached:
 			continue
 		if kind==b.type or (kind in Rules.HATCHERIES and b.type in Rules.HATCHERIES and b.type>kind) or (kind==141 and b.type==137):
 			return true
@@ -266,9 +272,11 @@ func producer(team: int,kind: int,at: int) -> int:
 	var best := -1
 	var score := 2147483647
 	for a in actors:
-		if a.team!=team or a.hp<=0 or a.left or a.disabled or not a.research.is_empty() or a.queue.size()>=QUEUE_LIMIT or kind not in trainable(a):
+		if a.team!=team or a.hp<=0 or a.left or a.disabled or a.illusion or a.detached or a.lifted or Powers.blocked(a) or not a.research.is_empty() or a.queue.size()>=QUEUE_LIMIT or kind not in trainable(a):
 			continue
 		if a.type==Rules.LARVA and not a.queue.is_empty():
+			continue
+		if powers!=null and Powers.PAYLOAD.get(a.type,-1)==kind and Powers.stock(a)+a.queue.size()>=Powers.capacity(self,a):
 			continue
 		if a.type in Rules.HATCHERIES and has_larva(a.id)<0:
 			continue
@@ -287,8 +295,10 @@ func produce(team: int,kind: int,source:=-1,at:=-1) -> bool:
 	if not live(source):
 		return fail("No available producer.")
 	var a: Dictionary=actors[source]
-	if a.team!=team or a.left or a.disabled or not a.research.is_empty() or kind not in trainable(a):
+	if a.team!=team or a.left or a.disabled or a.illusion or a.detached or a.lifted or Powers.blocked(a) or not a.research.is_empty() or kind not in trainable(a):
 		return fail("Select a ready producer.")
+	if powers!=null and Powers.PAYLOAD.get(a.type,-1)==kind and Powers.stock(a)+a.queue.size()>=Powers.capacity(self,a):
+		return fail("Ammunition capacity reached.")
 	if a.type in Rules.HATCHERIES:
 		var larva := has_larva(source)
 		if larva<0:
@@ -332,6 +342,14 @@ func train_tick(a: Dictionary) -> void:
 	var q: Dictionary=a.queue[0]
 	q.left=maxi(q.left-1,0)
 	if q.left:
+		return
+	if powers!=null and Powers.PAYLOAD.get(a.type,-1)==q.kind:
+		if q.kind==14:
+			a.warhead=true
+		else:
+			a.ammo+=1
+		a.queue.pop_front()
+		recount()
 		return
 	var egg: bool=a.type==Rules.LARVA
 	var rally: int=actors[a.parent].rally if egg and live(a.parent) else a.rally
@@ -465,7 +483,7 @@ func field_covers(team: int,at: int,psi: bool) -> bool:
 			return true
 	return false
 
-func site_error(team: int,kind: int,at: int,check_fog:=true) -> String:
+func site_error(team: int,kind: int,at: int,check_fog:=true,landing:=false) -> String:
 	if not valid(at) or not types.has(kind) or not types[kind].building:
 		return "Choose a building site."
 	if gas_site(team,kind):
@@ -484,11 +502,11 @@ func site_error(team: int,kind: int,at: int,check_fog:=true) -> String:
 			return "Site is obstructed or unexplored."
 		var creep := field_covers(team,i,false)
 		var needs_creep: bool=options(team).terrain==2 if profiles.has(team) else t.race==Rules.ZERG
-		if needs_creep and kind!=(profiles[team].hq if profiles.has(team) else 131) and not creep:
+		if not landing and needs_creep and kind!=(profiles[team].hq if profiles.has(team) else 131) and not creep:
 			return "Build on creep."
 		if not needs_creep and creep:
 			return "Creep obstructs this site."
-	if t.depot:
+	if t.depot and not landing:
 		for b in actors:
 			if b.hp>0 and b.resource and distance(b.cell,{"cell":at,"type":kind})<3:
 				return "Too close to resources."
@@ -498,7 +516,7 @@ func build(worker: int,kind: int,at: int) -> bool:
 	if not live(worker) or not valid(at):
 		return fail("Select a worker and a site.")
 	var a: Dictionary=actors[worker]
-	if kind not in buildable(a):
+	if a.illusion or a.disabled or Powers.blocked(a) or kind not in buildable(a):
 		return fail("This worker cannot construct that building.")
 	if not qualified(a.team,kind):
 		return false
@@ -567,7 +585,7 @@ func convert(id: int,kind: int) -> bool:
 	if not live(id):
 		return false
 	var a: Dictionary=actors[id]
-	if a.hidden or a.left or not a.research.is_empty() or not a.queue.is_empty() or not qualified(a.team,kind):
+	if a.illusion or a.lifted or a.detached or Powers.blocked(a) or a.hidden or a.left or not a.research.is_empty() or not a.queue.is_empty() or not qualified(a.team,kind):
 		return false
 	var lurker: bool=a.type==38 and kind==103 and not a.burrowed and level(a.team,Cargo.Book.FIRST+Cargo.Book.TECH+32)>0
 	if lurker or kind in Rules.MORPH.get(a.type,[]):
@@ -608,8 +626,12 @@ func cancel(id: int) -> bool:
 		a.left=0
 		finish(a)
 	elif a.left:
-		refund(a.team,a.type,75)
-		if construction(a.team,a.type)==2:
+		if a.tunnel<0:
+			refund(a.team,a.type,75)
+		elif live(a.tunnel):
+			actors[a.tunnel].tunnel=-1
+			a.tunnel=-1
+		if construction(a.team,a.type)==2 and a.type!=134:
 			spawn(profiles[a.team].worker if profiles.has(a.team) else 41,a.team,a.cell)
 		remove_actor(a)
 	elif not a.queue.is_empty():
@@ -686,6 +708,20 @@ func service(a: Dictionary) -> void:
 		b.hp+=amount
 
 func remove_actor(a: Dictionary,killer:=-1,silent:=false,record:=true) -> void:
+	if live(a.tunnel):
+		var other: Dictionary=actors[a.tunnel]
+		other.tunnel=-1
+		a.tunnel=-1
+		remove_actor(other,killer,silent,record)
+	if powers!=null and a.data.get("liftable",false):
+		for child in actors:
+			if child.parent==a.id and child.data.building and not child.left:
+				child.parent=-1
+				child.detached=true
+	if not a.wing.is_empty() or (a.type==73 and a.home>=0):
+		Powers.release_wing(self,a)
+	if a.illusion:
+		record=false
 	if campaign_runtime!=null and record and not a.resource:
 		campaign_runtime.died(a.team,a.type,killer)
 	if not silent and (a.data.has("id") or (a.type<228 and not a.resource)) and revealed(a):

@@ -103,8 +103,11 @@ if __name__ == "__main__":
     if args.pc_catalog:
         if any(args.pc_catalog.glob("*.portraits")):
             run(args.binary, "check_pc_portraits.gd", [args.pc_catalog.resolve()])
-        for role in ("editor", "player"):
-            run(args.binary, "check_pc_campaign.gd", [args.pc_catalog.resolve(), role])
+        player = args.binary.with_name("StarCraft64X" + args.binary.suffix)
+        for role, template in (("editor", args.binary), ("player", player)):
+            for disc in ("SC", "BW"):
+                run(template, "check_pc_powers.gd", [args.pc_catalog.resolve(), role, disc])
+            run(template, "check_pc_campaign.gd", [args.pc_catalog.resolve(), role])
     if args.pc_iso:
         images = [path.resolve() for path in args.pc_iso]
         run(args.binary, "check_pc.gd", images)

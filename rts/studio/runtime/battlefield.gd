@@ -289,7 +289,7 @@ func _process(dt: float) -> void:
 	if sim.campaign_runtime!=null and sim.campaign_runtime.focus>=0:
 		center(sim.campaign_runtime.focus)
 		sim.campaign_runtime.focus=-1
-	if mode=="cast" and (lead()!=cast_source or sim.winner>=0):
+	if mode in ["cast","power"] and (lead()!=cast_source or sim.winner>=0):
 		mode=""
 	if not panning:
 		camera_fraction+=Input.get_vector("ui_left","ui_right","ui_up","ui_down")*dt*22
@@ -303,9 +303,30 @@ func lead() -> int:
 	return sim.selected[0] if not sim.selected.is_empty() and sim.live(sim.selected[0]) else -1
 
 func action(op: String,arg:=-1) -> void:
-	if op in ["cast","train","convert","cancel","research"] and mode=="cast":
+	if op in ["cast","power","train","convert","cancel","research"] and mode in ["cast","power"]:
 		mode=""
 	match op:
+		"power":
+			if sim.powers==null or lead()<0:
+				return
+			var caster: Dictionary=sim.actors[lead()]
+			var issue: String=sim.powers.error(sim,caster,arg)
+			if issue!="":
+				tell(issue)
+				return
+			if arg in [sim.Powers.ARCHON,sim.Powers.DARK_ARCHON]:
+				for id in sim.selected:
+					if sim.live(id) and sim.Powers.accepts(sim,caster,sim.actors[id],arg):
+						if not sim.powers.order(sim,caster.id,arg,sim.actors[id].cell,id):
+							tell(sim.last_error)
+						return
+			cast_source=caster.id
+			cast_id=arg
+			mode="power"
+			master=false
+			expires=0
+			if arg==sim.Powers.LIFT:
+				send_at(caster.cell,false)
 		"cast":
 			var error: String=sim.cast_error(lead(),arg)
 			if error!="":
@@ -342,7 +363,7 @@ func action(op: String,arg:=-1) -> void:
 		"unload":
 			sim.command(sim.start,"unload")
 			mode=""
-		"move","attack","hold","stop":
+		"move","attack","hold","stop","patrol":
 			if op in ["hold","stop"]:
 				sim.command(sim.start,op)
 				mode=""
@@ -378,7 +399,14 @@ func action(op: String,arg:=-1) -> void:
 func send_at(at: int,append: bool) -> void:
 	if at<0 or sim.winner>=0:
 		return
-	if mode=="cast":
+	if mode=="power":
+		if lead()!=cast_source:
+			mode=""
+			return
+		if not sim.powers.order(sim,cast_source,cast_id,at):
+			tell(sim.last_error)
+			return
+	elif mode=="cast":
 		if lead()!=cast_source:
 			mode=""
 			return
@@ -420,6 +448,9 @@ func _input(e: InputEvent) -> void:
 			KEY_SPACE: action("pause")
 			KEY_A: action("attack")
 			KEY_M: action("move")
+			KEY_P:
+				if sim.powers!=null:
+					action("patrol")
 			KEY_H: action("hold")
 			KEY_S: action("stop")
 			KEY_B: action("master")
@@ -432,6 +463,10 @@ func _input(e: InputEvent) -> void:
 					var index := [KEY_Z,KEY_X,KEY_V].find(e.keycode)
 					if index<slots.size() and slots[index]>=0:
 						action("cast",slots[index])
+					elif sim.powers!=null:
+						var options := actions().filter(func(row):return row[1]=="power")
+						if index<options.size():
+							action("power",options[index][2])
 			KEY_F: sim.select_box(Rect2i(offset,view_size()))
 			KEY_Q,KEY_W,KEY_E:
 				if sim.sandbox and sim.winner<0:
@@ -468,7 +503,7 @@ func _input(e: InputEvent) -> void:
 			if from==end and id>=0:
 				var a: Dictionary=sim.actors[id]
 				focus=id
-				if a.team==sim.player:
+				if a.team==sim.player and a.home<0 and (sim.powers==null or a.type!=13):
 					if not e.shift_pressed:
 						sim.selected.clear()
 					if id not in sim.selected and sim.selected.size()<Battle.MAX_GROUP:
@@ -486,14 +521,16 @@ func _input(e: InputEvent) -> void:
 			if b[0].has_point(cursor):
 				action(b[1],b[2])
 				return
-	if mode=="cast" and e.button_index==MOUSE_BUTTON_RIGHT:
+	if mode in ["cast","power"] and e.button_index==MOUSE_BUTTON_RIGHT:
 		mode=""
 		expires=0
 		return
 	var mini := mini_rect()
 	if mini.has_point(cursor):
 		var loc := Vector2i((cursor-mini.position)/mini.size*Vector2(sim.width,sim.height))
-		if e.button_index==MOUSE_BUTTON_LEFT:
+		if e.button_index==MOUSE_BUTTON_LEFT and mode=="power" and cast_id in sim.Powers.POINT:
+			send_at(sim.cell(loc),false)
+		elif e.button_index==MOUSE_BUTTON_LEFT:
 			center(sim.cell(loc))
 		elif e.button_index==MOUSE_BUTTON_RIGHT:
 			send_at(sim.cell(loc),e.shift_pressed)
@@ -545,7 +582,7 @@ func button(r: Rect2,title: String,op: String,arg:=-1,highlight:=false,hint:="")
 	if sprites.draw(self,clip,r.position+Vector2(15,13),20,sim.tick,Vector2i.RIGHT,Color.WHITE,true):
 		shift=21
 	var size := 14
-	if op=="research":
+	if op in ["research","power","technology"]:
 		while size>10 and ThemeDB.fallback_font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>r.size.x-16-shift:
 			size-=1
 	text_at(title,r.position.x+9+shift,r.position.y+(19 if hint!="" else r.size.y*0.5+5),size,INK if highlight else FG,int(r.size.x)-16-shift)
@@ -811,7 +848,34 @@ func draw_effects() -> void:
 		elif sim.vision[fx.at]:
 			sprites.draw(self,fx.clip,pos_at(fx.at),scale_px,sim.tick-fx.start,fx.direction,Color.WHITE,false,FIELD)
 
+func draw_pc_effects() -> void:
+	for area in sim.powers.clouds+sim.powers.pulses:
+		if not sim.vision[area.at] and area.get("team",-1)!=sim.player:
+			continue
+		var shade := Color.hex((int(sim.Powers.COLORS.get(area.kind,0xffcd62))<<8)|255)
+		var size: float=area.get("radius",sim.Powers.RADIUS.get(area.kind,0.6))*scale_px
+		var pos := pos_at(area.at)
+		draw_circle(pos,size,Color(shade,0.14))
+		draw_arc(pos,size,0,TAU,64,Color(shade,0.8),2)
+	for job in sim.powers.launches:
+		if job.team==sim.player or sim.vision[job.at]:
+			draw_circle(pos_at(job.at),3+sin(sim.tick*0.35),RED)
+	if mode!="power" or cast_source!=lead():
+		return
+	var reach: int=sim.Powers.reach(sim.actors[cast_source],cast_id)
+	if reach:
+		draw_arc(pos_at(sim.actors[cast_source].cell),reach*scale_px,0,TAU,128,Color(CYAN,0.7),2)
+	var at := cell_at(cursor)
+	if at<0:
+		return
+	var ok: bool=cast_id in sim.Powers.POINT or sim.powers.target_at(sim,sim.actors[cast_source],cast_id,at)>=0
+	var radius: float=sim.Powers.RADIUS.get(cast_id,0.55)*scale_px
+	draw_circle(pos_at(at),radius,Color(CYAN if ok else RED,0.16))
+	draw_arc(pos_at(at),radius,0,TAU,64,CYAN if ok else RED,2)
+
 func draw_spells() -> void:
+	if sim.powers!=null:
+		draw_pc_effects()
 	for job in sim.pending_casts:
 		if job.arrived or job.impact<=job.start or (job.target>=0 and not sim.live(job.target)):
 			continue
@@ -942,6 +1006,12 @@ func draw_actor(a: Dictionary) -> void:
 	if not drawn and a.type>=Battle.Model.Catalog.FIRST and s>=22:
 		draw_circle(c,8,INK)
 		text_at(a.data.name.left(1).to_upper(),c.x-5,c.y+5,13,FG)
+	if a.matrix>0 or a.aura or (a.illusion and a.team==sim.player):
+		draw_arc(c,s*0.65,0,TAU,36,GOLD if a.matrix>0 else CYAN,2)
+	if sim.Powers.blocked(a):
+		draw_circle(c,s*0.55,Color(CYAN if a.status.has("stasis") else RED,0.35))
+	elif not a.status.is_empty() and not a.matrix:
+		draw_circle(c+Vector2(-9,-9),4,RED)
 	if not a.buffs.is_empty():
 		var drawn_buffs := {}
 		for buff in a.buffs.values():
@@ -1087,7 +1157,19 @@ func draw_panel() -> void:
 			top="Energy  %d / %d"%[unit.energy,unit.data.energy_max]
 		elif unit.data.has("slots"):
 			top="Energy  %d / %d    ·    +%d / s    ·    Z   X   V"%[unit.energy,unit.data.energy_max,unit.data.regen_energy]
-		if not unit.buffs.is_empty():
+		if sim.powers!=null and sim.Powers.capacity(sim,unit):
+			top="Ammunition  %d / %d"%[sim.Powers.stock(unit),sim.Powers.capacity(sim,unit)]
+		if not unit.status.is_empty():
+			var effects := PackedStringArray()
+			for key in unit.status:
+				var remain: int=unit.status[key]-sim.tick
+				effects.append(str(key).capitalize()+(" %.1fs"%(remain/float(Battle.HZ)) if remain>0 else ""))
+			bottom="   ·   ".join(effects)
+		elif unit.illusion and unit.team==sim.player:
+			bottom="Hallucination"
+		elif unit.detached:
+			bottom="Detached add-on"
+		elif not unit.buffs.is_empty():
 			var active_buffs := []
 			for b in unit.buffs.values():
 				active_buffs.append("%s %d  %.1fs"%[Skills.EFFECTS[b.op],b.amount,(b.end-sim.tick)/float(Battle.HZ)])
@@ -1102,12 +1184,15 @@ func draw_panel() -> void:
 	page=clampi(page,0,pages-1)
 	for i in mini(12,list.size()-page*12):
 		var item: Array=list[i+page*12]
-		button(Rect2(614+(i%4)*162,579+(i/4)*50,154,45),item[0],item[1],item[2],item[1]==mode and (mode!="cast" or item[2]==cast_id),item[3])
+		button(Rect2(614+(i%4)*162,579+(i/4)*50,154,45),item[0],item[1],item[2],item[1]==mode and (mode not in ["cast","power"] or item[2]==cast_id),item[3])
 	if pages>1:
 		button(Rect2(1100,731,154,24),"More   %d / %d"%[page+1,pages],"next",(page+1)%pages)
 	var info: String=sim.note
 	if mode!="":
 		info="Choose a site for "+sim.types[build_kind].name if mode=="build" else "Choose a destination for "+mode
+	if mode=="power":
+		var aim := "location" if cast_id in sim.Powers.POINT else "unit"
+		info="%s   ·   Choose a %s   ·   Esc or right-click to cancel"%[sim.Powers.title(sim,cast_id),aim]
 	if mode=="cast":
 		var spell: Dictionary=sim.abilities[cast_id]
 		info="%s   ·   %s, %s   ·   Range %d   ·   Esc or right-click to cancel"%[spell.name,Skills.AIMS[spell.aim],Skills.LAYERS[spell.layer],spell.reach]
@@ -1137,11 +1222,15 @@ func actions() -> Array:
 	var unique := {}
 	var producers := {}
 	var id := lead()
-	if id>=0 and not master and not sim.actors[id].data.building and sim.actors[id].type!=35:
+	if id>=0 and not master and (not sim.actors[id].data.building or sim.actors[id].lifted) and sim.actors[id].type!=35:
 		options=[["Move   M","move",-1,""],["Attack   A","attack",-1,""],["Hold   H","hold",-1,""],["Stop   S","stop",-1,""]]
 	if id>=0 and not master and sim.actors[id].team==sim.player:
 		var caster: Dictionary=sim.actors[id]
+		if caster.detached or sim.Powers.blocked(caster):
+			return []
 		sim.Book.actions(sim,caster,options)
+		if sim.powers!=null and caster.data.speed and not caster.data.building and not sim.profiles.has(caster.team):
+			options.append(["Patrol   P","patrol",-1,""])
 		if not caster.passengers.is_empty():
 			options.append(["Unload   U","unload",-1,"Disembark on nearby open ground"])
 		var slots: Array=caster.data.get("slots",[])
@@ -1162,7 +1251,7 @@ func actions() -> Array:
 				hint="Need %d energy"%spell.energy
 			options.append([Skills.KEYS[i]+"   "+spell.name,"cast",skill,hint])
 	for a in sim.actors if master else ([sim.actors[id]] if id>=0 else []):
-		if a.team!=sim.player or a.hp<=0 or a.left or a.disabled:
+		if a.team!=sim.player or a.hp<=0 or a.left or a.disabled or a.lifted or a.detached or a.illusion or sim.Powers.blocked(a):
 			continue
 		if producers.has(a.type):
 			continue

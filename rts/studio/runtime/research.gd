@@ -54,7 +54,7 @@ func research(team: int,id: int,source:=-1) -> bool:
 			return fail("Research already in progress.")
 		if source>=0 and a.id!=source:
 			continue
-		if lab.is_empty() and not a.left and not a.disabled and a.queue.is_empty() and a.research.is_empty():
+		if lab.is_empty() and not a.left and not a.disabled and not a.lifted and not a.detached and not a.illusion and not Powers.blocked(a) and a.queue.is_empty() and a.research.is_empty():
 			lab=a
 	if lab.is_empty():
 		return fail("Need an idle "+types[site].name+".")

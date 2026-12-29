@@ -64,8 +64,8 @@ static func install(sim,db: Dictionary,sections: Dictionary) -> void:
 # ammunition system is still missing. Warn before spending resources on it.
 static func effect_available(slot: int) -> bool:
 	if slot<TECH:
-		return slot not in [36,43]
-	return slot-TECH in [0,5,9,10,11,32]
+		return slot>=0 and slot not in [18,45,46,48,50] and slot<=54
+	return slot-TECH<=34 and slot-TECH not in [26,33]
 
 static func quote(u: Dictionary,team: int,level: int) -> Dictionary:
 	var v := PackedInt32Array([u.pc,level,u.caps[team]])
@@ -110,23 +110,35 @@ static func derive(sim,team: int) -> void:
 	for a in sim.actors:
 		if a.hp>0 and a.team==team and a.type<228:
 			a.data=own[a.type]
+			if a.lifted:
+				a.data=a.data.duplicate()
+				a.data.flying=true
+				a.data.speed=1
+
+const HERO_TYPES := {16:1,21:8,23:5,25:30,51:1,52:46,53:38,54:37,99:1,100:1,104:1}
+
+static func canonical(kind: int) -> int:
+	return HERO_TYPES.get(kind,kind)
+
+static func learned(sim,a: Dictionary,id: int) -> bool:
+	return sim.upgrades.has(id) and (sim.level(a.team,id)>0 or (a.data.get("hero",false) and sim.upgrades[id].caps[a.team]>0))
 
 static func command(sim,a: Dictionary,tech: int) -> bool:
-	if a.hp<=0 or a.left or a.disabled or a.hidden or a.team>=8 or sim.profiles.has(a.team):
+	if a.hp<=0 or a.illusion or sim.Powers.blocked(a) or a.left or a.disabled or a.hidden or a.team>=8 or sim.profiles.has(a.team):
 		return false
 	var id := FIRST+TECH+tech
 	if not sim.upgrades.has(id):
 		return false
 	var active: bool=a.burrowed if tech==11 else a.cloak
 	var v: PackedInt32Array=ClassDB.class_call_static(Native.CLASS,&"tactics",PackedInt32Array(
-		[a.type,tech,sim.level(a.team,id),a.hp,a.energy,sim.upgrades[id].energy,int(active),0,0]))
+		[canonical(a.type),tech,int(learned(sim,a,id)),a.hp,a.energy,sim.upgrades[id].energy,int(active),0,0]))
 	match v[8]:
 		1:
 			a.hp=v[3]
 			a.stim_until=sim.tick+v[7]
 		2:
 			sim.set_order(a,"idle")
-			a.type=v[0]
+			a.type=(25 if v[0]==30 else 23) if a.type in [23,25] else v[0]
 			a.data=sim.type_for(a.team,a.type)
 			a.hp=mini(a.hp,a.data.hp*256)
 			a.wait=maxi(a.wait,24)
@@ -141,17 +153,20 @@ static func command(sim,a: Dictionary,tech: int) -> bool:
 	return true
 
 static func actions(sim,a: Dictionary,menu: Array) -> void:
-	if sim.profiles.has(a.team) or not sim.upgrades.has(FIRST+TECH):
+	if a.illusion or sim.profiles.has(a.team) or not sim.upgrades.has(FIRST+TECH):
 		return
-	var tech: int={0:0,10:0,20:0,32:0,5:5,30:5,8:9,1:10,37:11,38:11,41:11,46:11,50:11,103:11}.get(a.type,-1)
-	if tech<0 or (a.type not in [30,103] and not sim.level(a.team,FIRST+TECH+tech)):
+	if sim.powers!=null:
+		sim.powers.menu(sim,a,menu)
+	var kind := canonical(a.type)
+	var tech: int={0:0,10:0,20:0,32:0,5:5,30:5,8:9,1:10,37:11,38:11,41:11,46:11,50:11,103:11}.get(kind,-1)
+	if tech<0 or not sim.upgrades.has(FIRST+TECH+tech) or (kind not in [30,103] and not learned(sim,a,FIRST+TECH+tech)):
 		return
 	var u: Dictionary=sim.upgrades[FIRST+TECH+tech]
 	var title: String=u.name
 	var hint := ""
 	match tech:
 		0: hint="10 HP"
-		5: title="Unsiege" if a.type==30 else "Siege"
+		5: title="Unsiege" if kind==30 else "Siege"
 		9,10:
 			title="Decloak" if a.cloak else "Cloak"
 			if not a.cloak:

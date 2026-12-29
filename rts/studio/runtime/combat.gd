@@ -99,8 +99,26 @@ func schedule(sim,a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 				"fired":sim.tick,"air":b.data.flying,"power":power,"gun":gun,"art":art,
 				"state":state,"heading":bank.direction(a.facing),"previous":-1,"pierced":{}})
 
+# Both the PC weapons and project abilities use fixed-point damage.
+static func absorb(b: Dictionary,power: int,divisor: int) -> int:
+	if b.status.has("stasis"):
+		return 0
+	if b.illusion:
+		power*=2
+	power+=b.spores.size()*ONE*divisor
+	if b.matrix>0:
+		var used := mini(b.matrix,power/divisor)
+		b.matrix-=used
+		power=0 if used==power/divisor else power-used*divisor
+		if not b.matrix:
+			b.status.erase("matrix")
+	return power
+
 static func apply_damage(sim,b: Dictionary,power: int,kind: int,divisor: int,team:=-1) -> void:
 	if b.hp<=0 or b.invulnerable or power<=0:
+		return
+	power=absorb(b,power,divisor)
+	if power<=0:
 		return
 	var result: PackedInt32Array=ClassDB.class_call_static(CLASS,&"shield_damage",
 		PackedInt32Array([b.hp,b.shield,sim.armor_of(b),b.data.size,kind,power,divisor,b.data.get("plating",0)]))
@@ -166,8 +184,10 @@ func impact(sim,shot: Dictionary,at: Vector2i) -> bool:
 		splash(sim,shot,at)
 	elif sim.live(shot.target):
 		var b: Dictionary=sim.actors[shot.target]
-		if not b.hidden and not b.invulnerable:
+		if not b.hidden and not b.invulnerable and (sim.powers==null or not sim.powers.misses(sim,b,gun)):
 			apply_damage(sim,b,shot.power,gun.kind,[1,3,9][v[BOUNCES]],shot.team)
+			if sim.powers!=null and gun.index==104 and not b.status.has("stasis"):
+				sim.powers.corrosion(sim,shot.team,b.cell)
 			hits+=1
 	return gun.mode==7 and rebound(sim,shot,at)
 
@@ -186,7 +206,7 @@ func step(sim) -> void:
 		v[AIM_X]=aim.x
 		v[AIM_Y]=aim.y
 		v[ALIVE]=int(b.hp>0 and not b.hidden)
-		v[READY]=int(a.hp>0 and a.fired==shot.fired and a.travel_end<=shot.fired and not a.disabled)
+		v[READY]=int(a.hp>0 and a.fired==shot.fired and a.travel_end<=shot.fired and not a.disabled and not sim.Powers.blocked(a) and (sim.powers==null or not sim.powers.under(sim,a,sim.Powers.WEB)))
 		v=ClassDB.class_call_static(CLASS,&"advance",v)
 		shot.values=v
 		if v[PHASE]==DONE:

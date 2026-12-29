@@ -209,7 +209,21 @@ func load_scenario(m,art,race: int) -> void:
 				player=i
 				break
 	if combat!=null:
-		Book.install(self,art.native.research,{} if melee else m.game_sections)
+		var sections: Dictionary={} if melee else m.game_sections
+		if not art.native.research.is_empty():
+			powers=Powers.new(art.play.weapons,sections)
+			for kind in Powers.PAYLOAD:
+				var payload: int=Powers.PAYLOAD[kind]
+				if payload not in training_menu.get(kind,[]):
+					training_menu.get_or_add(kind,[]).append(payload)
+				if payload==14:
+					continue
+				# The host acquires a target. Only its subunits deal damage.
+				types[kind].acquire=8
+				types[kind].ground=Rules.gun(0,256,8 if payload==73 else 60)
+				if payload==73:
+					types[kind].air=types[kind].ground.duplicate()
+		Book.install(self,art.native.research,sections)
 	if m.fog.size()==width*height:
 		for i in seen.size():
 			seen[i]=int((m.fog[i]&(1<<player))==0)
@@ -239,7 +253,7 @@ func load_scenario(m,art,race: int) -> void:
 				continue
 			var a: Dictionary=actors[id]
 			links[raw.decode_u32(pos)]=id
-			if raw.decode_u16(pos+10)&(1<<10):
+			if raw.decode_u16(pos+10)&((1<<10)|(1<<9)):
 				attached_units.append([id,raw.decode_u32(pos+32)])
 			if a.team==player and (first<0 or a.data.worker):
 				first=a.cell
@@ -253,11 +267,18 @@ func load_scenario(m,art,race: int) -> void:
 			a.invulnerable=a.invulnerable or bool(state&16)
 			a.burrowed=bool(state&2)
 			a.cloak=a.cloak or bool(state&3)
+			if powers!=null:
+				Powers.configure(self,a,state,raw.decode_u16(pos+24) if flags&32 else -1)
 	for pair in attached_units:
 		var child: Dictionary=actors[pair[0]]
 		var host: int=links.get(pair[1],-1)
-		if live(host) and actors[host].team==child.team and child.type in Rules.ADDON.get(actors[host].type,[]):
-			child.parent=host
+		if live(host) and actors[host].team==child.team:
+			if child.type==134 and actors[host].type==134 and host!=child.id:
+				child.tunnel=host
+				actors[host].tunnel=child.id
+			elif child.type in Rules.ADDON.get(actors[host].type,[]):
+				child.detached=actors[host].lifted
+				child.parent=-1 if child.detached else host
 	if melee:
 		for team in teams:
 			if profiles.has(team):
@@ -362,7 +383,7 @@ func nearest_builder(team: int,kind: int,at: int) -> int:
 	var best := -1
 	var dist := 2147483647
 	for a in actors:
-		if a.hp<=0 or a.team!=team or not a.data.worker or a.hidden or kind not in buildable(a) or a.order in ["construct","build"]:
+		if a.hp<=0 or a.team!=team or not a.data.worker or a.illusion or Powers.blocked(a) or a.hidden or kind not in buildable(a) or a.order in ["construct","build"]:
 			continue
 		var n := point(at).distance_squared_to(point(a.cell))
 		if n<dist:
@@ -379,15 +400,30 @@ func command(at: int,mode:="context",append:=false) -> void:
 		if not live(uid):
 			continue
 		var a: Dictionary=actors[uid]
-		if a.team!=player or a.left or a.hidden or a.type==Rules.LARVA:
+		if a.team!=player or a.left or a.hidden or a.type==Rules.LARVA or Powers.blocked(a) or a.detached or a.home>=0 or (powers!=null and a.type==13):
+			continue
+		if mode=="patrol":
+			if powers!=null and not a.data.building and a.data.speed and not profiles.has(a.team):
+				set_order(a,"patrol",at,-1,append)
 			continue
 		if mode=="unload":
 			Cargo.unload(self,uid)
 			continue
 		if mode=="context" and id>=0 and id!=uid and combat!=null and actors[id].team==player:
+			if powers!=null and actors[id].type==134 and Powers.tunnel_order(self,a,actors[id],append):
+				continue
+			if powers!=null and actors[id].type==172 and Powers.accepts(self,actors[id],a,Powers.BATTERY):
+				set_order(a,"recharge",at,id,append)
+				continue
+			if powers!=null and a.type in [34,172]:
+				var k := Powers.HEAL if a.type==34 else Powers.BATTERY
+				if Powers.accepts(self,a,actors[id],k) and powers.order(self,uid,k,at,id):
+					continue
 			if Cargo.order(self,uid,id,append) or Cargo.order(self,id,uid,append):
 				continue
-		if a.data.building:
+		if a.data.building and not a.lifted:
+			if mode=="stop" and a.order=="heal":
+				finish(a)
 			if not trainable(a).is_empty():
 				a.rally=-1 if mode=="stop" else at
 			continue
@@ -397,9 +433,12 @@ func command(at: int,mode:="context",append:=false) -> void:
 		if id>=0 and mode!="move":
 			var b: Dictionary=actors[id]
 			if enemy(player,b.team):
+				if mode=="context" and powers!=null and Powers.allows(self,a,Powers.INFEST) and Powers.accepts(self,a,b,Powers.INFEST):
+					powers.order(self,uid,Powers.INFEST,at,id)
+					continue
 				set_order(a,"attack",at,id,append)
 				continue
-			if mode=="context":
+			if mode=="context" and not a.illusion:
 				if a.data.worker and harvestable(a,b):
 					set_order(a,"mine",-1,id,append)
 					continue
@@ -432,12 +471,14 @@ func update_zones() -> void:
 			zones[key].append(a.id)
 
 func detected(team: int,b: Dictionary) -> bool:
-	if not b.cloak:
+	if not Powers.concealed(b):
 		return true
 	if team==player:
 		return detectors[b.cell]!=0
+	if powers!=null and powers.scanned(self,team,b.cell):
+		return true
 	for a in actors:
-		if a.hp>0 and a.team==team and a.data.detector and not a.hidden and not a.left and not a.disabled and distance(a.cell,b)<=a.data.sight:
+		if a.hp>0 and a.team==team and a.data.detector and not a.illusion and not a.status.has("blind") and not Powers.blocked(a) and not a.hidden and not a.left and not a.disabled and distance(a.cell,b)<=a.data.sight:
 			return true
 	return false
 
@@ -449,7 +490,7 @@ func gun_for(a: Dictionary,b: Dictionary) -> Dictionary:
 	return gun
 
 func can_target(a: Dictionary,b: Dictionary) -> bool:
-	return b.hp>0 and not b.hidden and not b.invulnerable and enemy(a.team,b.team) and not gun_for(a,b).is_empty() and detected(a.team,b)
+	return b.hp>0 and not b.hidden and not b.invulnerable and not b.status.has("stasis") and enemy(a.team,b.team) and not gun_for(a,b).is_empty() and detected(a.team,b)
 
 func acquire(a: Dictionary) -> int:
 	var center := point(a.cell)/8
@@ -478,11 +519,20 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	a.repeat_shot=a.aim==b.cell and tick-a.fired<=gun.delay+1 and a.fired>=a.travel_end
 	a.air_shot=b.data.flying
 	a.wait=maxi(1,gun.delay/2) if a.stim_until>tick else gun.delay
+	if a.status.has("ensnared"):
+		a.wait+=a.wait/4
+	if not a.spores.is_empty():
+		a.wait+=maxi(1,a.wait/8)*a.spores.size()
 	a.aim=b.cell
 	a.flash=3
 	a.facing=point(b.cell)-point(a.cell)
 	a.fired=tick
 	a.weapon_fx=gun.get("weapon",-1)
+	if a.illusion:
+		return
+	if powers!=null and a.type in [72,81,82,83]:
+		Powers.deploy(self,a,b)
+		return
 	if combat!=null and gun.has("mode"):
 		a.flash=0
 		combat.schedule(self,a,b,gun)
@@ -508,6 +558,11 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 		remove_actor(a)
 
 func advance(a: Dictionary) -> void:
+	if a.order=="patrol" and a.orders.is_empty() and a.move<=0 and valid(a.patrol_anchor) and valid(a.goal) and a.patrol_anchor!=a.goal:
+		if a.cell==a.goal or (who(a.goal,false)>=0 and point(a.cell).distance_squared_to(point(a.goal))<=2):
+			var end: int=a.goal
+			a.goal=a.patrol_anchor
+			a.patrol_anchor=end
 	if not valid(a.goal) or a.cell==a.goal or a.stuck>14 or (who(a.goal,false)>=0 and point(a.cell).distance_squared_to(point(a.goal))<=2):
 		if a.move<=0:
 			finish(a)
@@ -517,11 +572,13 @@ func advance(a: Dictionary) -> void:
 func fight(a: Dictionary) -> void:
 	if a.burrowed and a.type!=103:
 		return
-	if a.order=="move":
+	if a.order=="move" or (powers!=null and powers.under(self,a,Powers.WEB)):
+		if a.order not in ["move","advance","attack","patrol"]:
+			return
 		advance(a)
 		return
 	if a.data.ground.is_empty() and a.data.air.is_empty():
-		if a.order in ["attack","advance"]:
+		if a.order in ["attack","advance","patrol"]:
 			advance(a)
 		return
 	if not live(a.target) or not can_target(a,actors[a.target]):
@@ -554,18 +611,26 @@ func fight(a: Dictionary) -> void:
 		else:
 			approach(a,b)
 			return
-	if a.order=="advance":
+	if a.order in ["advance","patrol"]:
 		advance(a)
 
 func upkeep(a: Dictionary) -> void:
+	if Powers.blocked(a) or a.detached:
+		return
+	if powers!=null and a.type==13:
+		Powers.mine_tick(self,a)
+		return
+	if a.home>=0:
+		Powers.payload_tick(self,a)
+		return
 	var d: Dictionary=a.data
 	if d.shield and not a.left:
 		a.shield=mini(d.shield*256,a.shield+7)
 	if d.regen and not a.left and a.queue.is_empty():
 		a.hp=mini(d.hp*256,a.hp+4)
-	if combat!=null and a.type<228 and d.has("energy_max") and not a.left and not a.disabled:
+	if combat!=null and not a.illusion and a.type<228 and d.has("energy_max") and not a.left and not a.disabled:
 		var energy: PackedInt32Array=ClassDB.class_call_static(Combat.CLASS,&"recharge",
-			PackedInt32Array([a.energy*256+a.energy_fraction,d.energy_max,a.type,int(a.cloak)]))
+			PackedInt32Array([a.energy*256+a.energy_fraction,d.energy_max,Book.canonical(a.type),int(a.cloak)]))
 		a.energy=energy[0]/256
 		a.energy_fraction=energy[0]%256
 		a.cloak=bool(energy[3])
@@ -586,7 +651,25 @@ func upkeep(a: Dictionary) -> void:
 		return
 	if a.disabled:
 		return
-	if a.type in Rules.HATCHERIES:
+	if a.lifted:
+		if a.order=="land":
+			if a.cell==a.goal:
+				if not Powers.land(self,a,a.goal):
+					finish(a)
+			elif a.stuck>16:
+				finish(a)
+			else:
+				walk(a,a.goal)
+		elif a.order in ["move","advance","attack"]:
+			advance(a)
+		return
+	if powers!=null and ai_enabled and (tick+a.id)%HZ==0 and a.team!=player and cpu.has(a.team):
+		var previous := last_error
+		powers.tactics(self,a)
+		last_error=previous
+	if powers!=null and a.type in [34,172] and not a.illusion and powers.healing(self,a):
+		return
+	if a.type in Rules.HATCHERIES and not a.illusion:
 		hatch(a)
 	if not a.research.is_empty():
 		research_tick(a)
@@ -595,6 +678,10 @@ func upkeep(a: Dictionary) -> void:
 	if a.hp<=0 or a.type==Rules.LARVA:
 		return
 	match a.order:
+		"pc_cast": powers.walk_to_cast(self,a)
+		"recharge": powers.recharge(self,a)
+		"tunnel": Powers.traverse(self,a)
+		"yamato": pass
 		"designate":
 			if valid(a.goal) and point(a.cell).distance_squared_to(point(a.goal))>64:
 				walk(a,a.goal)
@@ -696,7 +783,7 @@ func ai_step(team: int) -> void:
 	var workers := 0
 	var troops := []
 	for a in actors:
-		if a.hp<=0 or a.carrier>=0:
+		if a.hp<=0 or a.carrier>=0 or a.home>=0 or a.illusion or a.lifted or Powers.blocked(a) or (powers!=null and a.type in [13,14]):
 			continue
 		if a.team==team:
 			if a.data.depot and not a.left:
@@ -750,7 +837,7 @@ func check_victory() -> void:
 	var friendly := false
 	var hostile := false
 	for a in actors:
-		if a.hp<=0 or a.team not in participants or (a.type>=215 and a.type<228) or (end_by_buildings and not a.data.building):
+		if a.hp<=0 or a.illusion or a.home>=0 or (powers!=null and a.type==13) or a.team not in participants or (a.type>=215 and a.type<228) or (end_by_buildings and not a.data.building):
 			continue
 		if allied(a.team,player):
 			friendly=true
@@ -770,6 +857,8 @@ func step() -> void:
 		if winner>=0 or campaign_runtime.frozen:
 			return
 	ability_tick()
+	if powers!=null:
+		powers.update(self)
 	if tick%6==1:
 		reveal()
 		update_zones()
@@ -782,6 +871,10 @@ func step() -> void:
 		var a: Dictionary=actors[i]
 		if a.hp<=0 or a.resource or a.team>=8:
 			continue
+		if powers!=null and (a.expires>=0 or not a.status.is_empty()):
+			powers.status_tick(self,a)
+			if a.hp<=0:
+				continue
 		if passive.has(a.team):
 			if passive[a.team]==3 and vision[a.cell] and tick%12==0:
 				for b in actors:

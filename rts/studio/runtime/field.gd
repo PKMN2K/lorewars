@@ -4,6 +4,8 @@ extends RefCounted
 # Presentation events have no effect on orders, collision or damage timing.
 signal effect(object_id: int,state: String,at: int,facing: Vector2i)
 
+const Powers := preload("res://runtime/pc_powers.gd")
+var powers: Powers
 const Rules := preload("res://runtime/rules.gd")
 const Model := preload("res://model.gd")
 const HZ := 24
@@ -126,6 +128,10 @@ func cells(rect: Rect2i) -> PackedInt32Array:
 	return result
 
 func mark(a: Dictionary,add: bool) -> void:
+	if a.lifted:
+		if add or sky[a.cell]==a.id:
+			sky[a.cell]=a.id if add else -1
+		return
 	var plane := sky if a.data.flying else ground
 	for i in cells(footprint(a.type,a.cell)):
 		if add:
@@ -188,7 +194,10 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,"fired":-100000,"weapon_fx":-1,
 		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
-		"warhead":false,"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
+		"status":{},"matrix":0,"spores":[],"parasites":0,"radiator":-1,"aura":false,
+		"storm_until":0,"healed_at":-1,"next_spell":0,"illusion":false,"expires":-1,
+		"pc_cast":-1,"patrol_anchor":-1,"home":-1,"ammo":3 if kind in [2,19] else 0,"wing":[],"docked_hp":[],
+		"lifted":false,"detached":false,"tunnel":-1,"warhead":false,"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
 	actors.append(a)
 	mark(a,true)
@@ -204,7 +213,7 @@ func revealed(a: Dictionary) -> bool:
 		return true
 	if a.resource:
 		return seen[a.cell]!=0
-	return vision[a.cell]!=0 and (not a.cloak or detectors[a.cell]!=0)
+	return vision[a.cell]!=0 and (not Powers.concealed(a) or detectors[a.cell]!=0)
 
 func who(at: int,check_vision:=true) -> int:
 	if valid(at):
@@ -232,6 +241,9 @@ func shares_sight(team: int) -> bool:
 func reveal() -> void:
 	vision.fill(0)
 	detectors.fill(0)
+	if powers!=null:
+		powers.update_fields(self)
+		powers.scan_vision(self)
 	for entry in revealers:
 		if shares_sight(entry[0]):
 			for i in cells(Rect2i(point(entry[1])-Vector2i(5,5),Vector2i(11,11))):
@@ -239,11 +251,11 @@ func reveal() -> void:
 					vision[i]=1
 					seen[i]=1
 	for a in actors:
-		if a.hp<=0 or a.hidden or not shares_sight(a.team):
+		if a.hp<=0 or a.hidden or (not shares_sight(a.team) and not (a.parasites&(1<<player))):
 			continue
 		var center := point(a.cell)
-		var r: int=3 if a.left>0 else a.data.sight
-		var detect: bool=a.data.detector and not a.disabled and not a.left
+		var r: int=1 if a.status.has("blind") else 3 if a.left>0 else a.data.sight
+		var detect: bool=a.data.detector and not a.disabled and not a.left and not a.illusion and not a.status.has("blind") and not Powers.blocked(a)
 		for y in range(maxi(0,center.y-r),mini(height,center.y+r+1)):
 			var dx := floori(sqrt(r*r-(y-center.y)*(y-center.y)))
 			for x in range(maxi(0,center.x-dx),mini(width,center.x+dx+1)):
@@ -258,7 +270,7 @@ func select_box(box: Rect2i,only_type:=-1,append:=false) -> void:
 		selected.clear()
 	var building := -1
 	for a in actors:
-		if a.team!=player or not visible(a) or not box.intersects(footprint(a.type,a.cell)):
+		if a.team!=player or a.home>=0 or (powers!=null and a.type==13) or not visible(a) or not box.intersects(footprint(a.type,a.cell)):
 			continue
 		if only_type>=0 and a.type!=only_type:
 			continue
@@ -325,6 +337,8 @@ func bonus(a: Dictionary,op: int) -> int:
 
 func speed_of(a: Dictionary) -> int:
 	var speed: int=(a.data.speed*3+1)/2 if a.stim_until>tick else a.data.speed
+	if a.status.has("ensnared"):
+		speed=maxi(1,speed/2)
 	return clampi(speed+bonus(a,5)-bonus(a,7),1,32) if a.data.speed else 0
 
 func armor_of(a: Dictionary) -> int:

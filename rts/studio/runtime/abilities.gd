@@ -18,7 +18,7 @@ func cast_error(source: int,id: int) -> String:
 	var a: Dictionary=actors[source]
 	if not abilities.has(id) or id not in a.data.get("slots",[]):
 		return "This unit does not know that ability."
-	if a.hidden or a.disabled or a.left:
+	if a.hidden or a.disabled or a.left or a.illusion or Powers.blocked(a):
 		return "The caster is unavailable."
 	var spell: Dictionary=abilities[id]
 	if spell.unlock>=0 and level(a.team,spell.unlock)==0:
@@ -176,6 +176,7 @@ func hit(b: Dictionary,amount: int,kind: int) -> void:
 	# HP and shields use 1/256 points. Armor is applied to each hit.
 	if b.hp<=0 or b.invulnerable or amount<=0:
 		return
+	amount=Powers.Combat.absorb(b,amount,1)
 	var absorbed := mini(b.shield,amount)
 	b.shield-=absorbed
 	amount-=absorbed

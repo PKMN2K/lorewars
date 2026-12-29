@@ -138,9 +138,10 @@ func start_strike(sim,id: int,cell: int,silo: int) -> void:
 		return
 	var a: Dictionary=sim.actors[id]
 	var b: Dictionary=sim.actors[silo]
-	if a.hidden or a.disabled or a.team!=b.team or not b.warhead:
+	if a.hidden or a.disabled or a.illusion or sim.Powers.blocked(a) or a.team!=b.team or b.detached or not b.warhead:
 		return
 	b.warhead=false
+	sim.recount()
 	sim.set_order(a,"designate",cell)
 	strikes.append({"ghost":id,"team":a.team,"at":cell,"until":-1,"expires":sim.tick+24*60})
 
@@ -148,7 +149,7 @@ func update_strikes(sim) -> void:
 	for i in range(strikes.size()-1,-1,-1):
 		var job: Dictionary=strikes[i]
 		var a: Dictionary=sim.actors[job.ghost]
-		if not sim.live(job.ghost) or a.team!=job.team or a.hidden or a.disabled or a.order!="designate" or a.goal!=job.at:
+		if not sim.live(job.ghost) or a.team!=job.team or a.hidden or a.disabled or sim.Powers.blocked(a) or a.order!="designate" or a.goal!=job.at:
 			strikes.remove_at(i)
 			continue
 		if job.until<0:
@@ -165,15 +166,7 @@ func update_strikes(sim) -> void:
 			continue
 		strikes.remove_at(i)
 		sim.finish(a)
-		for b in sim.actors:
-			if b.hp<=0 or b.hidden or b.resource or b.invulnerable:
-				continue
-			var d: int=roundi(sim.point(job.at).distance_to(sim.point(b.cell))*32)
-			if d>128:
-				continue
-			var scale := 1 if d<=64 else 2 if d<=96 else 4
-			var power := maxi(500,(b.data.hp+b.data.shield)*2/3)
-			Combat.apply_damage(sim,b,power*256,1,scale,job.team)
+		sim.Powers.detonate(sim,job.at,job.team)
 
 func read_text(id: int) -> String:
 	if id<=0 or id>65535 or strings.size()<2+id*2 or id>strings.decode_u16(0):
@@ -237,7 +230,7 @@ func snapshot(sim) -> bool:
 	working.clear()
 	var pos := actors_at
 	for a in sim.actors:
-		if a.hp<=0 or a.type>=228 or a.id in temporary:
+		if a.hp<=0 or a.illusion or a.home>=0 or a.type>=228 or a.id in temporary:
 			continue
 		var military: bool=not a.data.worker and not a.data.building and a.data.speed>0 and (not a.data.ground.is_empty() or not a.data.air.is_empty())
 		state[pos]=a.type
@@ -279,7 +272,7 @@ func snapshot(sim) -> bool:
 		state[GAS+p]=sim.gas[p]
 	return true
 
-func apply_properties(a: Dictionary,slot: int) -> void:
+func apply_properties(sim,a: Dictionary,slot: int) -> void:
 	if slot<1 or slot>64 or slot*20>properties.size():
 		return
 	var offset := 20*(slot-1)
@@ -296,6 +289,8 @@ func apply_properties(a: Dictionary,slot: int) -> void:
 	a.invulnerable=a.invulnerable or bool(flags&16)
 	a.burrowed=bool(flags&2)
 	a.cloak=a.cloak or bool(flags&3)
+	if sim.powers!=null:
+		sim.Powers.configure(sim,a,flags,properties.decode_u16(offset+12) if fields&32 else -1)
 
 func create(sim,team: int,kind: int,cell: int,slot: int,token: int) -> void:
 	if kind==101:
@@ -311,7 +306,7 @@ func create(sim,team: int,kind: int,cell: int,slot: int,token: int) -> void:
 		missed+=1
 		return
 	var a: Dictionary=sim.actors[id]
-	apply_properties(a,slot)
+	apply_properties(sim,a,slot)
 	enroll(sim,a)
 	spawned+=1
 
@@ -397,7 +392,11 @@ func mutate(sim,op: int,id: int,dest: int,mode: int,team: int,amount: int) -> vo
 			a.energy_fraction=0
 		51: a.shield=a.data.shield*256*clampi(amount,0,100)/100
 		52: a.stock=clampi(amount,0,1000000)
-		53: missed+=1
+		53:
+			if sim.powers!=null:
+				sim.Powers.add_hangar(sim,a,amount)
+			else:
+				missed+=1
 
 func produce(sim,p: int,k: int,shortage: int) -> void:
 	if p==sim.player or p in sim.passive or k not in sim.types:
