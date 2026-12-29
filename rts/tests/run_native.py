@@ -28,7 +28,7 @@ def run(binary, test="check_studio.gd", args=(), stdin=None):
         shutil.copytree(binary.parent / "backend", path / "backend")
         subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
                         "--", dest.with_suffix(".pck"), "--test"], check=True)
-        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test in ("check_pc_projects.gd", "check_pc_campaign.gd", "check_pc_portraits.gd", "check_pc_cinema.gd") else 180,
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test in ("check_pc_projects.gd", "check_pc_campaign.gd", "check_pc_portraits.gd", "check_pc_cinema.gd", "check_pc_music.gd") else 180,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout.decode(errors="replace"))
         if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
@@ -46,12 +46,15 @@ if __name__ == "__main__":
                         help="Test two local PC Data ZIPs or source archives")
     parser.add_argument("--first-strike", type=Path,
                         help="Test the damaged StarCraft ISO, Data ZIP or first encrypted part with Maps.zip")
+    parser.add_argument("--pc-music", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
+                        help="Exercise music import, playback and portable projects on both templates")
     parser.add_argument("--pc-cinema", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
                         help="Play original opening and victory cinematics from the two PC discs")
     parser.add_argument("--pc-catalog", type=Path, help="Private build_pc_catalog input directory")
     args = parser.parse_args()
     run(args.binary)
     run(args.binary, "check_runtime.gd")
+    run(args.binary, "check_music.gd")
     run(args.binary, "check_objects.gd")
     run(args.binary, "check_editor.gd")
     run(args.binary, "check_retail.gd")
@@ -74,6 +77,11 @@ if __name__ == "__main__":
         if args.rom:
             paths.append(args.rom.resolve())
         run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())
+    if args.pc_music:
+        player = args.binary.with_name("StarCraft64X" + args.binary.suffix)
+        for role, template in (("editor", args.binary), ("player", player)):
+            for edition, image in zip(("SC", "BW"), args.pc_music):
+                run(template, "check_pc_music.gd", [image.resolve(), edition, role])
     if args.pc_cinema:
         player = args.binary.with_name("StarCraft64X" + args.binary.suffix)
         for role, template in (("editor", args.binary), ("player", player)):

@@ -64,6 +64,7 @@ func outcome(field,op: int) -> void:
 
 func portable(scene,folder: String) -> void:
 	var doc := PC.capture(scene.map,scene.art,scene.race)
+	doc.erase("music") # Exercise the pre-soundtrack LWM1 envelope by itself.
 	var path := folder.path_join("movie-"+str(Time.get_ticks_usec())+".lwpc")
 	check(PC.write(path,doc),"save portable PC project")
 	var restored := PC.read(path)

@@ -3,6 +3,7 @@
 # edits, undo boundaries and the identity of source-specific missions survive.
 extends RefCounted
 
+const Music := preload("res://runtime/music_bank.gd")
 const Movies := preload("res://runtime/movie_bank.gd")
 const Portraits := preload("res://runtime/pc_portraits.gd")
 const Audio := preload("res://runtime/mission_audio.gd")
@@ -42,6 +43,8 @@ static func capture(m: Scenario,art: Atlas,race: int) -> Dictionary:
 		return {}
 	var doc := {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
 		"entry":m.member,"chk":Marshalls.raw_to_base64(m.source),"patch":m.changes(),"art":art.packet}
+	if not m.music.is_empty():
+		doc.music=m.music
 	if not m.films.is_empty():
 		doc.films=m.films
 	if not m.portraits.packet.is_empty():
@@ -70,6 +73,9 @@ static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 	if not Movies.valid(m.member,doc.get("films",{})):
 		return {}
 	m.films=doc.get("films",{})
+	if not Music.valid(m.member,doc.get("music",{})):
+		return {}
+	m.music=doc.get("music",{})
 	if doc.entry[3]=="T" and int(doc.entry[4])!=m.tileset:
 		return {}
 	var art := validated if validated!=null else Atlas.new()
@@ -79,21 +85,17 @@ static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 
 static func read(path: String) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
-	return unpack(Movies.read(file,LIMIT,Movies.MAX_SCENE))
+	return unpack(Music.read(file,LIMIT,Movies.MAX_SCENE))
 
 static func write(path: String,doc: Dictionary) -> bool:
 	if path.get_extension().to_lower()!="lwpc" or doc.is_empty():
 		return false
-	var payload := Movies.encode(doc,LIMIT)
-	if payload.is_empty():
-		return false
 	var temp := path+".tmp-"+str(Time.get_ticks_usec())
-	var file := FileAccess.open(temp,FileAccess.WRITE)
-	if not file:
+	# Validate before writing. Music.write verifies the completed file against
+	# the exact bytes written, so there is no need to load two soundtracks.
+	if unpack(doc).is_empty():
 		return false
-	var ok := file.store_buffer(payload)
-	file.close()
-	if ok and FileAccess.get_file_as_bytes(temp)==payload and not read(temp).is_empty() and DirAccess.rename_absolute(temp,path)==OK:
+	if Music.write(temp,doc,LIMIT) and DirAccess.rename_absolute(temp,path)==OK:
 		return true
 	DirAccess.remove_absolute(temp)
 	return false

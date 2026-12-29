@@ -26,7 +26,7 @@ def build(dist, releases, output):
             changed = []
             for name, p in sorted(files.items()):
                 if p.is_symlink() or name.lower().endswith((".iso", ".zip.001", ".chk", ".n64", ".scx", ".scm",
-                                                          ".smk", ".portraits", ".intro", ".audio", ".audio.ima", ".wav")):
+                                                          ".smk", ".portraits", ".intro", ".audio", ".audio.ima", ".wav", ".pcm")):
                     raise ValueError("Unexpected desktop file " + name)
                 if name in ("StarCraft64X" + ext, "lorewars" + ext):
                     if p.read_bytes() != z.read(original["lorewars" + ext]):

@@ -123,12 +123,15 @@ var build_mode: OptionButton
 var build_note: Label
 var build_source := ""
 var building_rom := false
+var menu_music := Battlefield.Music.new()
+var catalog_music := {}
 var cinema: Battlefield.Cinematic
 var build_name := ""
 var rom_storage := {}
 const BUILD_TARGETS := ["retail","homebrew","expanded"]
 
 func _ready() -> void:
+	add_child(menu_music)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_make_asset_tools()
 	make_lineup()
@@ -230,12 +233,21 @@ func pc_action(id: int) -> void:
 		7: choose("animate")
 		8: preview_cinematic()
 
+func play_menu_music() -> void:
+	if map!=null and PC.is_pc(map.member):
+		menu_music.select(map.member,map.music,"menu")
+	else:
+		menu_music.select(pc_edition,catalog_music,"menu")
+
 func preview_cinematic() -> void:
 	if map==null or map.films.is_empty() or cinema!=null or sim!=null:
 		return
+	menu_music.silence()
 	cinema=Battlefield.Cinematic.new()
 	add_child(cinema)
-	cinema.finished.connect(func(): cinema=null)
+	cinema.finished.connect(func():
+		cinema=null
+		play_menu_music())
 	if not cinema.play(map.member,map.films):
 		report("The original movie could not be opened.",GOLD)
 
@@ -253,7 +265,7 @@ func request_pc_map(options: Dictionary) -> void:
 		pc_request=options
 		start_scan(catalog_rom,options.entry)
 
-func create_pc_map(options: Dictionary,atlas: Atlas) -> void:
+func create_pc_map(options: Dictionary,atlas: Atlas,tracks: Dictionary={}) -> void:
 	if atlas==null or atlas.frames.size()!=228:
 		report("Reopen the selected source with both PC games together for complete artwork.",GOLD)
 		return
@@ -273,6 +285,7 @@ func create_pc_map(options: Dictionary,atlas: Atlas) -> void:
 		if draft.objects.is_empty():
 			report("Could not reuse this catalog on the new field. The previous map is unchanged.",RED)
 			return
+	draft.music=map.music if options.local and map!=null else tracks
 	use_scenario(draft,atlas)
 	dirty=true
 	report("New PC map. F6 adds objects, F8 imports sprites and F11 builds your game.",BRAND)
@@ -492,6 +505,8 @@ func _unlock() -> void:
 	start_scan(path,member)
 
 func clear_source() -> void:
+	menu_music.silence()
+	catalog_music={}
 	pc_request={}
 	pc_edition=""
 	locked_member = ""
@@ -1333,12 +1348,13 @@ func _load_patch(path: String) -> void:
 	else:
 		report("Patch rejected. Check the source map, archive entry and patch data.",RED)
 
-func open_scenario(data: PackedByteArray, display_name: String, entry: String) -> bool:
+func open_scenario(data: PackedByteArray, display_name: String, entry: String, tracks: Dictionary={}) -> bool:
 	var candidate := Scenario.new()
 	var problem := candidate.load_data(data,display_name,entry)
 	if not problem.is_empty():
 		report(problem,RED)
 		return false
+	candidate.music=tracks
 	use_scenario(candidate,null)
 	report("Tile IDs are shown in false color. Right-click to sample, drag to paint.",BRAND)
 	return true
@@ -1348,6 +1364,8 @@ func use_scenario(candidate: Scenario,atlas: Atlas) -> void:
 		export_dialog.editing=-1
 	pc_path=""
 	map = candidate
+	if not standalone:
+		play_menu_music()
 	retail_brush=-1
 	rom_storage = {}
 	overlay_id=-1
@@ -1431,7 +1449,7 @@ func finish_scan(result: Dictionary) -> void:
 		if result.get("order")!="pc" or result.get("entry")!=creation.entry or result.get("tileset")!=int(creation.entry[4]) or not atlas.decode(result.get("art",{})):
 			report("Unable to load this PC tileset. The current map is unchanged.",RED)
 			return
-		create_pc_map(creation,atlas)
+		create_pc_map(creation,atlas,result.get("music",{}))
 		return
 	if (requested_id.contains("-T") or creation.has("refresh")) and map!=null and art!=null and PC.is_pc(map.member):
 		var packet: Dictionary=result.get("art",{})
@@ -1462,10 +1480,13 @@ func finish_scan(result: Dictionary) -> void:
 				map.portraits=portraits
 			if result.has("first_intro"):
 				map.first_intro=result.first_intro
+		if result.has("music"):
+			map.music=result.music
+			play_menu_music()
 		art=upgraded
 		dirty=true
 		rebuild()
-		report("Imported animations, sounds, portraits and available cinematics. Save to keep them.",BRAND)
+		report(result.get("music_note","Imported available animations, portraits, audio and movies. Save to keep them."),GOLD if result.has("music_note") else BRAND)
 		return
 	if requested_id.is_empty():
 		if result.get("maps",[]).is_empty():
@@ -1474,6 +1495,7 @@ func finish_scan(result: Dictionary) -> void:
 		session_key = pending_key
 		pending_key = ""
 		available_maps = result.maps
+		catalog_music=result.get("music",{})
 		pc_edition=result.revision.right(2) if result.get("order")=="pc" else ""
 		picker.title = "Game Assets   /   Choose a scenario" if not session_key.is_empty() else "StarCraft 64   /   Choose a scenario"
 		catalog_rom = requested_rom
@@ -1499,7 +1521,7 @@ func finish_scan(result: Dictionary) -> void:
 		elif not atlas.decode(result.get("art",{})):
 			report("Could not read terrain or sprites. The current draft is unchanged.",RED)
 			return
-		if open_scenario(bytes,display_map(result.map),requested_id):
+		if open_scenario(bytes,display_map(result.map),requested_id,result.get("music",{})):
 			if result.has("first_intro") and PC.valid_intro(map,result.first_intro):
 				map.first_intro=result.first_intro
 			map.films=result.get("films",{})
@@ -1514,7 +1536,9 @@ func finish_scan(result: Dictionary) -> void:
 			art = atlas
 			grids = false
 			rebuild()
-			if result.has("note"):
+			if result.has("music_note"):
+				report(result.music_note,GOLD)
+			elif result.has("note"):
 				report(result.note,GOLD)
 			else:
 				report("Right-click to sample terrain. F5 tests the mission or skirmish. Choose a race for open starting slots.",BRAND)
@@ -1525,6 +1549,7 @@ func display_map(item: Dictionary) -> String:
 	return item.title if not item.title.is_empty() else "Map "+item.id
 
 func _show_catalog() -> void:
+	menu_music.select(pc_edition,catalog_music,"menu")
 	if not standalone:
 		pc_new.visible=pc_edition in ["SC","BW"]
 	catalog_list.clear()
@@ -1581,6 +1606,7 @@ func begin_match(draft: Dictionary,scenario,atlas,picks: Array=[]) -> void:
 	dragging=false
 	drag_camera=false
 	controls.hide()
+	menu_music.silence()
 	battlefield=Battlefield.new()
 	add_child(battlefield)
 	battlefield.restarted.connect(_sync_match)
@@ -1599,6 +1625,7 @@ func _sync_match() -> void:
 func _end_match() -> void:
 	sim=null
 	battlefield=null
+	play_menu_music()
 	controls.show()
 	rebuild()
 	report("Skirmish ended. Your map and statistics are unchanged.",BRAND)
@@ -1625,6 +1652,8 @@ func toggle_test() -> void:
 	begin_match(project if map==null else {},map,art)
 
 func _process(_delta: float) -> void:
+	if not standalone and menu_music.stream!=null and menu_music.stream_paused!=(campaign_dialog.preview!=null):
+		menu_music.stream_paused=campaign_dialog.preview!=null
 	if not standalone and sim==null and not scanning and (not sprite_bank.bindings.is_empty() or (art!=null and art.native!=null)):
 		var prior := int(art_time*24)
 		art_time+=_delta

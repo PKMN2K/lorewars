@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / 'backend'))
 import cartridge
 import pcdisc
 import pcmovies
+import pcmusic
 
 
 def collect(folder, sc, bw, password):
@@ -30,6 +31,15 @@ def collect(folder, sc, bw, password):
             units = pcdisc.tables(fetch)[0]
             by_terrain = defaultdict(list)
             entries = disc.entries()
+            music = folder / "music"
+            music.mkdir(exist_ok=True)
+            for name in pcmusic.tracks(key):
+                if key == "SC" and name in pcmusic.RECOVER:
+                    continue  # Shared with the expansion, included below.
+                samples = pcmusic.recording(key, name, disc.read)
+                if samples is None:
+                    raise ValueError("Incomplete soundtrack " + key + "-" + name)
+                (music / (key + "-" + name + ".pcm")).write_bytes(samples)
             films = folder / "movies"
             films.mkdir(exist_ok=True)
             for uid, route in pcmovies.INDEX["routes"].items():

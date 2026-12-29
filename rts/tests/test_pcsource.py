@@ -36,6 +36,36 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), b"old")
 
 
+class SoundtrackSourceTests(unittest.TestCase):
+    def test_music_companion_is_optional_and_loaded_on_demand(self):
+        def unpack(path, key, destination, password):
+            destination.write_bytes(key.encode())
+            if key == "BW" and damaged:
+                raise ValueError("Incomplete expansion")
+
+        def request(command, iso, member, describe, **options):
+            self.assertTrue(options["music"])
+            other = iso.with_name("BW.iso")
+            self.assertFalse(other.exists())
+            if member == "SC-C0431":
+                options["load_expansion"]()
+            return {"companion": other.exists()}
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(pcsource, "unpack", side_effect=unpack) as read, \
+                patch.object(pcsource.pcdisc, "request", side_effect=request):
+            path = Path(folder) / "source-01.zip.001"
+            path.with_name("source-02.zip.001").touch()
+            damaged = False
+            menu = pcsource.request("assets", path, None, b"test", None, music=True)
+            self.assertFalse(menu["companion"])
+            self.assertEqual(read.call_count, 1)
+            for damaged in (False, True):
+                result = pcsource.request("scenario", path, "SC-C0431", b"test", None, music=True)
+                self.assertEqual(result["companion"], not damaged)
+                self.assertEqual(result["revision"], "pc-source-v1-SC")
+
+
 class VolumeTests(unittest.TestCase):
     @patch.object(pcsource, "STEP", 5)
     def test_current_and_previous_archives_cannot_mix_parts(self):

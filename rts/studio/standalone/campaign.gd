@@ -2,6 +2,7 @@
 # Campaign routes live alongside map snapshots. A checkpoint is always the
 # state BEFORE a mission, so a restart cannot double-apply research or rewards.
 extends RefCounted
+const Music := preload("res://runtime/music_bank.gd")
 const Movies := preload("res://runtime/movie_bank.gd")
 const Model := preload("res://model.gd")
 const LIMIT := 16
@@ -109,16 +110,8 @@ static func remap(routes: Array,order: Array) -> Array:
 	return result
 
 static func write_checked(path: String,data: Dictionary,limit: int) -> bool:
-	var payload := Movies.encode(data,limit) if data.has("projects") else JSON.stringify(data).to_utf8_buffer()
-	if payload.is_empty() or (not data.has("projects") and payload.size()>limit):
-		return false
 	var tmp := path+".tmp-"+str(Time.get_ticks_usec())
-	var out := FileAccess.open(tmp,FileAccess.WRITE)
-	if not out:
-		return false
-	var ok := out.store_buffer(payload)
-	out.close()
-	if ok and FileAccess.get_file_as_bytes(tmp)==payload and DirAccess.rename_absolute(tmp,path)==OK:
+	if Music.write(tmp,data,limit) and DirAccess.rename_absolute(tmp,path)==OK:
 		return true
 	DirAccess.remove_absolute(tmp)
 	return false
@@ -126,7 +119,7 @@ static func write_checked(path: String,data: Dictionary,limit: int) -> bool:
 static func read(path: String,limit: int) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
 	if limit==MAX_FILE:
-		return Movies.read(file,limit,Movies.MAX_BANK)
+		return Music.read(file,limit,Movies.MAX_BANK)
 	if not file or file.get_length()>limit:
 		return {}
 	var parser := JSON.new()

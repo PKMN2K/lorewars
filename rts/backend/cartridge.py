@@ -177,7 +177,7 @@ def read_map(fetch, member, key):
     return dict(map=info, payload=graphics.encoded(data), art=graphics.render(fetch, info["tileset"]))
 
 
-def request(command, path, member=None, password=None, *, cache=None, cinema=False):
+def request(command, path, member=None, password=None, *, cache=None, cinema=False, music=False):
     if command == "scenario" and Path(path).suffix.lower() == ".iso":
         import pcfirst
         if member != pcfirst.MEMBER:
@@ -185,14 +185,14 @@ def request(command, path, member=None, password=None, *, cache=None, cinema=Fal
         command = "read"
     if command in ("catalog", "read") and Path(path).suffix.lower() == ".iso":
         import pcdisc
-        return pcdisc.request(command, Path(path), member, describe, password=password, cache=cache, cinema=cinema)
+        return pcdisc.request(command, Path(path), member, describe, password=password, cache=cache, cinema=cinema, music=music)
     if command == "download":
         assets.download(path)
         return dict(revision=rom_info.NTSC_U_SHA1, installed=True)
     if command in ("assets", "scenario") and Path(path).suffix.lower() in (".001", ".zip"):
         import pcsource
         if pcsource.which(Path(path)) or Path(path).suffix == ".001":
-            return pcsource.request(command, Path(path), member, password, describe, cache, cinema=cinema)
+            return pcsource.request(command, Path(path), member, password, describe, cache, cinema=cinema, music=music)
         import pcassets
         return pcassets.request(command, Path(path), member, password, describe, cache)
     if command in ("assets", "scenario"):
@@ -225,6 +225,7 @@ def main():
     ap.add_argument("rom", type=Path)
     ap.add_argument("member", nargs="?")
     ap.add_argument("--cache", type=Path, help="Optional Game Assets folder for PC recovery")
+    ap.add_argument("--music", action="store_true", help="Include verified stereo PC music")
     ap.add_argument("--cinema", action="store_true", help="Attach verified campaign movies in a binary response")
     ap.add_argument("--output", type=Path)
     ap.add_argument("--patch", type=Path, help="Saved .lwpatch, otherwise one JSON line on stdin")
@@ -247,7 +248,7 @@ def main():
                 raise ValueError("Invalid or oversized build request.")
             result = rombuild.build(args.rom, args.member, json.loads(line), args.output, args.target)
         else:
-            result = request(args.command, args.rom, args.member, password, cache=args.cache, cinema=args.cinema)
+            result = request(args.command, args.rom, args.member, password, cache=args.cache, cinema=args.cinema, music=args.music)
     except rom_info.RomError:
         result = {"error": "Unsupported cartridge. A matching StarCraft 64 USA dump is required."}
     except OSError:
@@ -255,6 +256,9 @@ def main():
                   else "Could not read the selected file."}
     except (ValueError, struct.error, IndexError, KeyError, bolt_audit.AuditError) as error:
         result = {"error": str(error)}
+    if args.music and "music" in result:
+        import pcmusic
+        pcmusic.write_bank(sys.stdout.buffer, result.pop("music"))
     if args.cinema:
         import pcmovies
         pcmovies.write_response(sys.stdout.buffer, result)

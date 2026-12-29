@@ -144,10 +144,14 @@ static func decode(raw: PackedByteArray,limit: int) -> Dictionary:
 	return doc
 
 static func read(file: FileAccess,limit: int,extra: int) -> Dictionary:
-	if not file or file.get_length()>limit+extra+8:
+	if not file:
 		return {}
-	if file.get_length()>limit:
+	var offset := file.get_position()
+	var remaining := file.get_length()-offset
+	if remaining<1 or remaining>limit+extra+8:
+		return {}
+	if remaining>limit:
 		if file.get_32()!=MAGIC or file.get_32()>limit:
 			return {}
-		file.seek(0)
-	return decode(file.get_buffer(file.get_length()),limit)
+		file.seek(offset)
+	return decode(file.get_buffer(remaining),limit)

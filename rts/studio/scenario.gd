@@ -31,6 +31,7 @@ var title := ""
 var member := ""
 var portraits := preload("res://runtime/pc_portraits.gd").new()
 var films := {}
+var music := {}
 var first_intro := ""
 var audio_packet := {}
 var audio_streams := {}
@@ -109,6 +110,7 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 	objects = Catalog.empty()
 	portraits.install({})
 	films={}
+	music={}
 	first_intro=""
 	audio_packet={}
 	audio_streams={}

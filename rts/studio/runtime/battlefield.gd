@@ -34,6 +34,9 @@ var dialogue: Array[AudioStreamPlayer]=[]
 var spoken := {}
 var speech_elapsed := 0.0
 var tutorial_action := Callable()
+const Music := preload("res://runtime/music.gd")
+var music := Music.new()
+var music_side := 1
 const Cinematic := preload("res://runtime/cinematic.gd")
 var movie: Cinematic
 var skip_opening := false
@@ -74,6 +77,8 @@ var mark_age := 0.0
 var camera_fraction := Vector2.ZERO
 
 func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
+	if music.get_parent()==null:
+		add_child(music)
 	assignments=picks.duplicate()
 	source=p.duplicate(true)
 	scenario=m
@@ -88,7 +93,17 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
 func can_play_movie() -> bool:
 	return scenario!=null and (not scenario.films.is_empty() or Cinematic.Bank.bundled(scenario.member))
 
+func start_music() -> void:
+	if scenario==null or movie!=null or not active:
+		music.silence()
+		return
+	var mode := "briefing" if intro.active else "battle"
+	if sim.winner>=0:
+		mode="victory" if sim.winner==sim.player else "defeat"
+	music.select(scenario.member,scenario.music,mode,music_side)
+
 func show_movie(opening: bool) -> void:
+	music.silence()
 	stop_dialogue()
 	for voice in voices:
 		voice.stop()
@@ -106,6 +121,7 @@ func movie_done(sender: Cinematic,opening: bool) -> void:
 	movie=null
 	if opening and active:
 		intro.restart(self)
+	start_music()
 	queue_redraw()
 
 func cancel_movie() -> void:
@@ -116,8 +132,11 @@ func cancel_movie() -> void:
 
 func restart(first:=false) -> void:
 	cancel_movie()
+	music.silence()
 	victory_shown=false
 	sim=Battle.new(source,scenario,art,race,assignments,carry)
+	if scenario!=null:
+		music_side=Music.side_for(sim,scenario,race)
 	for voice in voices:
 		voice.stop()
 	if sim.combat!=null:
@@ -151,11 +170,13 @@ func restart(first:=false) -> void:
 		show_movie(true)
 	else:
 		intro.restart(self)
+		start_music()
 	restarted.emit()
 	queue_redraw()
 
 func leave() -> void:
 	active=false
+	music.silence()
 	cancel_movie()
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	departed.emit()
@@ -248,6 +269,7 @@ func _process(dt: float) -> void:
 		if not paused:
 			intro.advance(self,dt)
 		process_dialogue()
+		music.mix(paused,not dialogue.is_empty() and dialogue[0].playing,dt)
 		queue_redraw()
 		return
 	if not paused and sim.winner<0:
@@ -260,7 +282,10 @@ func _process(dt: float) -> void:
 		if can_play_movie() and Cinematic.Bank.route(scenario.member).when=="victory":
 			show_movie(false)
 			return
+	if sim.winner>=0 and music.phase=="battle":
+		start_music()
 	process_dialogue(dt)
+	music.mix(paused,not dialogue.is_empty() and dialogue[0].playing,dt)
 	if sim.campaign_runtime!=null and sim.campaign_runtime.focus>=0:
 		center(sim.campaign_runtime.focus)
 		sim.campaign_runtime.focus=-1

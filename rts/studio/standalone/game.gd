@@ -39,6 +39,7 @@ var credits := AcceptDialog.new()
 var cinema_button: Button
 var theater: MenuButton
 var scenes := []
+var menu_music := Battlefield.Music.new()
 var cinema: Battlefield.Cinematic
 var opened_terran := false
 var start: Button
@@ -95,6 +96,7 @@ func _ready() -> void:
 		get_window().title=data.title
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	accent=Bundle.PALETTE[int(data.theme)]
+	add_child(menu_music)
 	add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button("Credits",Rect2(975,46,115,40),credits.popup_centered.bind(Vector2i(900,540)))
@@ -197,9 +199,10 @@ func select_map(index: int) -> void:
 				cinema_button.tooltip_text=Bundle.PC.Movies.route(pc.map.member).title
 			var sim := Battlefield.Battle.new({},pc.map,pc.art,pc_race)
 			var sides: PackedByteArray=pc.map.game_sections.get("SIDE",PackedByteArray())
-			pc_meta={"player":sim.player,"melee":sim.melee,"teams":sim.participants.size(),
+			pc_meta={"player":sim.player,"side":Battlefield.Music.side_for(sim,pc.map,pc_race),"melee":sim.melee,"teams":sim.participants.size(),
 				"mission":sim.mission!=null or (sim.campaign_runtime!=null and sim.campaign_runtime.scripted),"open":sim.melee and (sides.size()!=12 or sides[sim.player]>=3)}
 			pc_overview=make_overview()
+	play_menu_music()
 	var doc := lineup_doc()
 	picks=doc.get("assignments",[]).duplicate()
 	sprites.load_book(doc)
@@ -273,14 +276,22 @@ func watch_cinematic() -> void:
 	if not pc.is_empty() and cinema_button.visible:
 		play_cinematic(pc.map.member,pc.map.films)
 
+func play_menu_music() -> void:
+	if pc.is_empty() or game!=null or cinema!=null or verifying:
+		menu_music.silence()
+	else:
+		menu_music.select(pc.map.member,pc.map.music,"menu")
+
 func play_cinematic(entry: String,assets: Dictionary) -> void:
 	if game!=null or cinema!=null:
 		return
+	menu_music.silence()
 	menu.hide()
 	cinema=Battlefield.Cinematic.new()
 	add_child(cinema)
 	cinema.finished.connect(func():
 		cinema=null
+		play_menu_music()
 		menu.show()
 		queue_redraw())
 	if not cinema.play(entry,assets):
@@ -290,6 +301,7 @@ func start_match() -> void:
 	if project.is_empty() or game!=null or cinema!=null:
 		return
 	issue=""
+	menu_music.silence()
 	menu.hide()
 	game=Battlefield.new()
 	game.game_title=data.title
@@ -332,6 +344,7 @@ func return_to_menu() -> void:
 		var route: int=battle.campaign_runtime.follow_up(data.maps,selected)
 		if route>=0:
 			select_map(route)
+	play_menu_music()
 	menu.show()
 	queue_redraw()
 
@@ -699,6 +712,7 @@ func setup_campaign() -> void:
 	button("New campaign",Rect2(800,46,162,40),reset.popup_centered)
 	briefing.ok_button_text="Deploy"
 	briefing.confirmed.connect(start_match)
+	briefing.canceled.connect(play_menu_music)
 	briefing_text.custom_minimum_size=Vector2(700,370)
 	briefing_text.add_theme_font_size_override("normal_font_size",18)
 	briefing_text.add_theme_constant_override("line_separation",6)
@@ -755,6 +769,8 @@ func request_start() -> void:
 	if selected!=progress.current or progress.complete:
 		briefing_text.add_text("\n\nReplay    /    Your checkpoint will stay unchanged.")
 	briefing_text.scroll_to_line(0)
+	if not pc.is_empty():
+		menu_music.select(pc.map.member,pc.map.music,"briefing",pc_meta.side)
 	briefing.popup_centered()
 
 func resolve(sim) -> void:

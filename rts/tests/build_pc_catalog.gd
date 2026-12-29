@@ -97,8 +97,16 @@ func build(folder: String,template: String,output: String) -> String:
 			if FileAccess.get_sha256(src)!=PC.Movies.index().clips[clip].sha256:
 				return "Missing or changed campaign movie "+clip
 			movies[clip]=src
+	var music := {}
+	directory=folder.path_join("music")
+	if DirAccess.dir_exists_absolute(directory):
+		for id in PC.Music.index():
+			var src := directory.path_join(id+".pcm")
+			if FileAccess.get_sha256(src)!=PC.Music.index()[id].sha256:
+				return "Missing or changed music "+id
+			music[id]=src
 	var pck := folder.path_join("catalog.pck")
-	error=Export.make_pack(pck,{"info":info,"data":records,"atlases":atlases,"movie_paths":movies})
+	error=Export.make_pack(pck,{"info":info,"data":records,"atlases":atlases,"movie_paths":movies,"music_paths":music})
 	records.clear()
 	atlases.clear()
 	var stage := folder.path_join("catalog.tmp")

@@ -38,11 +38,15 @@ The PC combat update adds firing and hit timing, missile graphics and
 weapon sounds. The game writes its bundled C++ library to the user data
 folder on first use. Briefings and in-game transmissions play
 the original animated PC portraits with their voices and subtitles.
-Open an ISO or Source Files archive to include the campaign movies.
+Open an ISO or Source Files archive to include the original PC music
+and movies. Keep both sources together so the four damaged StarCraft
+Zerg tracks can use the corresponding Brood War recordings.
+Ctrl+M toggles music in menus, briefings and matches. Ctrl+J plays or
+skips Radio Free Zerg when available in Brood War menus and matches.
 Use PC project > Preview cinematic or F5 to test your mission.
-Save the .lwpc project after import to keep its movies and portraits.
+Save the .lwpc project after import to keep its music, movies and portraits.
 During a movie, Space pauses, R replays and Esc skips the sequence.
-Data ZIPs and patches omit movie files.
+Data ZIPs and patches omit music and movie files.
 Press Space to pause, Right Arrow for the next line, R to replay and
 Enter to start the mission. Press O during play to see objectives.
 Campaign maps can now run their triggers, unit orders and enemy town

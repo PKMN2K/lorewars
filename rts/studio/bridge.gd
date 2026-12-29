@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 extends RefCounted
 
+const Music := preload("res://runtime/music_bank.gd")
 const Movies := preload("res://runtime/movie_bank.gd")
 const Cart := preload("res://cartridge.gd")
 # Up to 24 MiB mono PCM and 2 MiB of portraits before base64, plus the normal map/atlas budget.
@@ -50,6 +51,9 @@ static func run(rom: String, member: String, script: String, password := "", dow
 	var cinema := action in ["read","scenario"] and not Movies.route(member).is_empty()
 	if cinema:
 		args.append("--cinema")
+	var music := action in ["catalog","assets","read","scenario"] and rom.get_extension().to_lower() in ["iso","001","zip"]
+	if music:
+		args.append("--music")
 	var max_output := MAX_RESPONSE+(Movies.MAX_SCENE+8 if cinema else 0)
 	var interpreters := ["python3"]
 	if OS.get_name()=="Windows":
@@ -70,6 +74,17 @@ static func run(rom: String, member: String, script: String, password := "", dow
 		elif not download and not password.is_empty():
 			pipe.store_buffer((password+"\n").to_utf8_buffer())
 		var output := PackedByteArray()
+		var tracks := {}
+		if music:
+			output=Music.take(pipe,4)
+			if output.size()==4 and output.decode_u32(0)==Music.MAGIC:
+				tracks=Music.read_bank(pipe,true)
+				output.clear()
+				if tracks.is_empty():
+					pipe.close()
+					child.stderr.close()
+					OS.kill(child.pid)
+					return {"error":"Music transfer was incomplete or damaged."}
 		while output.size() <= max_output:
 			var chunk := pipe.get_buffer(65536)
 			if chunk.is_empty():
@@ -91,6 +106,13 @@ static func run(rom: String, member: String, script: String, password := "", dow
 			return packet
 		if not packet is Dictionary:
 			continue
+		packet.erase("music")
+		if not tracks.is_empty():
+			var revision: String=packet.get("revision","")
+			for id in tracks:
+				if not Music.allowed(revision.right(2),id):
+					return {"error":"The soundtrack does not match this disc."}
+			packet.music=tracks
 		if action in ["read","catalog","scenario"] and rom.get_extension().to_lower()=="iso":
 			if packet.get("order")=="pc" and packet.get("revision") in ["pc-iso-v1-SC","pc-iso-v1-BW"]:
 				return packet

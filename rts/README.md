@@ -42,6 +42,12 @@ Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show o
 
 Briefings play before the match clock starts. Press **Space** to pause or resume, **Right Arrow** to jump to the next line and **R** to replay. Click **Start mission** or press **Enter** or **Esc** to start immediately. **Back** returns to the map or menu. In the full PC catalog, **Skip tutorial** takes you from the Terran tutorial directly to the first Terran mission.
 
+**PC music** starts in the scenario picker after opening an original ISO or a full **Source Files** archive. The standalone catalog plays the selected game's title track. Each mission uses the player's briefing theme, cycles the three race tracks during combat, and plays the victory or defeat cue once. In skirmishes, an open slot follows your chosen race. The score gets quieter during speech and stops during movies.
+
+- Press **Ctrl+M** to mute or restore music for this session. Speech, sound effects and cinematic audio stay on. **Ctrl+J** plays or skips *Radio Free Zerg* in a Brood War menu or match when that recording is available.
+- Keep both full sources together. The supported StarCraft disc has four damaged Zerg files. LoreWars uses the Brood War copies for the ready room, the second and third battle tracks, and victory. Without the companion disc, the other music and gameplay remain available.
+- To add music to an older PC project, use **PC project → Import animations and sounds…** with the matching ISO or full source archive and save again. Compact Data ZIPs lack these recordings. Music adds about 90–130 MiB to a campaign map and up to 341 MiB to a skirmish. A game or campaign stores shared tracks once. Keep exports containing disc assets private.
+
 **Campaign cinematics** play directly from the original PC files with stereo sound. Choose **PC ISO** or open the matching **Source Files** archive. Boot Camp and Wasteland share the StarCraft opening. Escape from Aiur starts with the Brood War opening. The 15 campaign scenes play after the corresponding victories, including the ten location cards where present. Restart goes straight to the briefing. A defeat never plays the victory scene.
 
 - In the editor, choose **PC project → Preview cinematic** on a mission with a movie. **F5** tests its in-game timing.

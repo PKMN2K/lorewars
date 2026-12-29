@@ -55,12 +55,12 @@ def identify(path):
     raise ValueError("Unsupported PC disc revision. Select one of the original supported ISO images.")
 
 
-def companion(bw_path):
-    for path in bw_path.parent.iterdir():
-        if path.suffix.lower() != ".iso" or path == bw_path or path.is_symlink():
+def companion(image, key="SC"):
+    for path in image.parent.iterdir():
+        if path.suffix.lower() != ".iso" or path == image or path.is_symlink():
             continue
         try:
-            if path.stat().st_size == DISCS["SC"][2] and identify(path) == "SC":
+            if path.stat().st_size == DISCS[key][2] and identify(path) == key:
                 return path
         except (OSError, ValueError):
             continue
@@ -353,7 +353,7 @@ def scenario(disc, item, folder, uid, describe, source, cache, password, catalog
         return pcfirst.recover(source, cache, password, catalog, describe)
 
 
-def request(command, path, member, describe, *, source=None, cache=None, password=None, cinema=False):
+def request(command, path, member, describe, *, source=None, cache=None, password=None, cinema=False, music=False, load_expansion=None):
     key = identify(path)
     result = dict(order="pc", revision="pc-iso-v1-" + key, game=DISCS[key][0])
     if command == "read" and not member:
@@ -361,10 +361,29 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
     with tempfile.TemporaryDirectory(prefix="lorewars-") as temp, ExitStack() as stack:
         folder = Path(temp)
         disc = stack.enter_context(Archive(path))
+
+        def attach_music(chk=None):
+            if not music:
+                return
+            import pcmusic
+            menu = command == "catalog"
+            race = pcmusic.campaign_race(chk) if chk and "-C" in member else None
+            other = None
+            if key == "SC" and not menu and race in ("zerg", None):
+                if load_expansion:
+                    load_expansion()
+                expansion = companion(path, "BW")
+                if expansion:
+                    other = stack.enter_context(Archive(expansion, False)).read
+                else:
+                    result["music_note"] = "Keep both discs together for the four damaged Zerg recordings."
+            result["music"] = pcmusic.collect(key, disc.read, other, race=race, menu=menu)
+
         era = tileset_id(key, member)
         if command == "read" and era is not None:
             base = companion(path) if key == "BW" else None
             result.update(tileset=era, entry=member)
+            attach_music()
             return attach_art(result, key, era, layers(stack, folder, disc, key, base), bool(base), "ISO images")
         entries = disc.entries()
         maps, errors = [], []
@@ -385,6 +404,7 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
                 maps.append(info)
                 continue
             result.update(map=info, payload=gfx.encoded(data))
+            attach_music(data)
             if "-C" in uid:
                 result.update(campaign_media(data, item, entries, disc.read))
                 if cinema:
@@ -399,6 +419,7 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
                               bool(base), "ISO images", data)
         if command == "read":
             raise ValueError("This map ID does not belong to the selected disc.")
+        attach_music()
         result.update(maps=maps, resources=len(entries), skipped=len(errors), unreadable=errors)
         if errors == [pcfirst.ORIGINAL.path]:
             result["note"] = pcfirst.MISSING

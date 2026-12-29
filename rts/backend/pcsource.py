@@ -103,7 +103,7 @@ def unpack(path, key, destination, password):
         raise ValueError("Could not unlock the source ZIP. Check the password and parts.") from exc
 
 
-def request(command, path, member, password, describe, cache=None, *, cinema=False):
+def request(command, path, member, password, describe, cache=None, *, cinema=False, music=False):
     key = which(path)
     if not key or not password:
         raise ValueError("Select source-01.zip.001 or source-02.zip.001 and enter the password.")
@@ -111,14 +111,27 @@ def request(command, path, member, password, describe, cache=None, *, cinema=Fal
         folder = Path(tmp)
         iso = folder / (key + ".iso")
         unpack(path, key, iso, password)
-        if key == "BW" and command == "scenario":
+
+        def unpack_companion(companion):
             for suffix in (".001", ""):
-                other = path.with_name(DISCS["SC"]["archive"] + suffix)
+                other = path.with_name(DISCS[companion]["archive"] + suffix)
                 if other.is_file() and not other.is_symlink():
-                    unpack(other, "SC", folder / "SC.iso", password)
+                    unpack(other, companion, folder / (companion + ".iso"), password)
                     break
+
+        def recover_music():
+            # An unavailable expansion must not block an otherwise playable
+            # StarCraft map. Only Zerg and open slot maps need this archive.
+            try:
+                unpack_companion("BW")
+            except (ValueError, OSError):
+                (folder / "BW.iso").unlink(missing_ok=True)
+
+        if key == "BW" and command == "scenario":
+            unpack_companion("SC")
         result = pcdisc.request("read" if command == "scenario" else "catalog", iso, member, describe,
-                                source=path, cache=cache, password=password, cinema=cinema)
+                                source=path, cache=cache, password=password, cinema=cinema, music=music,
+                                load_expansion=recover_music)
         result["revision"] = "pc-source-v1-" + key
         if "note" in result and key == "BW":
             result["note"] = "Keep both source ZIP sets together for shared artwork."

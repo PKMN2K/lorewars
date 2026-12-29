@@ -17,7 +17,7 @@ const CORE := ["standalone/pc_map.gd","scenario.gd","retail.gd","chk_layout.gd",
 	"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","runtime/first_strike.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","harvest_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
-	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/transport.gd","runtime/battlefield.gd"]
+	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/music_bank.gd","runtime/music.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/transport.gd","runtime/battlefield.gd"]
 const MAGIC := 0x43504447 # Godot's self-contained PCK trailer.
 const CHUNK := 1024*1024
 
@@ -112,6 +112,7 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 	var atlases := []
 	var shared := {}
 	var films := {}
+	var music := {}
 	for project in projects:
 		var doc := {}
 		var meta := {}
@@ -152,6 +153,9 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 		normalized.append(doc)
 		var record := doc.duplicate()
 		record.erase("art")
+		if record.has("music"):
+			music.merge(record.music)
+			record.erase("music")
 		if record.has("films"):
 			films.merge(record.films)
 			record.erase("films")
@@ -173,7 +177,7 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 		info.campaign=routes
 	if not atlases.is_empty():
 		info.format=3
-	return {"info":info,"data":data,"bytes":total,"atlases":atlases,"projects":normalized,"films":films}
+	return {"info":info,"data":data,"bytes":total,"atlases":atlases,"projects":normalized,"films":films,"music":music}
 
 static func notice_path(leaf: String) -> String:
 	var embedded := "res://notices/"+leaf
@@ -199,6 +203,14 @@ static func make_pack(path: String,bundle: Dictionary) -> String:
 	var files := {"res://project.godot":config.encode_to_text().to_utf8_buffer(),
 		"res://.godot/global_script_class_cache.cfg":"list=[]\n".to_utf8_buffer(),
 		Bundle.MANIFEST:JSON.stringify(bundle.info).to_utf8_buffer()}
+	files[PC.Music.INDEX]=FileAccess.get_file_as_bytes(PC.Music.index_path())
+	for id in bundle.get("music",{}):
+		if not PC.Music.fits(id,bundle.music[id]):
+			return "Invalid music recording."
+		files[PC.Music.path(id)]=bundle.music[id]
+	for id in bundle.get("music_paths",{}):
+		if not PC.Music.index().has(id) or pack.add_file(PC.Music.path(id),bundle.music_paths[id])!=OK:
+			return "Could not include soundtrack recording "+id+"."
 	files[Movies.INDEX]=FileAccess.get_file_as_bytes(Movies.index_path())
 	for clip in bundle.get("films",{}):
 		files[Movies.path(clip)]=bundle.films[clip]

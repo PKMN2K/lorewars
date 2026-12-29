@@ -125,6 +125,7 @@ func input(field,e: InputEvent) -> void:
 			active=false
 			field.paused=false
 			field.clock=0.0
+			field.start_music()
 			field.buttons.clear()
 		"pause": field.paused=not field.paused
 		"next":
@@ -133,6 +134,7 @@ func input(field,e: InputEvent) -> void:
 		"replay":
 			field.paused=false
 			restart(field)
+			field.start_music()
 	field.get_viewport().set_input_as_handled()
 	field.queue_redraw()
 
