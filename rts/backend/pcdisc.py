@@ -353,7 +353,7 @@ def scenario(disc, item, folder, uid, describe, source, cache, password, catalog
         return pcfirst.recover(source, cache, password, catalog, describe)
 
 
-def request(command, path, member, describe, *, source=None, cache=None, password=None):
+def request(command, path, member, describe, *, source=None, cache=None, password=None, cinema=False):
     key = identify(path)
     result = dict(order="pc", revision="pc-iso-v1-" + key, game=DISCS[key][0])
     if command == "read" and not member:
@@ -387,6 +387,11 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
             result.update(map=info, payload=gfx.encoded(data))
             if "-C" in uid:
                 result.update(campaign_media(data, item, entries, disc.read))
+                if cinema:
+                    import pcmovies
+                    films = pcmovies.collect(uid, disc.read)
+                    if films:
+                        result["films"] = films
             if info.get("layout_source"):
                 result["note"] = pcfirst.NOTE
             base = companion(path) if key == "BW" else None

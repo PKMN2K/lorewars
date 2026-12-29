@@ -43,6 +43,8 @@ func rebuild() -> void:
 			put_button("Play project again",713,432,230,toggle_test)
 		if map!=null:
 			put_button("Replay",713,432,113,toggle_test)
+			if not map.films.is_empty():
+				put_button("Watch cinematic",713,488,259,preview_cinematic)
 			put_button("Play patch",834,432,138,func(): choose("patch"))
 		if not available_maps.is_empty():
 			put_button("Choose map",980,432,166,_show_catalog)
@@ -86,5 +88,5 @@ func _draw() -> void:
 	txt("Workers gather nearby resources automatically.",104,456,15,MUTED)
 	txt("PLAYING A SKIRMISH",82,540,14,BRAND)
 	txt("Drag to select. Right-click to move, gather or attack. Press B to build and Space to pause.",82,578,17,WHITE,1120)
-	txt("Use local game data for terrain, sprites and unit statistics. Campaign scripts and objectives are inactive.",82,609,16,MUTED,1120)
+	txt("Open a PC campaign map to play its briefing, scripted events and available cinematics.",82,609,16,MUTED,1120)
 	txt(notice,82,676,15,GOLD if scanning else hint_color,926)

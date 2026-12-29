@@ -32,8 +32,19 @@ struct Portrait {
 		int escape[3]={0,0,0};
 		int lookup(Bits &b) const {
 			int i=0;
-			while (nodes[i]<0) i=b.take(1) ? -nodes[i] : i+1;
-			return nodes[i];
+			// A cinema packet can carry a saved tree from a previous call.
+			// Never follow unchecked indices from caller-owned storage.
+			for (int depth=0;depth<=32 && i>=0 && i<used;++depth) {
+				int v=nodes[i];
+				if (v>=0) {
+					if (v<=REPEAT+2) return v;
+					break;
+				}
+				if (v<=-used || -v<=i) break;
+				i=b.take(1) ? -v : i+1;
+			}
+			b.left=-1;
+			return 0;
 		}
 		int next(Bits &b) {
 			int v=lookup(b);
@@ -74,7 +85,7 @@ struct Portrait {
 				if (b.take(1)) {
 					if (!pair[k].branch(b,512,0,nullptr)) return false;
 					b.take(1);
-				} else pair[k].nodes[0]=0;
+				} else pair[k].nodes[pair[k].used++]=0;
 			}
 			for (int k=0;k<3;++k) escape[k]=b.take(16);
 			if (!branch(b,limit,0,pair)) return false;
@@ -112,21 +123,21 @@ struct Portrait {
 		return color==256;
 	}
 
-	static bool picture(Bits &bits,Tree *tables,uint8_t *plane) {
+	static bool picture(Bits &bits,Tree *tables,uint8_t *plane,int width=WIDTH,int height=HEIGHT) {
 		for (int t=0;t<4;++t) for (int i=0;i<3;++i) tables[t].history[i]=0;
 		int tile=0;
-		constexpr int blocks=PIXELS/16;
+		const int blocks=width*height/16;
 		while (tile<blocks && bits.left>=0) {
 			int token=tables[3].next(bits), code=(token>>2)&63;
 			int count=code<59 ? code+1 : 128<<(code-59);
 			if (count>blocks-tile) return false;
 			for (int j=0;j<count;++j,++tile) {
-				auto *at=plane+4*(tile%(WIDTH/4))+4*WIDTH*(tile/(WIDTH/4));
+				auto *at=plane+4*(tile%(width/4))+4*width*(tile/(width/4));
 				switch (token&3) {
 					case 0: {
 						int colors=tables[1].next(bits), mask=tables[0].next(bits);
 						for (int y=0;y<4;++y) for (int x=0;x<4;++x) {
-							at[y*WIDTH+x]=uint8_t(colors>>((mask&1)*8));
+							at[y*width+x]=uint8_t(colors>>((mask&1)*8));
 							mask>>=1;
 						}
 						break;
@@ -134,14 +145,14 @@ struct Portrait {
 					case 1:
 						for (int y=0;y<4;++y) for (int x=2;x>=0;x-=2) {
 							int pair=tables[2].next(bits);
-							at[y*WIDTH+x]=uint8_t(pair);
-							at[y*WIDTH+x+1]=uint8_t(pair>>8);
+							at[y*width+x]=uint8_t(pair);
+							at[y*width+x+1]=uint8_t(pair>>8);
 						}
 						break;
 					case 2: break; // Reuse the preceding frame's indices.
 					case 3:
 						for (int y=0;y<4;++y) for (int x=0;x<4;++x)
-							at[y*WIDTH+x]=uint8_t(token>>8);
+							at[y*width+x]=uint8_t(token>>8);
 						break;
 				}
 			}

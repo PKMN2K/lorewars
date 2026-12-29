@@ -2,6 +2,7 @@
 # Desktop export. Only these scripts and validated project data enter the game.
 extends RefCounted
 
+const Movies := preload("res://runtime/movie_bank.gd")
 const Bundle := preload("res://standalone/bundle.gd")
 const PC := Bundle.PC
 const Model := preload("res://model.gd")
@@ -16,7 +17,7 @@ const CORE := ["standalone/pc_map.gd","scenario.gd","retail.gd","chk_layout.gd",
 	"standalone/campaign.gd","standalone/game.tscn","standalone/game.gd","standalone/bundle.gd",
 	"project_features.gd","trigger_defs.gd","runtime/mission.gd","runtime/first_strike.gd","model.gd","catalog.gd","match.gd","sprites.gd","ability_defs.gd","harvest_defs.gd","race_extensions.gd","faction_kit.gd","faction_defs.gd","faction_picker.gd",
 	"runtime/abilities.gd","runtime/factions.gd","runtime/field.gd","runtime/rules.gd",
-	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/pc_research.gd","runtime/transport.gd","runtime/battlefield.gd"]
+	"runtime/economy.gd","runtime/research.gd","runtime/briefing_panel.gd","runtime/mission_audio.gd","runtime/pc_portraits.gd","runtime/movie_bank.gd","runtime/cinematic.gd","runtime/pc_research.gd","runtime/transport.gd","runtime/battlefield.gd"]
 const MAGIC := 0x43504447 # Godot's self-contained PCK trailer.
 const CHUNK := 1024*1024
 
@@ -110,6 +111,7 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 	var normalized := []
 	var atlases := []
 	var shared := {}
+	var films := {}
 	for project in projects:
 		var doc := {}
 		var meta := {}
@@ -150,6 +152,9 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 		normalized.append(doc)
 		var record := doc.duplicate()
 		record.erase("art")
+		if record.has("films"):
+			films.merge(record.films)
+			record.erase("films")
 		var bytes := JSON.stringify(record).to_utf8_buffer()
 		total+=bytes.size()
 		if bytes.size()>(PC.LIMIT if meta.has("atlas") else Model.Catalog.LIMIT) or total>Bundle.MAX_BYTES:
@@ -168,7 +173,7 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 		info.campaign=routes
 	if not atlases.is_empty():
 		info.format=3
-	return {"info":info,"data":data,"bytes":total,"atlases":atlases,"projects":normalized}
+	return {"info":info,"data":data,"bytes":total,"atlases":atlases,"projects":normalized,"films":films}
 
 static func notice_path(leaf: String) -> String:
 	var embedded := "res://notices/"+leaf
@@ -194,6 +199,12 @@ static func make_pack(path: String,bundle: Dictionary) -> String:
 	var files := {"res://project.godot":config.encode_to_text().to_utf8_buffer(),
 		"res://.godot/global_script_class_cache.cfg":"list=[]\n".to_utf8_buffer(),
 		Bundle.MANIFEST:JSON.stringify(bundle.info).to_utf8_buffer()}
+	files[Movies.INDEX]=FileAccess.get_file_as_bytes(Movies.index_path())
+	for clip in bundle.get("films",{}):
+		files[Movies.path(clip)]=bundle.films[clip]
+	for clip in bundle.get("movie_paths",{}):
+		if pack.add_file(Movies.path(clip),bundle.movie_paths[clip])!=OK:
+			return "Could not include campaign movie "+clip+"."
 	for entry in CORE:
 		var src: String="res://"+entry
 		if not FileAccess.file_exists(src):

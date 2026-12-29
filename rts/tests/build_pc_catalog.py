@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 import cartridge
 import pcdisc
+import pcmovies
 
 
 def collect(folder, sc, bw, password):
@@ -29,6 +30,16 @@ def collect(folder, sc, bw, password):
             units = pcdisc.tables(fetch)[0]
             by_terrain = defaultdict(list)
             entries = disc.entries()
+            films = folder / "movies"
+            films.mkdir(exist_ok=True)
+            for uid, route in pcmovies.INDEX["routes"].items():
+                if not uid.startswith(key) or (films / (route["clips"][-1] + ".smk")).is_file():
+                    continue
+                clips = pcmovies.collect(uid, disc.read)
+                if not clips:
+                    raise ValueError("Incomplete campaign movie for " + uid)
+                for name, raw in clips.items():
+                    (films / (name + ".smk")).write_bytes(raw)
             for uid, item in pcdisc.candidates(entries, key):
                 chk, info = pcdisc.scenario(disc, item, scratch, uid, cartridge.describe,
                                             source, None, password, False)

@@ -3,6 +3,7 @@
 # edits, undo boundaries and the identity of source-specific missions survive.
 extends RefCounted
 
+const Movies := preload("res://runtime/movie_bank.gd")
 const Portraits := preload("res://runtime/pc_portraits.gd")
 const Audio := preload("res://runtime/mission_audio.gd")
 const Scenario := preload("res://scenario.gd")
@@ -41,6 +42,8 @@ static func capture(m: Scenario,art: Atlas,race: int) -> Dictionary:
 		return {}
 	var doc := {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
 		"entry":m.member,"chk":Marshalls.raw_to_base64(m.source),"patch":m.changes(),"art":art.packet}
+	if not m.films.is_empty():
+		doc.films=m.films
 	if not m.portraits.packet.is_empty():
 		doc.portraits=m.portraits.packet
 	if not m.first_intro.is_empty():
@@ -64,6 +67,9 @@ static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 	if not valid_intro(m,doc.get("first_intro","")):
 		return {}
 	m.first_intro=doc.get("first_intro","")
+	if not Movies.valid(m.member,doc.get("films",{})):
+		return {}
+	m.films=doc.get("films",{})
 	if doc.entry[3]=="T" and int(doc.entry[4])!=m.tileset:
 		return {}
 	var art := validated if validated!=null else Atlas.new()
@@ -73,15 +79,13 @@ static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 
 static func read(path: String) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
-	if not file or file.get_length()>LIMIT:
-		return {}
-	return unpack(JSON.parse_string(file.get_as_text()))
+	return unpack(Movies.read(file,LIMIT,Movies.MAX_SCENE))
 
 static func write(path: String,doc: Dictionary) -> bool:
 	if path.get_extension().to_lower()!="lwpc" or doc.is_empty():
 		return false
-	var payload := JSON.stringify(doc).to_utf8_buffer()
-	if payload.size()>LIMIT:
+	var payload := Movies.encode(doc,LIMIT)
+	if payload.is_empty():
 		return false
 	var temp := path+".tmp-"+str(Time.get_ticks_usec())
 	var file := FileAccess.open(temp,FileAccess.WRITE)

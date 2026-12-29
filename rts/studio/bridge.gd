@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 extends RefCounted
 
+const Movies := preload("res://runtime/movie_bank.gd")
 const Cart := preload("res://cartridge.gd")
 # Up to 24 MiB mono PCM and 2 MiB of portraits before base64, plus the normal map/atlas budget.
 const MAX_RESPONSE := (18 + 32 + 3) * 1024 * 1024
@@ -46,6 +47,10 @@ static func run(rom: String, member: String, script: String, password := "", dow
 		args.append_array(["--cache",local_assets()])
 	if action=="build":
 		args.append_array(["--target",build.target,"--output",build.path])
+	var cinema := action in ["read","scenario"] and not Movies.route(member).is_empty()
+	if cinema:
+		args.append("--cinema")
+	var max_output := MAX_RESPONSE+(Movies.MAX_SCENE+8 if cinema else 0)
 	var interpreters := ["python3"]
 	if OS.get_name()=="Windows":
 		var embedded := script.get_base_dir().path_join("python/python.exe")
@@ -65,21 +70,23 @@ static func run(rom: String, member: String, script: String, password := "", dow
 		elif not download and not password.is_empty():
 			pipe.store_buffer((password+"\n").to_utf8_buffer())
 		var output := PackedByteArray()
-		while output.size() <= MAX_RESPONSE:
+		while output.size() <= max_output:
 			var chunk := pipe.get_buffer(65536)
 			if chunk.is_empty():
 				break
 			output.append_array(chunk)
 		pipe.close()
 		child.stderr.close()
-		if output.size() > MAX_RESPONSE:
+		if output.size() > max_output:
 			OS.kill(child.pid)
 			return {"error":"Reader output exceeded the editor limit."}
 		while OS.is_process_running(child.pid):
 			OS.delay_msec(5)
 		if output.is_empty():
 			continue
-		var packet = JSON.parse_string(output.get_string_from_utf8())
+		var packet = Movies.decode(output,MAX_RESPONSE) if cinema else JSON.parse_string(output.get_string_from_utf8())
+		if cinema and packet.is_empty():
+			return {"error":"The campaign media was incomplete or did not match the mission."}
 		if packet is Dictionary and packet.has("error"):
 			return packet
 		if not packet is Dictionary:

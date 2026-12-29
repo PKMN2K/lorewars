@@ -103,7 +103,7 @@ def unpack(path, key, destination, password):
         raise ValueError("Could not unlock the source ZIP. Check the password and parts.") from exc
 
 
-def request(command, path, member, password, describe, cache=None):
+def request(command, path, member, password, describe, cache=None, *, cinema=False):
     key = which(path)
     if not key or not password:
         raise ValueError("Select source-01.zip.001 or source-02.zip.001 and enter the password.")
@@ -118,7 +118,7 @@ def request(command, path, member, password, describe, cache=None):
                     unpack(other, "SC", folder / "SC.iso", password)
                     break
         result = pcdisc.request("read" if command == "scenario" else "catalog", iso, member, describe,
-                                source=path, cache=cache, password=password)
+                                source=path, cache=cache, password=password, cinema=cinema)
         result["revision"] = "pc-source-v1-" + key
         if "note" in result and key == "BW":
             result["note"] = "Keep both source ZIP sets together for shared artwork."

@@ -1,0 +1,304 @@
+{
+  "routes": {
+    "SC-C0409": {
+      "title": "StarCraft",
+      "when": "opening",
+      "clips": [
+        "starintr"
+      ]
+    },
+    "SC-C0194": {
+      "title": "StarCraft",
+      "when": "opening",
+      "clips": [
+        "starintr"
+      ]
+    },
+    "SC-C0203": {
+      "title": "Wasteland Patrol",
+      "when": "victory",
+      "clips": [
+        "preterran_1",
+        "terran1"
+      ]
+    },
+    "SC-C0260": {
+      "title": "The Downing of Norad II",
+      "when": "victory",
+      "clips": [
+        "preterran_2",
+        "terran2"
+      ]
+    },
+    "SC-C0340": {
+      "title": "Open Rebellion",
+      "when": "victory",
+      "clips": [
+        "preterran_3",
+        "terran3"
+      ]
+    },
+    "SC-C0394": {
+      "title": "The Inauguration",
+      "when": "victory",
+      "clips": [
+        "preterran_4",
+        "terran4"
+      ]
+    },
+    "SC-C0458": {
+      "title": "The Dream",
+      "when": "victory",
+      "clips": [
+        "zerg1"
+      ]
+    },
+    "SC-C0487": {
+      "title": "Battle on the Amerigo",
+      "when": "victory",
+      "clips": [
+        "prezerg_2",
+        "zerg2"
+      ]
+    },
+    "SC-C0533": {
+      "title": "The Warp",
+      "when": "victory",
+      "clips": [
+        "prezerg_3",
+        "zerg3"
+      ]
+    },
+    "SC-C0554": {
+      "title": "The Invasion of Aiur",
+      "when": "victory",
+      "clips": [
+        "prezerg_4",
+        "zerg4"
+      ]
+    },
+    "SC-C0074": {
+      "title": "The Fall of Fenix",
+      "when": "victory",
+      "clips": [
+        "preprotoss_1",
+        "protoss1"
+      ]
+    },
+    "SC-C0103": {
+      "title": "The Ambush",
+      "when": "victory",
+      "clips": [
+        "preprotoss_2",
+        "protoss2"
+      ]
+    },
+    "SC-C0136": {
+      "title": "The Return to Aiur",
+      "when": "victory",
+      "clips": [
+        "preprotoss_3",
+        "protoss3"
+      ]
+    },
+    "SC-C0176": {
+      "title": "The Death of the Overmind",
+      "when": "victory",
+      "clips": [
+        "protoss4"
+      ]
+    },
+    "BW-C0030": {
+      "title": "Brood War",
+      "when": "opening",
+      "clips": [
+        "starxintr"
+      ]
+    },
+    "BW-C0176": {
+      "title": "Fury of the Xel'Naga",
+      "when": "victory",
+      "clips": [
+        "xprotoss"
+      ]
+    },
+    "BW-C0439": {
+      "title": "UED Victory Report",
+      "when": "victory",
+      "clips": [
+        "xterran"
+      ]
+    },
+    "BW-C0769": {
+      "title": "The Ascension",
+      "when": "victory",
+      "clips": [
+        "xzerg"
+      ]
+    }
+  },
+  "clips": {
+    "starintr": {
+      "bytes": 37242560,
+      "frames": 2082,
+      "width": 320,
+      "sha256": "091d187b28fbdd877a3c6a3185579d119d37867b31649c2fed63e17307a900e8"
+    },
+    "preterran_1": {
+      "bytes": 61572,
+      "frames": 95,
+      "width": 640,
+      "sha256": "1c39c0fa5240835f4826219470f7e48f54c4b1eb6b4a180cb0bd57fa505d7ac8"
+    },
+    "terran1": {
+      "bytes": 20317884,
+      "frames": 1180,
+      "width": 320,
+      "sha256": "7d8055db4bc0af8c4127d670c708432706ff4fa9997413fa7760e82c3ef9339e"
+    },
+    "preterran_2": {
+      "bytes": 67308,
+      "frames": 97,
+      "width": 640,
+      "sha256": "65d0669627b5a2aaf7394a5148cd6ec86883b4e10373c0283387f91e7ba5c672"
+    },
+    "terran2": {
+      "bytes": 8851868,
+      "frames": 508,
+      "width": 320,
+      "sha256": "7682adc9ab89f9159211c2f140b2b4b0b3b99daaf520dcad0b387c50e97a8c22"
+    },
+    "preterran_3": {
+      "bytes": 134272,
+      "frames": 117,
+      "width": 640,
+      "sha256": "b21c1cd2e1153d45d50b88beb34ad5fa38bd9e7b64fc0afd88f42e9b0b04ea0a"
+    },
+    "terran3": {
+      "bytes": 13426320,
+      "frames": 787,
+      "width": 320,
+      "sha256": "3137c1c86b675a57a43c8e0807e832ad83e98324d3ab9ac8b712762300dbd470"
+    },
+    "preterran_4": {
+      "bytes": 101032,
+      "frames": 107,
+      "width": 640,
+      "sha256": "2557c0de1a2e43265894d36634c40776e89363d8a62b0e7a4476ca0ba8bdb6e0"
+    },
+    "terran4": {
+      "bytes": 43678536,
+      "frames": 2185,
+      "width": 320,
+      "sha256": "0e224bd26b0d4ebf72f4457799e8251be8238ceba557f7b7dbb0f3c0c9c6ab83"
+    },
+    "zerg1": {
+      "bytes": 14069892,
+      "frames": 742,
+      "width": 320,
+      "sha256": "44c0a3250927b57f0f4e23243a1ac82d12f817c23b6c049b3e34f96b785cdafb"
+    },
+    "prezerg_2": {
+      "bytes": 107024,
+      "frames": 109,
+      "width": 640,
+      "sha256": "b8af653f58c004df00c70697fc5640df18fcb6ec0d544d0cf065470759f62d63"
+    },
+    "zerg2": {
+      "bytes": 72641424,
+      "frames": 3657,
+      "width": 320,
+      "sha256": "8e9fbf92e49bdeebbd9a61d127c7d124a280133c2b072d466e20748131a1df73"
+    },
+    "prezerg_3": {
+      "bytes": 54032,
+      "frames": 93,
+      "width": 640,
+      "sha256": "c9bf6157e4e274eb39783e24c3be9f950b59d558d74ed1e67a6989b54a66793b"
+    },
+    "zerg3": {
+      "bytes": 8769936,
+      "frames": 503,
+      "width": 320,
+      "sha256": "5cc6925eecda9b45d20e4ef87f606111e260d2cde120700ee6cc1469cc0c603c"
+    },
+    "prezerg_4": {
+      "bytes": 44036,
+      "frames": 90,
+      "width": 640,
+      "sha256": "902486d2ff8d5860e999edbb4a9e12e02fcc459efebfb18b01a056d590dd5d83"
+    },
+    "zerg4": {
+      "bytes": 24117292,
+      "frames": 1359,
+      "width": 320,
+      "sha256": "02b010f2d7a2a50eb504526c71103932d6e2b82486ef781820509200307e8bc2"
+    },
+    "preprotoss_1": {
+      "bytes": 69136,
+      "frames": 96,
+      "width": 640,
+      "sha256": "b4dded1ffa19da021053bf1b8e052cc5492f9fcbbe5489f881c252e04da96bec"
+    },
+    "protoss1": {
+      "bytes": 14547104,
+      "frames": 784,
+      "width": 320,
+      "sha256": "1ee13b708e9aa8122b166dbff02069606e3dc4d3f9c97db2a905837d90df409f"
+    },
+    "preprotoss_2": {
+      "bytes": 101284,
+      "frames": 107,
+      "width": 640,
+      "sha256": "fc40bbb1a7a817bb82d75da27ca657cf3410bafe9ea5332b3e3cda84ac677d08"
+    },
+    "protoss2": {
+      "bytes": 37790356,
+      "frames": 1987,
+      "width": 320,
+      "sha256": "87d7023cd41fe175f74875c1795ed38819710c36f07d4e7f9563d0ff01f184aa"
+    },
+    "preprotoss_3": {
+      "bytes": 44044,
+      "frames": 90,
+      "width": 640,
+      "sha256": "e14197932bdf9b31c1d3dd7874fb2ac3573d049e6d0192c094b2c34537527368"
+    },
+    "protoss3": {
+      "bytes": 7971380,
+      "frames": 462,
+      "width": 320,
+      "sha256": "88cf41a4e4fc878f925c808d0a92a13521ae3ecc69ab18f92c02204095f7252d"
+    },
+    "protoss4": {
+      "bytes": 34421160,
+      "frames": 1698,
+      "width": 320,
+      "sha256": "b050023a8571ce3288f7cab6b0cecb5a5ddef76bd6637a78420e059a93c5dae3"
+    },
+    "starxintr": {
+      "bytes": 78616500,
+      "frames": 3428,
+      "width": 320,
+      "sha256": "0363c0345f9c719144ce334a04a5c3844036784f50bb6bab80ee365ec673e4a4"
+    },
+    "xprotoss": {
+      "bytes": 75338400,
+      "frames": 3048,
+      "width": 320,
+      "sha256": "85827c68994273d6a21fcde24575b783dacf445bd1a9d72d780d505b5d0b488d"
+    },
+    "xterran": {
+      "bytes": 54083732,
+      "frames": 2154,
+      "width": 320,
+      "sha256": "1bbc0da9b5e8545909697e4ac4c3c7f04549b95b5f50e8e7d6ebdb0e719082aa"
+    },
+    "xzerg": {
+      "bytes": 56341504,
+      "frames": 2475,
+      "width": 320,
+      "sha256": "a85cc09e4fbaab359fb9228eb1030aeeba7741125724c0654971bad5f723eb93"
+    }
+  }
+}

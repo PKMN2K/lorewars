@@ -38,7 +38,11 @@ The PC combat update adds firing and hit timing, missile graphics and
 weapon sounds. The game writes its bundled C++ library to the user data
 folder on first use. Briefings and in-game transmissions play
 the original animated PC portraits with their voices and subtitles.
-Save the .lwpc project after import to keep the portrait clips.
+Open an ISO or Source Files archive to include the campaign movies.
+Use PC project > Preview cinematic or F5 to test your mission.
+Save the .lwpc project after import to keep its movies and portraits.
+During a movie, Space pauses, R replays and Esc skips the sequence.
+Data ZIPs and patches omit movie files.
 Press Space to pause, Right Arrow for the next line, R to replay and
 Enter to start the mission. Press O during play to see objectives.
 Campaign maps can now run their triggers, unit orders and enemy town

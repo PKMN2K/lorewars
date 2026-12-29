@@ -89,8 +89,16 @@ func build(folder: String,template: String,output: String) -> String:
 			return "The catalog exceeds the player limit."
 		records.append(raw)
 		info.maps.append({"name":row.name,"bytes":raw.size(),"sha256":Bundle.digest(raw),"atlas":ids[key],"group":group})
+	var movies := {}
+	var directory := folder.path_join("movies")
+	if DirAccess.dir_exists_absolute(directory):
+		for clip in PC.Movies.index().clips:
+			var src := directory.path_join(clip+".smk")
+			if FileAccess.get_sha256(src)!=PC.Movies.index().clips[clip].sha256:
+				return "Missing or changed campaign movie "+clip
+			movies[clip]=src
 	var pck := folder.path_join("catalog.pck")
-	error=Export.make_pack(pck,{"info":info,"data":records,"atlases":atlases})
+	error=Export.make_pack(pck,{"info":info,"data":records,"atlases":atlases,"movie_paths":movies})
 	records.clear()
 	atlases.clear()
 	var stage := folder.path_join("catalog.tmp")

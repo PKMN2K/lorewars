@@ -123,6 +123,7 @@ var build_mode: OptionButton
 var build_note: Label
 var build_source := ""
 var building_rom := false
+var cinema: Battlefield.Cinematic
 var build_name := ""
 var rom_storage := {}
 const BUILD_TARGETS := ["retail","homebrew","expanded"]
@@ -139,6 +140,7 @@ func _ready() -> void:
 		add_child(pc_options)
 		pc_options.add_item("New map with these assets…",0)
 		pc_options.add_item("Import animations and sounds…",7)
+		pc_options.add_item("Preview cinematic",8)
 		pc_options.add_item("Save project as…",1)
 		pc_options.add_item("Save patch…",2)
 		pc_options.add_item("Campaign Editor    Ctrl+F11",3)
@@ -226,8 +228,19 @@ func pc_action(id: int) -> void:
 		5: _reveal_forge()
 		6: _reload_forge()
 		7: choose("animate")
+		8: preview_cinematic()
+
+func preview_cinematic() -> void:
+	if map==null or map.films.is_empty() or cinema!=null or sim!=null:
+		return
+	cinema=Battlefield.Cinematic.new()
+	add_child(cinema)
+	cinema.finished.connect(func(): cinema=null)
+	if not cinema.play(map.member,map.films):
+		report("The original movie could not be opened.",GOLD)
 
 func show_pc_options() -> void:
+	pc_options.set_item_disabled(pc_options.get_item_index(8),map.films.is_empty())
 	for id in [4,5,6]:
 		pc_options.set_item_disabled(pc_options.get_item_index(id),Catalog.has_content(map.objects) if id==4 else forge.working_file.is_empty())
 	pc_options.position=Vector2i(22,333)
@@ -1251,7 +1264,7 @@ func _file_chosen(path: String) -> void:
 		"open": confirm(load_file.bind(path))
 
 func _drop(paths: PackedStringArray) -> void:
-	if paths.is_empty() or (pc_builder!=null and (pc_builder.visible or pc_options.visible)) or (campaign_dialog!=null and (campaign_dialog.visible or campaign_dialog.preview!=null)) or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
+	if paths.is_empty() or cinema!=null or (pc_builder!=null and (pc_builder.visible or pc_options.visible)) or (campaign_dialog!=null and (campaign_dialog.visible or campaign_dialog.preview!=null)) or (trigger_dialog!=null and trigger_dialog.visible) or (export_dialog!=null and export_dialog.visible) or lineup.visible or (faction_dialog!=null and faction_dialog.visible) or (sprite_dialog!=null and sprite_dialog.visible) or (object_dialog!=null and object_dialog.visible) or (retail_dialog!=null and retail_dialog.visible) or scanning or (build_dialog!=null and build_dialog.visible) or sim!=null or dialog.visible or picker.visible or guard.visible or unlock.visible or tiles_dialog.visible:
 		return
 	if paths[0].get_file().to_lower() in ["starcraft-data.zip","broodwar-data.zip","source-01.zip","source-02.zip","source-01.zip.001","source-02.zip.001"]:
 		_pc_file(paths[0])
@@ -1443,6 +1456,8 @@ func finish_scan(result: Dictionary) -> void:
 				if clips.size()!=audio.size() or not PC.Audio.install(map,clips):
 					report("Mission audio could not be imported. No changes made.",RED)
 					return
+			if result.has("films"):
+				map.films=result.films
 			if not portraits.packet.is_empty():
 				map.portraits=portraits
 			if result.has("first_intro"):
@@ -1450,7 +1465,7 @@ func finish_scan(result: Dictionary) -> void:
 		art=upgraded
 		dirty=true
 		rebuild()
-		report("Imported animations, effects, sounds and available portraits. Save to keep them.",BRAND)
+		report("Imported animations, sounds, portraits and available cinematics. Save to keep them.",BRAND)
 		return
 	if requested_id.is_empty():
 		if result.get("maps",[]).is_empty():
@@ -1487,6 +1502,7 @@ func finish_scan(result: Dictionary) -> void:
 		if open_scenario(bytes,display_map(result.map),requested_id):
 			if result.has("first_intro") and PC.valid_intro(map,result.first_intro):
 				map.first_intro=result.first_intro
+			map.films=result.get("films",{})
 			if not map.portraits.install(result.get("portraits",{})):
 				result.note="Campaign portraits unavailable. Using unit artwork."
 			if result.has("mission_sounds"):
@@ -1618,7 +1634,7 @@ func _process(_delta: float) -> void:
 		finish_scan(worker.wait_to_finish())
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if standalone or pc_builder.visible or pc_options.visible or campaign_dialog.visible or campaign_dialog.preview!=null or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
+	if cinema!=null or standalone or pc_builder.visible or pc_options.visible or campaign_dialog.visible or campaign_dialog.preview!=null or trigger_dialog.visible or export_dialog.visible or lineup.visible or faction_dialog.visible or object_dialog.visible or sprite_dialog.visible or retail_dialog.visible or build_dialog.visible or not event is InputEventKey or not event.pressed or event.echo or scanning or unlock.visible or tiles_dialog.visible or picker.visible or guard.visible or dialog.visible:
 		return
 	if event.keycode == KEY_F5:
 		toggle_test()

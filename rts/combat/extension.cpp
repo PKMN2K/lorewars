@@ -2,7 +2,7 @@
 // Godot 4.8 x64 C ABI. The extension has no C++ runtime dependencies.
 #include "gdextension_interface.h"
 #include "campaign.h"
-#include "portrait.h"
+#include "cinema.h"
 
 namespace {
 GDExtensionInterfaceGetProcAddress resolve;
@@ -50,6 +50,7 @@ Operation operations[] = {
 	{"briefing", lw::Briefing::COUNT, lw::Briefing::run},
 	{"campaign", -1, nullptr},
 	{"portrait", -2, nullptr},
+	{"cinema", -3, nullptr},
 };
 
 void call(void *data, GDExtensionClassInstancePtr, const GDExtensionConstVariantPtr *args,
@@ -66,7 +67,14 @@ void call(void *data, GDExtensionClassInstancePtr, const GDExtensionConstVariant
 	unpack(array, const_cast<void *>(args[0]));
 	int64_t size = 0;
 	size_of(array, nullptr, &size, 0);
-	if (op.count == -2) {
+	if (op.count == -3) {
+		if (size>=lw::Cinema::INPUT && size<=lw::Cinema::INPUT+lw::Cinema::MAX_PACKET/4 &&
+				lw::Cinema::decode(elements(array,0),size))
+			pack(out,array);
+		else
+			nil(out);
+		error->error = GDEXTENSION_CALL_OK;
+	} else if (op.count == -2) {
 		if (size>=lw::Portrait::HEADER && lw::Portrait::decode(elements(array,0),size))
 			pack(out,array);
 		else

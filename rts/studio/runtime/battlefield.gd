@@ -34,6 +34,10 @@ var dialogue: Array[AudioStreamPlayer]=[]
 var spoken := {}
 var speech_elapsed := 0.0
 var tutorial_action := Callable()
+const Cinematic := preload("res://runtime/cinematic.gd")
+var movie: Cinematic
+var skip_opening := false
+var victory_shown := false
 var intro := preload("res://runtime/briefing_panel.gd").new()
 var race := 1
 var carry := {}
@@ -79,9 +83,40 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
 	standalone=game
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
-	restart()
+	restart(true)
 
-func restart() -> void:
+func can_play_movie() -> bool:
+	return scenario!=null and (not scenario.films.is_empty() or Cinematic.Bank.bundled(scenario.member))
+
+func show_movie(opening: bool) -> void:
+	stop_dialogue()
+	for voice in voices:
+		voice.stop()
+	dragging=false
+	panning=false
+	buttons.clear()
+	movie=Cinematic.new()
+	add_child(movie)
+	movie.finished.connect(movie_done.bind(movie,opening))
+	movie.play(scenario.member,scenario.films)
+
+func movie_done(sender: Cinematic,opening: bool) -> void:
+	if sender!=movie:
+		return
+	movie=null
+	if opening and active:
+		intro.restart(self)
+	queue_redraw()
+
+func cancel_movie() -> void:
+	if movie!=null:
+		var previous := movie
+		movie=null
+		previous.close()
+
+func restart(first:=false) -> void:
+	cancel_movie()
+	victory_shown=false
 	sim=Battle.new(source,scenario,art,race,assignments,carry)
 	for voice in voices:
 		voice.stop()
@@ -112,12 +147,16 @@ func restart() -> void:
 			if a.team==sim.player and a.data.depot and sim.visible(a):
 				sim.selected=[a.id]
 				break
-	intro.restart(self)
+	if first and not skip_opening and can_play_movie() and Cinematic.Bank.route(scenario.member).when=="opening":
+		show_movie(true)
+	else:
+		intro.restart(self)
 	restarted.emit()
 	queue_redraw()
 
 func leave() -> void:
 	active=false
+	cancel_movie()
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	departed.emit()
 	queue_free()
@@ -203,7 +242,7 @@ func process_dialogue(dt:=0.0) -> void:
 			channel.stream_paused=paused
 
 func _process(dt: float) -> void:
-	if not active or sim==null:
+	if not active or sim==null or movie!=null:
 		return
 	if intro.active:
 		if not paused:
@@ -216,6 +255,11 @@ func _process(dt: float) -> void:
 		while clock>=1.0/Battle.HZ:
 			sim.step()
 			clock-=1.0/Battle.HZ
+	if not victory_shown and sim.winner>=0 and sim.winner==sim.player:
+		victory_shown=true
+		if can_play_movie() and Cinematic.Bank.route(scenario.member).when=="victory":
+			show_movie(false)
+			return
 	process_dialogue(dt)
 	if sim.campaign_runtime!=null and sim.campaign_runtime.focus>=0:
 		center(sim.campaign_runtime.focus)
@@ -330,7 +374,7 @@ func send_at(at: int,append: bool) -> void:
 	mode=""
 
 func _input(e: InputEvent) -> void:
-	if not active or sim==null or not is_visible_in_tree():
+	if not active or sim==null or movie!=null or not is_visible_in_tree():
 		return
 	if intro.active:
 		intro.input(self,e)
@@ -484,7 +528,7 @@ func button(r: Rect2,title: String,op: String,arg:=-1,highlight:=false,hint:="")
 		text_at(hint,r.position.x+9,r.position.y+36,12,GOLD,int(r.size.x)-16)
 
 func _draw() -> void:
-	if sim==null:
+	if sim==null or movie!=null:
 		return
 	buttons.clear()
 	box(0,0,1280,760,INK)

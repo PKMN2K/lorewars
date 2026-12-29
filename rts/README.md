@@ -42,13 +42,20 @@ Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show o
 
 Briefings play before the match clock starts. Press **Space** to pause or resume, **Right Arrow** to jump to the next line and **R** to replay. Click **Start mission** or press **Enter** or **Esc** to start immediately. **Back** returns to the map or menu. In the full PC catalog, **Skip tutorial** takes you from the Terran tutorial directly to the first Terran mission.
 
-The four briefing slots play the original PC portrait clips. Listeners idle while the speaker talks. During a mission, the current speaker appears beside the transmission text, including voice cues with no subtitles. Combat speed does not speed up the voice or the talking animation. The game cycles through the supplied takes for each line. It does not generate mouth shapes from the audio. If portrait footage is missing, the panel uses the unit sprite when available. Cinematic movies are still unsupported.
+**Campaign cinematics** play directly from the original PC files with stereo sound. Choose **PC ISO** or open the matching **Source Files** archive. Boot Camp and Wasteland share the StarCraft opening. Escape from Aiur starts with the Brood War opening. The 15 campaign scenes play after the corresponding victories, including the ten location cards where present. Restart goes straight to the briefing. A defeat never plays the victory scene.
 
-The editor imports the portraits, voice lines and sound effects referenced by the selected mission. Save as an **.lwpc** project to keep these clips with the map. A patch alone contains no audio or portrait footage. Projects without clips still show the subtitles and follow the script timing. The recovered First Strike layout uses its separate mission logic.
+- In the editor, choose **PC project → Preview cinematic** on a mission with a movie. **F5** tests its in-game timing.
+- In the full standalone catalog, open **Cinematics** to replay any of the 17 sequences. The selected map stays unchanged. In a single-map export, choose **Watch cinematic** on the mission menu.
+- During a movie, **Space** pauses or resumes, **R** replays the sequence and **Right Arrow** skips the current card or clip. **Esc**, **Enter** or a left click skips the whole sequence.
+- To add movies to older projects, choose **PC project → Import animations and sounds…**, select the matching full disc source, save and export again. The editor keeps the original clip bytes inside the project. Missing media leaves normal mission play available.
+
+The four briefing slots play the original PC portrait clips. Listeners idle while the speaker talks. During a mission, the current speaker appears beside the transmission text, including voice cues with no subtitles. Combat speed does not speed up the voice or the talking animation. The game cycles through the supplied takes for each line. It does not generate mouth shapes from the audio. If portrait footage is missing, the panel uses the unit sprite when available.
+
+The editor imports the movies, portraits, voice lines and sound effects referenced by the selected mission. Save as an **.lwpc** project to keep these clips with the map. Patches retain edits only. Keep the project or reimport the media when applying a patch. Projects without clips still show the subtitles and follow the script timing. The recovered First Strike layout uses its separate mission logic.
 
 The C++ runtime checks the original map conditions during play. It handles location checks, resources, switches, unit counts, kills, deaths, score counters, timers, waits, voiced transmissions, scoreboards, map pings, camera movement, reinforcements, ownership transfers, scripted orders and mission outcomes. Edited locations and placements feed those same checks. A custom F12 mission or custom race assignment overrides the imported campaign logic. Multiplayer maps retain the local skirmish rules.
 
-Computer towns can request production, research technologies, upgrade their forces, wait for research to start, assign guards to towns and resource sites, replace lost guards, respond to allied calls for help, garrison bunkers, load and unload transports and attack. Scripted nuclear strikes require a loaded silo and a Ghost. Interrupt the Ghost during designation to prevent impact. LoreWars chooses building sites and attack targets using its own terrain and movement rules. Some commands are approximate or skipped. Remaining gaps include coordinated air drops, special abilities, AI targeting and cinematic sequences. These gaps can prevent a mission from finishing. The PC catalog lets you select missions individually. On victory, a Set Next Scenario action can preselect a matching mission in the same game when you return to the menu. Use the Campaign Editor for a custom sequence.
+Computer towns can request production, research technologies, upgrade their forces, wait for research to start, assign guards to towns and resource sites, replace lost guards, respond to allied calls for help, garrison bunkers, load and unload transports and attack. Scripted nuclear strikes require a loaded silo and a Ghost. Interrupt the Ghost during designation to prevent impact. LoreWars chooses building sites and attack targets using its own terrain and movement rules. Some commands are approximate or skipped. Remaining gaps include coordinated air drops, special abilities and AI targeting. These gaps can prevent a mission from finishing. The PC catalog lets you select missions individually. On victory, a Set Next Scenario action can preselect a matching mission in the same game when you return to the menu. Use the Campaign Editor for a custom sequence.
 
 ### Research and transport controls
 
@@ -96,7 +103,7 @@ The desktop downloads exclude PC game data. The reader verifies each part agains
 
 Place **StarCraft-Data.zip** and **BroodWar-Data.zip** together, keeping their original names. Leave both ZIPs closed. Choose **PC ISO** and select either Data ZIP, or drag the ZIP onto the editor. Enter the existing LoreWars Game Assets password. **Game Assets** reopens the unlocked map list. **Lock** clears the session. The editor checks each package before reading its contents in memory.
 
-The two Data ZIPs are sufficient for PC map editing. Matching disc and ZIP scenarios share patch IDs. Music and Movies are separate optional media exports. When no package is unlocked, **Game Assets** still opens the StarCraft 64 archives.
+The two Data ZIPs are sufficient for PC map editing. Matching disc and ZIP scenarios share patch IDs. The compact Data ZIPs omit movies. Import the matching ISO or Source Files archive to add them. When no package is unlocked, **Game Assets** still opens the StarCraft 64 archives.
 
 ## Play a skirmish
 
@@ -259,7 +266,7 @@ The result is one executable. Copy just that file to play on a compatible deskto
 
 Each map keeps its own terrain, placements, objects, artwork, races, spells, research and mission triggers. Use unique names. Ordinary `.lorewars` maps need two Outposts. A PC skirmish needs a player force and an opponent. Use **F12** for scenarios with special starts or victory conditions.
 
-Games support up to 16 maps and 64 MiB of serialized gameplay data. Identical PC artwork and tables are stored once per executable. Individual `.lorewars` maps allow 8 MiB, portable `.lwpc` maps 32 MiB and editable game or campaign projects 65 MiB. The [sprite library](#sprite-and-animation-manager) has its own limits. The game project stores menu options and map copies. Choose a local output folder and player template when building.
+Games support up to 16 maps and 64 MiB of serialized gameplay data. Identical PC artwork and tables are stored once per executable. Individual `.lorewars` maps allow 8 MiB, portable `.lwpc` maps 32 MiB and editable game or campaign projects 65 MiB. Verified movies use a separate allowance of 80 MiB per mission and 608 MiB per game. The [sprite library](#sprite-and-animation-manager) has its own limits. The game project stores menu options and map copies. Choose a local output folder and player template when building.
 
 Open a patch against the correct source in LoreWars before adding that PC map. Bare CHKs and cartridge maps cannot supply the PC artwork and unit tables required for this workflow.
 

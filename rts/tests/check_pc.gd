@@ -94,7 +94,13 @@ func run() -> void:
 			var stem := OS.get_user_data_dir().path_join("checkpc-"+str(Time.get_ticks_usec()))
 			check(m.save_as(stem+".lwpatch",false) and m.save_as(stem+".chk",true),"save patch and scenario")
 			var captured := PC.capture(m,art,2)
-			var restored := PC.unpack(JSON.parse_string(JSON.stringify(captured)))
+			var restored := PC.unpack(PC.Movies.decode(PC.Movies.encode(captured,PC.LIMIT),PC.LIMIT))
+			if row.id=="SC-C0194" and not packed:
+				check(m.films.has("starintr") and restored.get("map")!=null and restored.map.films==m.films,"retain opening in portable mission")
+				scene.pc_action(8)
+				check(scene.cinema!=null and scene.cinema.clip=="starintr","editor opens the cinematic")
+				if scene.cinema!=null:
+					scene.cinema.close()
 			check(not restored.is_empty() and restored.map.member==m.member and restored.map.encode()==m.encode() and restored.art.frames.size()==228,"portable disc map retains identity, changes and artwork")
 			if i==campaign and not packed:
 				var sounds: int=m.audio_streams.size()
@@ -106,6 +112,7 @@ func run() -> void:
 				captured={}
 				var changed: PackedByteArray=m.encode()
 				m.portraits.install({})
+				m.films={}
 				PC.Audio.install(m,{})
 				scene.action="animate"
 				scene._file_chosen(path)
@@ -113,6 +120,8 @@ func run() -> void:
 					await process_frame
 				check(scene.map==m and m.encode()==changed and m.audio_streams.size()==sounds,"restore sounds without losing edits "+scene.notice)
 				check(scene.map.portraits.packet==faces,"refresh original portraits without losing edits")
+				if row.id=="SC-C0194":
+					check(m.films.has("starintr"),"restore opening without losing edits")
 			if i==multi:
 				check(not captured.has("portraits"),"no campaign portraits on a skirmish")
 			var delta = JSON.parse_string(FileAccess.get_file_as_string(stem+".lwpatch"))

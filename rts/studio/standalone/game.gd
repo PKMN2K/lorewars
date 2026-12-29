@@ -36,6 +36,11 @@ var visible_maps := PackedInt32Array()
 var lineup := ConfirmationDialog.new()
 var picker := Picker.new()
 var credits := AcceptDialog.new()
+var cinema_button: Button
+var theater: MenuButton
+var scenes := []
+var cinema: Battlefield.Cinematic
+var opened_terran := false
 var start: Button
 var teams: Button
 var selected := -1
@@ -94,6 +99,10 @@ func _ready() -> void:
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button("Credits",Rect2(975,46,115,40),credits.popup_centered.bind(Vector2i(900,540)))
 	button("Quit" if preview_maps.is_empty() else "Editor",Rect2(1102,46,110,40),exit_game)
+	cinema_button=button("Watch cinematic",Rect2(800,46,162,40),watch_cinematic)
+	cinema_button.hide()
+	if data.format==4:
+		setup_theater()
 	start=button("Start match",Rect2(904,663,308,56),request_start,true)
 	teams=button("Choose races",Rect2(68,555,222,44),show_teams)
 	pc_picker=button("",Rect2(302,555,217,44),cycle_pc_race)
@@ -169,6 +178,7 @@ func select_map(index: int) -> void:
 	if categories!=null and categories.selected!=data.maps[index].group:
 		fill_maps(int(data.maps[index].group))
 	selected=index
+	cinema_button.hide()
 	maps.select(visible_maps.find(index))
 	maps.ensure_current_is_visible()
 	project=Bundle.read_map(data,index) if preview_maps.is_empty() else preview_maps[index]
@@ -182,6 +192,9 @@ func select_map(index: int) -> void:
 			project={}
 		else:
 			pc_race=pc.race
+			if data.format!=4 and progress.is_empty() and (not pc.map.films.is_empty() or Bundle.PC.Movies.bundled(pc.map.member)):
+				cinema_button.show()
+				cinema_button.tooltip_text=Bundle.PC.Movies.route(pc.map.member).title
 			var sim := Battlefield.Battle.new({},pc.map,pc.art,pc_race)
 			var sides: PackedByteArray=pc.map.game_sections.get("SIDE",PackedByteArray())
 			pc_meta={"player":sim.player,"melee":sim.melee,"teams":sim.participants.size(),
@@ -228,8 +241,53 @@ func show_teams() -> void:
 					break
 		lineup.popup_centered()
 
+func setup_theater() -> void:
+	# The catalog ships the complete film library. Respect the scene order
+	# and show the shared Boot Camp / Wasteland opening only once.
+	theater=MenuButton.new()
+	theater.text="Cinematics"
+	theater.position=Vector2(800,46)
+	theater.size=Vector2(162,40)
+	theater.flat=false
+	theater.add_theme_font_size_override("font_size",18)
+	theater.add_theme_color_override("font_color",accent)
+	theater.add_theme_stylebox_override("normal",style(PANEL))
+	menu.add_child(theater)
+	var popup := theater.get_popup()
+	var names := {}
+	for entry in Bundle.PC.Movies.index().routes:
+		var route := Bundle.PC.Movies.route(entry)
+		if names.has(route.clips[-1]) or not Bundle.PC.Movies.bundled(entry):
+			continue
+		names[route.clips[-1]]=true
+		if route.when=="opening":
+			popup.add_separator(route.title)
+		popup.add_item("Opening" if route.when=="opening" else route.title,scenes.size())
+		scenes.append(entry)
+	theater.visible=not scenes.is_empty()
+	popup.id_pressed.connect(func(id: int):
+		if id>=0 and id<scenes.size():
+			play_cinematic(scenes[id],{}))
+
+func watch_cinematic() -> void:
+	if not pc.is_empty() and cinema_button.visible:
+		play_cinematic(pc.map.member,pc.map.films)
+
+func play_cinematic(entry: String,assets: Dictionary) -> void:
+	if game!=null or cinema!=null:
+		return
+	menu.hide()
+	cinema=Battlefield.Cinematic.new()
+	add_child(cinema)
+	cinema.finished.connect(func():
+		cinema=null
+		menu.show()
+		queue_redraw())
+	if not cinema.play(entry,assets):
+		issue="Could not play the selected cinematic."
+
 func start_match() -> void:
-	if project.is_empty() or game!=null:
+	if project.is_empty() or game!=null or cinema!=null:
 		return
 	issue=""
 	menu.hide()
@@ -244,6 +302,10 @@ func start_match() -> void:
 	if pc.is_empty():
 		game.open(project,null,null,1,true,picks)
 	else:
+		# Boot Camp and Wasteland share the opening. Do not repeat it
+		# on the tutorial jump or the first transition to Wasteland.
+		game.skip_opening=verifying or (opened_terran and pc.map.member=="SC-C0194")
+		opened_terran=pc.map.member=="SC-C0409"
 		game.open({},pc.map,pc.art,pc_race,true,picks)
 	if data.format==4 and game.sim.campaign_runtime!=null:
 		var target: int=game.sim.campaign_runtime.tutorial_target(data.maps,selected)
@@ -274,7 +336,7 @@ func return_to_menu() -> void:
 	queue_redraw()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if game!=null or (briefing!=null and (briefing.visible or reset.visible)) or credits.visible or lineup.visible or not event is InputEventKey or not event.pressed or event.echo:
+	if game!=null or cinema!=null or (briefing!=null and (briefing.visible or reset.visible)) or credits.visible or lineup.visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
 		request_start()
@@ -381,7 +443,7 @@ func _draw() -> void:
 		draw_text(issue,70,360,24,RED,1140)
 		return
 	draw_rect(Rect2(0,634,1280,126),DARK)
-	draw_text(data.title,68,80,44,FG,710 if not progress.is_empty() else 868)
+	draw_text(data.title,68,80,44,FG,710 if not progress.is_empty() or cinema_button.visible or (theater!=null and theater.visible) else 868)
 	draw_text(data.creator,69,112,17,accent,870)
 	if categories==null:
 		draw_text(("SELECT MAP     /     %02d" if progress.is_empty() else "CAMPAIGN     /     %02d MISSIONS")%maps.item_count,68,159,14,DIM,450)

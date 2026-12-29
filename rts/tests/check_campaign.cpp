@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Synthetic CHK and AI data. No retail assets or engine required.
 #include "../combat/campaign.h"
-#include "../combat/portrait.h"
+#include "../combat/cinema.h"
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -399,7 +399,39 @@ static void portrait() {
 	assert(!decode());
 }
 
+// One synthetic card and one movie frame. Constant trees, a red palette
+// entry and stereo deltas of zero. Test big-endian bases and L/R order.
+static void cinema() {
+	using M = Cinema;
+	for (int width : {320,640}) {
+		std::vector<Word> v(M::INPUT+7);
+		v[0]=1; v[1]=width; v[2]=-1;
+		assert(M::decode(v.data(),M::INPUT+1));
+		v[0]=28; v[2]=3;
+		auto *p=reinterpret_cast<uint8_t *>(v.data()+M::INPUT);
+		p[0]=2; p[1]=63; p[4]=255; p[5]=254;
+		p[8]=16; p[12]=8;
+		// Three format bits and four empty trees, then R=0x1234, L=0xfffe.
+		uint64_t bases=7|(uint64_t(0xfeff3412)<<7);
+		for (int i=0;i<5;++i) p[16+i]=uint8_t(bases>>(i*8));
+		auto decode=[&]() { return M::decode(v.data(),v.size()); };
+		assert(decode() && v[3]==2 && v[M::PCM]==0x1234fffe && v[M::PCM+1]==v[M::PCM]);
+		auto *rgb=reinterpret_cast<uint8_t *>(v.data()+M::RGB);
+		for (int i=0;i<width*308;++i)
+			assert(rgb[i*3]==255 && rgb[i*3+1]==0 && rgb[i*3+2]==0);
+		assert(!M::decode(v.data(),v.size()-1));
+		p[12]=255; assert(!decode()); p[12]=8;
+		p[8]=28; assert(!decode()); p[8]=16;
+		p[16]=0; assert(!decode()); p[16]=7;
+		v[2]=4; assert(!decode()); v[2]=3;
+		v[1]=641; assert(!decode()); v[1]=width;
+		v[M::HEADER+3]=INT32_MIN; assert(!decode()); v[M::HEADER+3]=0;
+		v[5]=M::NODES+1; assert(!decode());
+	}
+}
+
 int main() {
+	cinema();
 	portrait();
 	briefing();
 	broadcast();
@@ -412,5 +444,5 @@ int main() {
 	geography();
 	timer_and_rescue();
 	ai(false,false); ai(true,false); ai(false,true);
-	std::puts("Portraits, briefings, sound cues, scoreboards, guard replacement, missiles, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
+	std::puts("Cinematics, portraits, briefings, sound cues, scoreboards, guard replacement, missiles, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
 }
