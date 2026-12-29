@@ -155,15 +155,11 @@ static func waypoint(grid: AStarGrid2D,p: Vector2i,offset: Vector2i) -> Vector2i
 			offset[axis]=0
 	return p*STEP+offset
 
-# Identify single-file entries on the static route. Count free anchors
-# across the direction of travel, so one wall alone never creates a queue.
-func bottleneck(sim,size: Vector2i,from: Vector2i,to: Vector2i) -> Vector2i:
-	var grid := grid_for(sim,size)
-	var start := nearest(grid,from/STEP)
-	var end := nearest(grid,to/STEP)
-	if start.x<0 or end.x<0:
-		return -Vector2i.ONE
-	var path := grid.get_id_path(start,end)
+# Measure the free walk anchors across a route, including both sides of
+# the path. A single wall on an otherwise open field never creates a lane.
+static func passages(grid: AStarGrid2D,path: Array[Vector2i],size: Vector2i,first_only:=false) -> Array:
+	var found := []
+	var last := -2
 	for i in range(1,path.size()-1):
 		var delta := path[i+1]-path[i-1]
 		if absi(delta.x)==absi(delta.y):
@@ -171,6 +167,7 @@ func bottleneck(sim,size: Vector2i,from: Vector2i,to: Vector2i) -> Vector2i:
 		var axis := delta.abs().max_axis_index()
 		var across := 1-axis
 		var width := 0
+		var bias := 0
 		for side in [-1,1]:
 			var q := path[i]
 			while width<size[across]:
@@ -178,16 +175,54 @@ func bottleneck(sim,size: Vector2i,from: Vector2i,to: Vector2i) -> Vector2i:
 				if not grid.region.has_point(q) or grid.is_point_solid(q):
 					break
 				width+=1
-		if width<size[across]:
-			return path[i]*STEP
-	return -Vector2i.ONE
+				bias+=side
+		if width>=size[across]:
+			continue
+		var p := path[i]*STEP
+		var direction := signi(delta[axis])
+		if last==i-1 and found.back().axis==axis and found.back().direction==direction:
+			found.back().end=p
+		else:
+			found.append({"axis":axis,"direction":direction,"start":p,"end":p,
+				"center":p[across]+bias*STEP/2})
+			if first_only:
+				break
+		last=i
+	return found
 
-func route(sim,a: Dictionary,destination: Vector2i,avoid: bool) -> Array[Vector2i]:
+func bottleneck(sim,size: Vector2i,from: Vector2i,to: Vector2i) -> Vector2i:
+	var grid := grid_for(sim,size)
+	var start := nearest(grid,from/STEP)
+	var end := nearest(grid,to/STEP)
+	if start.x<0 or end.x<0:
+		return -Vector2i.ONE
+	var entries := passages(grid,grid.get_id_path(start,end),size,true)
+	return -Vector2i.ONE if entries.is_empty() else entries[0].start
+
+# A formation slot can be off the walk grid. Align the nearer axis first
+# to slide along touching edges instead of rounding back into a neighbor.
+func clear_segment(sim,a: Dictionary,start: Vector2i,end: Vector2i) -> bool:
+	return (a.data.flying or clear_contact(sim,a,a,start,end)) and sim.motion.crowd.blocker(sim,a,start,end)<0
+
+func route(sim,a: Dictionary,destination: Vector2i,avoid: bool,lanes: Variant=null) -> Array[Vector2i]:
 	var result: Array[Vector2i]=[]
 	var delta: Vector2i=(a.kin.pos-destination).abs()
+	if avoid and a.goal_pos==destination and maxi(delta.x,delta.y)<=2*Crowd.TILE:
+		var start_pos: Vector2i=a.kin.pos
+		if clear_segment(sim,a,start_pos,destination):
+			result.append(destination)
+			return result
+		var first := delta.min_axis_index()
+		for axis in [first,1-first]:
+			var corner := start_pos
+			corner[axis]=destination[axis]
+			if clear_segment(sim,a,start_pos,corner) and clear_segment(sim,a,corner,destination):
+				result.append(corner)
+				result.append(destination)
+				return result
 	var direct: bool=a.data.flying and not avoid
 	if not direct and maxi(delta.x,delta.y)<=STEP:
-		direct=(a.data.flying or clear_contact(sim,a,a,a.kin.pos,destination)) and sim.motion.crowd.blocker(sim,a,a.kin.pos,destination)<0
+		direct=clear_segment(sim,a,a.kin.pos,destination)
 	if direct:
 		result.append(destination)
 		return result
@@ -200,8 +235,9 @@ func route(sim,a: Dictionary,destination: Vector2i,avoid: bool) -> Array[Vector2
 	var target := (destination+Vector2i.ONE*(STEP/2))/STEP
 	var start := nearest(grid,origin)
 	var end := nearest(grid,target)
+	var path: Array[Vector2i]=[]
 	if start.x>=0 and end.x>=0:
-		var path := grid.get_id_path(start,end)
+		path=grid.get_id_path(start,end)
 		var last_step := Vector2i.ZERO
 		var last: Vector2i=a.kin.pos
 		# Align before entering a tight passage and keep the bias through
@@ -229,4 +265,8 @@ func route(sim,a: Dictionary,destination: Vector2i,avoid: bool) -> Array[Vector2
 				result.append(destination)
 	for q in changed:
 		grid.set_point_solid(q,false)
+	# Only static terrain and sites define single-file sections. Temporary
+	# reservations can obstruct a route without creating a passage.
+	if lanes!=null and not a.data.flying and a.order in ["move","advance","patrol"]:
+		lanes.append_array(passages(grid,path,a.data.clearance))
 	return result

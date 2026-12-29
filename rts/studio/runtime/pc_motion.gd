@@ -7,6 +7,7 @@ const Crowd := preload("res://runtime/pc_crowd.gd")
 const FP := Crowd.FP
 const TILE := Crowd.TILE
 var crowd := Crowd.new()
+var traffic := preload("res://runtime/pc_traffic.gd").new()
 var paths: Paths
 
 func _init(count: int) -> void:
@@ -181,6 +182,9 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 	if contact_at.x>=0:
 		# The target can move every tick. Keep the normal turn, stride and
 		# speed budget but discard this short path on any change of order.
+		traffic.release(a.id)
+		s.parking=false
+		s.lanes=[]
 		s.path=[contact_at]
 		s.index=0
 		s.goal=-1
@@ -194,11 +198,14 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 			at=crowd.spot(sim,a.data,at,a.id)
 			if at.x<0:
 				return blocked(a)
-		s.path=paths.route(sim,a,at,s.avoid)
+		traffic.release(a.id)
+		s.lanes=[]
+		s.parking=false
+		s.path=paths.route(sim,a,at,s.avoid,s.lanes)
 		if s.avoid and s.path.is_empty():
 			# A queue can temporarily seal the only route. Keep following
 			# the terrain route as the traffic ahead advances.
-			s.path=paths.route(sim,a,at,false)
+			s.path=paths.route(sim,a,at,false,s.lanes)
 		if s.path.is_empty():
 			return blocked(a)
 		s.avoid=false
@@ -208,8 +215,10 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 		s.done=false
 	if s.done:
 		return false
-	var delta: Vector2i=s.path[s.index]-s.pos
 	a.move=1
+	if contact_at.x<0 and not s.lanes.is_empty() and traffic.wait_at_entry(sim,a):
+		return true
+	var delta: Vector2i=s.path[s.index]-s.pos
 	if delta!=Vector2i.ZERO and not turn(a,delta):
 		s.velocity=maxi(0,s.velocity-a.data.accel)
 		return true
@@ -279,6 +288,9 @@ func walk(sim,a: Dictionary,goal: int,contact_at:=-Vector2i.ONE) -> bool:
 		distance-=length
 		s.index+=1
 		if s.index==s.path.size():
+			if s.parking:
+				s.velocity=0
+				break
 			if s.get("yielding",false):
 				s.goal=-1
 				s.avoid=true

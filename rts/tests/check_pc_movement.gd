@@ -302,13 +302,14 @@ func placed(kind: int,at: int,offset: Vector2i) -> Dictionary:
 	return sim.actors[id]
 
 func separated(group: Array) -> bool:
-	for i in group.size():
-		var a: Dictionary=group[i]
-		var box := Motion.Crowd.bounds(a.data,Motion.position(sim,a))
-		for j in i:
-			var b: Dictionary=group[j]
-			if a.data.flying==b.data.flying and box.intersects(Motion.Crowd.bounds(b.data,Motion.position(sim,b))):
+	var layers := [[],[]]
+	for a in group:
+		var body := Motion.Crowd.bounds(a.data,Motion.position(sim,a))
+		var plane: Array=layers[int(a.data.flying)]
+		for other in plane:
+			if body.intersects(other):
 				return false
+		plane.append(body)
 	return true
 
 func crowds() -> void:
@@ -458,6 +459,110 @@ func traffic() -> void:
 			for a in group:
 				check(a.order=="idle" and Motion.position(sim,a)==slots[a.id],label+"slot "+str(a.id))
 
+# Seven tiles of single-file terrain between open staging areas.
+func corridor(vertical: bool,small: bool) -> void:
+	for y in sim.height:
+		for x in sim.width:
+			var along: int=y if vertical else x
+			var across: int=x if vertical else y
+			if along>=14 and along<21:
+				var i: int=sim.cell(Vector2i(x,y))
+				sim.blocked[i]=int(across!=15)
+				if across==15 and small:
+					sim.motion.paths.masks[i]=0x6666 if vertical else 0x0ff0
+	sim.nav_revision+=1
+
+func crossing(kind: int,count: int,vertical: bool,inside:=false) -> void:
+	fresh()
+	corridor(vertical,kind==37)
+	var group := []
+	var goals := []
+	for direction in [1,-1]:
+		sim.selected.clear()
+		for i in count:
+			var along: int=17-direction*((2 if inside else 7)+i%6)
+			var across: int=[15,14,16][i/6]
+			var a := unit(kind,across if vertical else along,along if vertical else across)
+			group.append(a)
+			sim.selected.append(a.id)
+		var at := Vector2i(15,17+direction*8) if vertical else Vector2i(17+direction*8,15)
+		sim.command(sim.cell(at),"move")
+	for a in group:
+		goals.append(a.goal_pos)
+	var clear := true
+	var waited := false
+	for tick in 1100:
+		sim.step()
+		waited=waited or not sim.motion.traffic.waiting.is_empty()
+		clear=clear and separated(group)
+		if group.all(func(a):return a.order=="idle"):
+			break
+	var label := "head-on type %d size %d vertical %s inside %s "%[kind,count,str(vertical),str(inside)]
+	check(waited and clear,label+"wait without overlap")
+	for a in group:
+		check(a.order=="idle" and Motion.position(sim,a)==goals[a.id],label+"destination "+str(a.id))
+	check(sim.motion.traffic.claims.is_empty() and sim.motion.traffic.waiting.is_empty(),label+"release passage")
+
+func interrupted_crossing() -> void:
+	for stop in ["hold","remove","reroute"]:
+		fresh()
+		corridor(false,true)
+		var first := unit(37,10,15)
+		var second := unit(37,24,15)
+		var end: int=sim.cell(Vector2i(8,15))
+		sim.set_order(first,"move",second.cell+2)
+		sim.set_order(second,"move",end)
+		step(6)
+		check(sim.motion.traffic.waiting.has(second.id),"opposing traffic waits before "+stop)
+		if stop=="hold":
+			sim.set_order(first,"hold")
+		elif stop=="remove":
+			sim.remove_actor(first)
+		else:
+			sim.set_order(first,"move",sim.cell(Vector2i(10,11)))
+		check(not sim.motion.traffic.claims.has(first.id),"release on "+stop)
+		step(210)
+		check(second.order=="idle" and Motion.position(sim,second)==Motion.center(sim,end),"clear lane after "+stop)
+	fresh()
+	corridor(false,true)
+	var leader := unit(37,10,15)
+	var waiting := unit(37,24,15)
+	sim.set_order(leader,"move",waiting.cell+2)
+	sim.set_order(waiting,"move",leader.cell-2)
+	step(6)
+	sim.set_order(waiting,"hold")
+	var held := Motion.position(sim,waiting)
+	step(120)
+	check(Motion.position(sim,waiting)==held and waiting.order=="hold","stop while yielding cancels return")
+	check(not sim.motion.traffic.waiting.has(waiting.id),"canceled wait removed")
+
+func crossing_orders() -> void:
+	fresh()
+	corridor(false,true)
+	var leader := unit(37,10,15)
+	var follower := unit(37,24,15)
+	var end: int=sim.cell(Vector2i(8,15))
+	var next: int=sim.cell(Vector2i(8,18))
+	sim.set_order(leader,"move",follower.cell+2)
+	sim.set_order(follower,"advance",end)
+	sim.set_order(follower,"move",next,-1,true)
+	step(6)
+	check(sim.motion.traffic.waiting.has(follower.id) and follower.orders.size()==1,"attack-move waits with queued order")
+	step(300)
+	check(follower.order=="idle" and Motion.position(sim,follower)==Motion.center(sim,next),"resume queued order after yielding")
+
+	fresh()
+	corridor(false,true)
+	leader=unit(37,10,15)
+	follower=unit(37,24,15)
+	follower.team=1
+	sim.relations[1]=false
+	sim.relations[8]=false
+	sim.set_order(leader,"move",follower.cell+2)
+	sim.set_order(follower,"move",leader.cell-2)
+	step(6)
+	check(sim.motion.traffic.waiting.is_empty() and sim.motion.traffic.claims.size()==2,"enemies do not coordinate routes")
+
 func validation() -> void:
 	var clip := {"keys":[[1,0,0,0,0]],"loop":0,"layers":[]}
 	check(Bank.valid_track(clip,1,{}),"legacy clip remains valid")
@@ -495,6 +600,14 @@ func run() -> void:
 		order_flow()
 		passage()
 		traffic()
+		for kind in [37,0,65]:
+			for vertical in [false,true]:
+				for count in [1,3,6,12,18]:
+					crossing(kind,count,vertical)
+				crossing(kind,1,vertical,true)
+				crossing(kind,3,vertical,true)
+		interrupted_crossing()
+		crossing_orders()
 		field.queue_redraw()
 		await process_frame
 		scene.toggle_test()

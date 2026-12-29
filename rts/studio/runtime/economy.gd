@@ -143,6 +143,8 @@ func reset_order(a: Dictionary) -> void:
 	a.progress=0
 	a.path.clear()
 	if not a.kin.is_empty():
+		if motion!=null:
+			motion.traffic.release(a.id)
 		a.kin.goal=-1
 		a.kin.avoid=false
 		a.kin.against=-1

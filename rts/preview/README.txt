@@ -79,8 +79,10 @@ Melee units can close the last few pixels within their tile. Hold Position
 keeps them still. Rebuild older standalone games to include these rules.
 Several units can share a tile when their bodies fit. Click or drag to
 select units in a crowd. Ground and air groups form up separately. Move,
-attack-move and patrol orders keep individual destinations. Units may
-wait or detour at narrow openings. Dense traffic can still block routes.
+attack-move and patrol orders keep individual destinations. At single-file
+passages, allies can back out, wait beside the exit and take turns crossing.
+They resume their original orders when the way clears. A crowded exit or
+a passage with no room to step aside can still block movement.
 Braking, ability timing and computer tactics can differ. Some scripted
 events and endings remain incomplete.
 

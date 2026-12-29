@@ -187,6 +187,9 @@ func departures(sim,members: Array,origins: Dictionary,center: Vector2i,size: Ve
 	var entry: Vector2i=sim.motion.paths.bottleneck(sim,size/STEP,origins[front],center)
 	if entry.x<0:
 		return {}
+	return spacing(sim,members,origins,entry,size)
+
+static func spacing(sim,members: Array,origins: Dictionary,entry: Vector2i,size: Vector2i,gap:=2*STEP) -> Dictionary:
 	members.sort_custom(func(i,j):
 		var di: int=origins[i].distance_squared_to(entry)
 		var dj: int=origins[j].distance_squared_to(entry)
@@ -199,7 +202,7 @@ func departures(sim,members: Array,origins: Dictionary,center: Vector2i,size: Ve
 		var speed := maxi(FP,a.data.pace*2/3 if maxi(size.x,size.y)>TILE else a.data.pace)
 		var travel := roundi(origins[id].distance_to(entry)/speed)
 		times[id]=sim.tick+maxi(0,available-travel)
-		available=maxi(available,travel)+ceili(float(maxi(size.x,size.y)+2*STEP)/speed)+1
+		available=maxi(available,travel)+ceili(float(maxi(size.x,size.y)+gap)/speed)+1
 	return times
 
 # Assign rows in world-space order, independent of selection order. Ground
@@ -226,7 +229,12 @@ func formation(sim,group: Array,at: int,aim: Vector2i,order: String,append: bool
 			times=departures(sim,members,origins,center,size)
 		var wide := maxi(size.x,size.y)>TILE
 		var pitch := size+Vector2i.ONE*STEP*2 if wide else size
-		var columns := ceili(sqrt(members.size()*0.5)) if wide and not times.is_empty() else ceili(sqrt(members.size()))
+		var columns := ceili(sqrt(members.size()))
+		# Keep narrow columns after a single-file crossing. Small units
+		# can form deeper ranks without extending back into the exit.
+		if not times.is_empty():
+			var scale := 0.5 if wide else float(maxi(size.x,size.y))/TILE
+			columns=mini(columns,maxi(3,ceili(sqrt(members.size()*scale))))
 		var rows := ceili(float(members.size())/columns)
 		# Send the front ranks to the far side first. The last rank can
 		# then close without having to get through settled neighbors.
@@ -237,6 +245,17 @@ func formation(sim,group: Array,at: int,aim: Vector2i,order: String,append: bool
 		members.sort_custom(func(i,j):
 			var lead: int=origins[i][axis]-origins[j][axis]
 			return lead*direction>0 or (lead==0 and i<j))
+		# Moving groups can exchange positions. A body leaving the target
+		# area need not distort the final formation, but it still blocks
+		# every actual stride until it has moved away.
+		var leaving := origins.duplicate()
+		var reach := pitch*maxi(rows,columns)
+		for id in nearby(sim,Rect2i(center-reach,2*reach),flying):
+			var b: Dictionary=sim.actors[id]
+			if b.order=="move" and b.goal_pos.x>=0 and sim.allied(sim.player,b.team):
+				var delta: Vector2i=(b.goal_pos-center).abs()
+				if delta.x>reach.x or delta.y>reach.y:
+					leaving[id]=true
 		var reserved := []
 		for row in rows:
 			var line := members.slice(row*columns,(row+1)*columns)
@@ -248,7 +267,7 @@ func formation(sim,group: Array,at: int,aim: Vector2i,order: String,append: bool
 				var offset := Vector2i.ZERO
 				offset[axis]=(rows-1-2*row)*direction*pitch[axis]/2
 				offset[side]=(2*col+1-line.size())*pitch[side]/2
-				var p := spot(sim,a.data,center+offset,a.id,origins,reserved)
+				var p := spot(sim,a.data,center+offset,a.id,leaving,reserved)
 				if p.x<0:
 					continue
 				reserved.append(bounds(a.data,p))
