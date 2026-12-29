@@ -109,6 +109,25 @@ def ai_banks(fetch):
     return result
 
 
+def research_tables(fetch):
+    """Keep the exact disc version. The native rules interpret it with each map."""
+    upgrades, tech = (fetch("arr/" + name + ".dat") for name in ("upgrades", "techdata"))
+    counts = {(920, 432): (46, 24), (1281, 836): (61, 44)}.get((len(upgrades), len(tech)))
+    if not counts:
+        raise ValueError("Unsupported PC research tables.")
+    strings = fetch("rez/stat_txt.tbl")
+    names = []
+    for data, count, column in ((upgrades, counts[0], 8), (tech, counts[1], 7)):
+        for index in range(count):
+            label, = struct.unpack_from("<H", data, 2 * (column * count + index))
+            name = ""
+            if label and label * 2 + 2 <= len(strings):
+                offset, = struct.unpack_from("<H", strings, label * 2)
+                name = strings[offset:offset+80].split(b"\0")[0].decode("cp1252", "replace").strip()
+            names.append(name)
+    return dict(upgrades=gfx.encoded(upgrades), tech=gfx.encoded(tech), names=names)
+
+
 def render(fetch, era):
     stem = "tileset/" + TILES[era] + "."
     cv5, vf4, vr4, vx4, wpe = (fetch(stem + ext) for ext in ("cv5", "vf4", "vr4", "vx4", "wpe"))
@@ -123,6 +142,7 @@ def render(fetch, era):
     if len(frames) == 228:
         animations["animations"] = images.compile(era, palette)
         animations["animations"]["campaign_ai"] = ai_banks(fetch)
+        animations["animations"]["research"] = research_tables(fetch)
     play = dict(units=gfx.encoded(u), motion=gfx.encoded(f), weapons=gfx.encoded(w),
                 flags=gfx.encoded(vf4), groups=gfx.encoded(cv5[2::52]))
     return dict(play=play, tile_pixels=32, table=gfx.encoded(table), **animations,

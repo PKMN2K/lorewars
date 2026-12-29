@@ -2,6 +2,7 @@
 # Each skirmish owns its research levels and derived unit data.
 extends "economy.gd"
 
+const Book := preload("res://runtime/pc_research.gd")
 var upgrades := {}
 var labs := {}
 
@@ -13,9 +14,16 @@ func index_research(rows: Array) -> void:
 func research_menu(a: Dictionary) -> Array:
 	if profiles.has(a.team):
 		return profiles[a.team].labs.get(a.type,[])
-	return labs.get(a.type,[])
+	var result := []
+	for id in labs.get(a.type,[]):
+		var u: Dictionary=upgrades[id]
+		if not u.has("pc") or (a.team<8 and level(a.team,id)<u.caps[a.team]):
+			result.append(id)
+	return result
 
 func research_quote(team: int,id: int) -> Dictionary:
+	if upgrades[id].has("pc"):
+		return Book.quote(upgrades[id],team,level(team,id))
 	return Model.Catalog.quote(upgrades[id],level(team,id))
 
 func research(team: int,id: int,source:=-1) -> bool:
@@ -26,7 +34,10 @@ func research(team: int,id: int,source:=-1) -> bool:
 	if profiles.has(team) and id not in profiles[team].research:
 		return fail("Research is unavailable for this race.")
 	var site := faction_site(team,u.researcher)
-	var need := faction_site(team,u.requires)
+	var q := research_quote(team,id)
+	var need := faction_site(team,q.get("requires",u.requires))
+	if not q.get("available",true):
+		return fail("Unavailable or at this map's research limit.")
 	if level(team,id)>=u.levels:
 		return fail("Already at maximum level.")
 	if u.after>=0 and level(team,u.after)<upgrades[u.after].levels:
@@ -35,7 +46,9 @@ func research(team: int,id: int,source:=-1) -> bool:
 		return fail("Requires "+types[need].name+".")
 	var lab := {}
 	for a in actors:
-		if a.hp<=0 or a.team!=team or a.type!=site:
+		if a.hp<=0 or a.team!=team:
+			continue
+		if a.type!=site and (not u.has("pc") or id not in labs.get(a.type,[])):
 			continue
 		if a.research.get("id",-1)==id:
 			return fail("Research already in progress.")
@@ -45,7 +58,6 @@ func research(team: int,id: int,source:=-1) -> bool:
 			lab=a
 	if lab.is_empty():
 		return fail("Need an idle "+types[site].name+".")
-	var q := research_quote(team,id)
 	if credits[team]<q.cost or gas[team]<q.gas:
 		return fail("Requires %d minerals and %d gas."%[q.cost,q.gas])
 	if not pay_extra(team,id):
@@ -97,6 +109,12 @@ func research_tick(lab: Dictionary) -> void:
 
 func apply_level(team: int,u: Dictionary,n: int) -> void:
 	levels.get_or_add(team,{})[u.id]=n
+	if u.has("pc"):
+		if campaign_runtime!=null:
+			campaign_runtime.completed(team,u.pc,n)
+		if u.pc<Book.TECH:
+			Book.derive(self,team)
+		return
 	# Never mutate the shared base table or the other teams' weapons.
 	var own: Dictionary=team_types.get_or_add(team,{})
 	for kind in types:

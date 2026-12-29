@@ -74,7 +74,7 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 				return "Layered sections are unsupported."
 			offsets[tag] = pos
 			lengths[tag] = size
-		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","TRIG","STR ","UPRP"]:
+		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","PTEC","PTEx","UPGR","PUPx","TECS","TECx","UPGS","UPGx","TRIG","STR ","UPRP"]:
 			play[tag] = data.slice(pos,pos+size) if tag!="TRIG" else size
 		if tag=="TRIG" and (entry.begins_with("SC-C") or entry.begins_with("BW-C")):
 			opening_records.append_array(data.slice(pos,pos+size))

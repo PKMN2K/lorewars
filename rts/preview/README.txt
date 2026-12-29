@@ -38,8 +38,10 @@ The PC combat update adds firing and hit timing, missile graphics and
 weapon sounds. The game writes its bundled C++ library to the user data
 folder on first use. Press O for available campaign briefing text.
 Campaign maps can now run their triggers, unit orders and enemy town
-scripts. Older maps need the import step above for AI data. Some events,
-transport and research orders and mission endings remain incomplete.
+scripts. Refresh older projects with the import step above for AI and
+research data. Select labs for research. Select troops and right-click a
+friendly transport or bunker to board. Select the carrier and press U to
+unload. Some abilities, scripted events and endings remain incomplete.
 
 Press F11 to save an editable .lwgame project or export one executable.
 The resulting game runs without StarCraft, Brood War or LoreWars installed.

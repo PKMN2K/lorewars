@@ -129,12 +129,16 @@ struct Shot {
 
 struct Damage {
 	enum Field { HP, SHIELD, ARMOR, SIZE, KIND, POWER, DIVISOR, COUNT };
-	static void run(Word *v) {
+	static void run(Word *v) { resolve(v,0); }
+	static void shielded(Word *v) { resolve(v,v[COUNT]); }
+	static void resolve(Word *v, Word plating) {
 		Word &hp = v[HP], &shield = v[SHIELD];
 		if (hp <= 0 || shield < 0 || v[POWER] <= 0) {
 			return;
 		}
 		Word loss = clamp(v[POWER] / clamp(v[DIVISOR], 1, 36), ONE / 2, 65535 * ONE);
+		if (shield >= ONE && v[KIND] != 4)
+			loss = clamp(loss-clamp(plating,0,255)*ONE,ONE/2,65535*ONE);
 		Word absorbed = shield > loss ? loss : shield;
 		shield -= absorbed;
 		loss -= absorbed;

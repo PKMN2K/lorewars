@@ -457,7 +457,7 @@ func verify_catalog(ticks: int) -> void:
 	var campaign_only := "--campaign-only" in OS.get_cmdline_user_args()
 	var expected := 0
 	var totals := {"fired":0,"scripts":0,"instructions":0,"script_errors":0,"orders":0,"attacks":0,"defenders":0,
-		"spawns":0,"transfers":0,"production":0,"missed":0,"skipped":0,"scripted":0}
+		"research":0,"boarding":0,"embarked":0,"garrisoned":0,"unloads":0,"spawns":0,"transfers":0,"production":0,"missed":0,"skipped":0,"scripted":0}
 	for meta in data.maps:
 		if not campaign_only or meta.group in [0,2]:
 			expected+=1

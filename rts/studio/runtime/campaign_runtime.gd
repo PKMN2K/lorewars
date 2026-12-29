@@ -4,6 +4,8 @@
 extends RefCounted
 
 const Combat := preload("res://runtime/combat.gd")
+const Book := preload("res://runtime/pc_research.gd")
+const Cargo := preload("res://runtime/transport.gd")
 const Rules := preload("res://runtime/rules.gd")
 enum { NOW, HUMAN, WIDTH, HEIGHT, NTRIG, COUNT, MAIN_BYTES, BW_BYTES,
 	OUT, NEXT, RESULT, SCRIPTED, ELAPSED, LAST, PAUSED, TIMER, TIMER_PAUSED,
@@ -11,7 +13,7 @@ enum { NOW, HUMAN, WIDTH, HEIGHT, NTRIG, COUNT, MAIN_BYTES, BW_BYTES,
 	RANDOM, TIMER_SET, RACE, SKIPPED, OVERFLOW, NLOC, SCRIPTED_START,
 	OWN=32, FORCE=40, ORE=48, GAS=56, ALLY=64, VISION=76, SCORE=84,
 	SWITCH=180, FLAGS=436, DEATHS=664, KILLS=3400, LOC=6136,
-	EVENT=11672, RESPONSES=26960, FIXED=26961, MAX_NEW=512, ACTOR=5 }
+	EVENT=11672, RESPONSES=26960, PROGRESS=27801, FIXED=28649, MAX_NEW=512, ACTOR=6 }
 
 var state := PackedInt32Array()
 var actors_at := 0
@@ -25,6 +27,12 @@ var spawned := 0
 var transfers := 0
 var orders := 0
 var production := 0
+var labs_started := 0
+var boarding := 0
+var embarked := 0
+var garrisoned := 0
+var unloads := 0
+var working := {}
 var missed := 0
 var temporary := []
 var scripted := false
@@ -58,6 +66,11 @@ func _init(sim,m,bank) -> void:
 		for q in 8:
 			if sim.allied(p,q):
 				state[ALLY+p]|=1<<q
+	for u in sim.upgrades.values():
+		if not u.has("pc"):
+			continue
+		for p in 8:
+			state[PROGRESS+p*Book.SLOTS+u.pc]=u.caps[p]+(sim.level(p,u.id)<<8)
 	for k in 228:
 		var d: Dictionary=sim.types[k]
 		state[FLAGS+k]=int(d.get("group_flags",16 if d.building else 8)) | (int(d.get("destroy_score",1))<<8)
@@ -94,11 +107,20 @@ func died(team: int,kind: int,killer: int) -> void:
 	if killer>=0 and killer<8 and killer!=team:
 		state[KILLS+killer*228+kind]+=1
 
+func completed(team: int,slot: int,level: int) -> void:
+	var at := PROGRESS+team*Book.SLOTS+slot
+	state[at]=(state[at]&255)|(level<<8)
+
 func snapshot(sim) -> bool:
 	var limit: int=sim.actors.size()+sim.revealers.size()
 	if limit>32768:
 		return false
 	state.resize(actors_at+ACTOR*(limit+MAX_NEW))
+	# A cancellation or a destroyed lab must re-open the same request.
+	for slot in working:
+		var row: Array=working[slot]
+		state[slot]=(state[slot]&255)|(sim.level(row[0],row[1])<<8)
+	working.clear()
 	var pos := actors_at
 	for a in sim.actors:
 		if a.hp<=0 or a.type>=228 or a.id in temporary:
@@ -106,9 +128,16 @@ func snapshot(sim) -> bool:
 		var military: bool=not a.data.worker and not a.data.building and a.data.speed>0 and (not a.data.ground.is_empty() or not a.data.air.is_empty())
 		state[pos]=a.type
 		state[pos+1]=a.team
-		state[pos+2]=a.cell
+		state[pos+2]=a.cell if a.carrier<0 else sim.actors[a.carrier].cell
+		state[pos+5]=Cargo.space(sim,a)
+		if a.team<8 and not a.research.is_empty() and sim.upgrades[a.research.id].has("pc"):
+			var slot: int=PROGRESS+a.team*Book.SLOTS+sim.upgrades[a.research.id].pc
+			working[slot]=[a.team,a.research.id]
+			state[slot]|=a.research.level<<16
 		state[pos+3]=int(a.left>0)+2*int(military)+4*int(a.order!="idle")+8*int(a.data.depot)
-		if military:
+		if a.hidden:
+			state[pos+3]|=128
+		elif military:
 			state[pos+3]|=32*int(a.data.flying)+64*int(sim.blocked[a.cell]!=0)
 			if sim.live(a.target):
 				var other: int=sim.actors[a.target].team
@@ -123,6 +152,7 @@ func snapshot(sim) -> bool:
 		state[pos+2]=item[1]
 		state[pos+3]=16
 		state[pos+4]=65536+i
+		state[pos+5]=0
 		pos+=ACTOR
 	state[COUNT]=(pos-actors_at)/ACTOR
 	state.resize(pos+MAX_NEW*ACTOR)
@@ -148,6 +178,7 @@ func apply_properties(a: Dictionary,slot: int) -> void:
 	if fields&16:
 		a.stock=mini(properties.decode_u32(offset+8),1000000)
 	a.invulnerable=a.invulnerable or bool(flags&16)
+	a.burrowed=bool(flags&2)
 	a.cloak=a.cloak or bool(flags&3)
 
 func create(sim,team: int,kind: int,cell: int,slot: int,token: int) -> void:
@@ -182,6 +213,8 @@ func move(sim,a: Dictionary,cell: int) -> void:
 	if dest<0:
 		missed+=1
 		return
+	if a.carrier>=0:
+		Cargo.detach(sim,a)
 	sim.set_order(a,"idle")
 	sim.mark(a,false)
 	a.cell=dest
@@ -189,6 +222,7 @@ func move(sim,a: Dictionary,cell: int) -> void:
 	a.move=0
 	a.travel_end=sim.tick
 	sim.mark(a,true)
+	Cargo.sync(sim,a)
 
 func mutate(sim,op: int,id: int,dest: int,mode: int,team: int,amount: int) -> void:
 	if id<0:
@@ -218,13 +252,21 @@ func mutate(sim,op: int,id: int,dest: int,mode: int,team: int,amount: int) -> vo
 				var field := "disabled" if op==42 else "invulnerable"
 				a[field]=not a[field] if mode==6 else (mode==5 if op==42 else mode==4)
 		46,101,104:
-			if sim.valid(dest) and not a.data.building and a.data.speed>0:
+			if a.carrier<0 and sim.valid(dest) and not a.data.building and a.data.speed>0:
 				if op==46 and mode==1:
 					patrols[id]=[a.cell,dest,0]
 				sim.set_order(a,"move" if op==46 and mode==0 else "advance",dest)
 				orders+=1
 		48:
 			if a.team!=team and not a.resource:
+				if a.carrier>=0:
+					if not Cargo.release(sim,sim.actors[a.carrier],a):
+						missed+=1
+						return
+				for passenger in a.passengers:
+					var b: Dictionary=sim.actors[passenger]
+					b.team=team
+					b.data=sim.type_for(team,b.type)
 				sim.set_order(a,"idle")
 				sim.selected.erase(id)
 				a.team=team
@@ -234,7 +276,9 @@ func mutate(sim,op: int,id: int,dest: int,mode: int,team: int,amount: int) -> vo
 				enroll(sim,a)
 				transfers+=1
 		49: a.hp=maxi(256,a.data.hp*256*clampi(amount,0,100)/100)
-		50: a.energy=a.data.get("energy_max",0)*clampi(amount,0,100)/100
+		50:
+			a.energy=a.data.get("energy_max",0)*clampi(amount,0,100)/100
+			a.energy_fraction=0
 		51: a.shield=a.data.shield*256*clampi(amount,0,100)/100
 		52: a.stock=clampi(amount,0,1000000)
 		53: missed+=1
@@ -299,12 +343,15 @@ func dispatch(sim) -> void:
 			102:
 				if who!=sim.player:
 					sim.passive[who]=3
-			103:
-				# Approximate bunker garrisoning by rallying nearby infantry.
-				if sim.valid(x):
-					for a in sim.actors:
-						if a.team==who and a.hp>0 and a.type in [0,1,32,34] and sim.distance(x,a)<=6 and a.order=="idle":
-							sim.set_order(a,"move",x)
+			105:
+				if sim.research(who,Book.FIRST+x):
+					labs_started+=1
+			103,106:
+				if Cargo.order(sim,remaps.get(who,who),remaps.get(x,x)):
+					boarding+=1
+			107:
+				if Cargo.unload(sim,remaps.get(who,who)):
+					unloads+=1
 			_:
 				mutate(sim,op,who,x,y,z,w)
 				dirty=true
@@ -348,7 +395,7 @@ func run(sim) -> void:
 		if notices[i].until<=sim.tick:
 			notices.remove_at(i)
 	for id in patrols.keys():
-		if not sim.live(id) or sim.actors[id].order not in ["advance","idle"]:
+		if not sim.live(id) or sim.actors[id].hidden or sim.actors[id].order not in ["advance","idle"]:
 			patrols.erase(id)
 		elif sim.actors[id].order=="idle":
 			var route: Array=patrols[id]
@@ -368,6 +415,7 @@ func controls(team: int) -> bool:
 func stats() -> Dictionary:
 	return {"fired":state[FIRED],"scripts":state[AI_STARTED],"instructions":state[AI_STEPS],
 		"script_errors":state[AI_FAILED],"attacks":state[AI_ORDERS],"defenders":state[RESPONSES],"orders":orders,
+		"research":labs_started,"boarding":boarding,"embarked":embarked,"garrisoned":garrisoned,"unloads":unloads,
 		"spawns":spawned,"transfers":transfers,"production":production,"result":state[RESULT],
 		"scripted":scripted,"skipped":state[SKIPPED],"missed":missed,"timer":state[TIMER]/24}
 

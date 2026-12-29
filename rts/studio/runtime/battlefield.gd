@@ -204,6 +204,19 @@ func action(op: String,arg:=-1) -> void:
 			mode=""
 		"next": page=arg
 		"home": center(sim.start)
+		"technology":
+			if sim.winner>=0:
+				return
+			mode=""
+			var used := false
+			for id in sim.selected:
+				if sim.live(id) and sim.actors[id].team==sim.player and sim.Book.command(sim,sim.actors[id],arg):
+					used=true
+			if not used:
+				tell("Cannot use that technology now.")
+		"unload":
+			sim.command(sim.start,"unload")
+			mode=""
 		"move","attack","hold","stop":
 			if op in ["hold","stop"]:
 				sim.command(sim.start,op)
@@ -283,6 +296,7 @@ func _input(e: InputEvent) -> void:
 			KEY_S: action("stop")
 			KEY_B: action("master")
 			KEY_C: action("cancel")
+			KEY_U: action("unload")
 			KEY_HOME: center(sim.start)
 			KEY_Z,KEY_X,KEY_V:
 				if lead()>=0 and not e.ctrl_pressed and not e.meta_pressed:
@@ -402,7 +416,11 @@ func button(r: Rect2,title: String,op: String,arg:=-1,highlight:=false,hint:="")
 	var shift := 0
 	if sprites.draw(self,clip,r.position+Vector2(15,13),20,sim.tick,Vector2i.RIGHT,Color.WHITE,true):
 		shift=21
-	text_at(title,r.position.x+9+shift,r.position.y+(19 if hint!="" else r.size.y*0.5+5),14,INK if highlight else FG,int(r.size.x)-16-shift)
+	var size := 14
+	if op=="research":
+		while size>10 and ThemeDB.fallback_font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>r.size.x-16-shift:
+			size-=1
+	text_at(title,r.position.x+9+shift,r.position.y+(19 if hint!="" else r.size.y*0.5+5),size,INK if highlight else FG,int(r.size.x)-16-shift)
 	if hint!="":
 		text_at(hint,r.position.x+9,r.position.y+36,12,GOLD,int(r.size.x)-16)
 
@@ -825,6 +843,10 @@ func draw_panel() -> void:
 		if a.data.shield:
 			details+="   ·   %d shields"%ceili(a.shield/256.0)
 		line="Unpowered" if a.disabled else str(a.order).capitalize()
+		if a.data.get("room",0)>0:
+			line="Cargo   %d / %d    ·    Right-click to board"%[a.occupied,a.data.room]
+			if not sim.Cargo.enabled(sim,a):
+				line="Transport upgrade required"
 		if a.resource or sim.gas_site(a.team,a.type):
 			line="%d remaining"%a.stock
 		if a.left:
@@ -858,7 +880,9 @@ func draw_panel() -> void:
 	var bottom := "Shift  Waypoints     Ctrl + 1–4  Groups"
 	if id>=0:
 		var unit: Dictionary=sim.actors[id]
-		if unit.data.has("slots"):
+		if unit.type<228 and unit.data.has("energy_max"):
+			top="Energy  %d / %d"%[unit.energy,unit.data.energy_max]
+		elif unit.data.has("slots"):
 			top="Energy  %d / %d    ·    +%d / s    ·    Z   X   V"%[unit.energy,unit.data.energy_max,unit.data.regen_energy]
 		if not unit.buffs.is_empty():
 			var active_buffs := []
@@ -893,6 +917,14 @@ func draw_panel() -> void:
 					for rid in due:
 						parts.append("%s %d / %d"%[sim.deposits[rid].name,sim.balance(sim.player,rid),due[rid]])
 					info="Held / cost    ·    "+"    ·    ".join(parts)
+	if mode=="":
+		for b in buttons:
+			if b[1]=="research" and b[0].has_point(cursor) and sim.upgrades[b[2]].has("pc"):
+				var u: Dictionary=sim.upgrades[b[2]]
+				var quote: Dictionary=sim.research_quote(sim.player,u.id)
+				info="%s   ·   %d M   %d G   ·   %d s"%[u.name,quote.cost,quote.gas,ceili(quote.time/24.0)]
+				if not sim.Book.effect_available(u.pc):
+					info+="   ·   Research only"
 	if expires>Time.get_ticks_msec():
 		info=message
 	text_at(info,614,747,13,GOLD if mode!="" or expires>Time.get_ticks_msec() else SUB,472 if pages>1 else 644)
@@ -906,6 +938,9 @@ func actions() -> Array:
 		options=[["Move   M","move",-1,""],["Attack   A","attack",-1,""],["Hold   H","hold",-1,""],["Stop   S","stop",-1,""]]
 	if id>=0 and not master and sim.actors[id].team==sim.player:
 		var caster: Dictionary=sim.actors[id]
+		sim.Book.actions(sim,caster,options)
+		if not caster.passengers.is_empty():
+			options.append(["Unload   U","unload",-1,"Disembark on nearby open ground"])
 		var slots: Array=caster.data.get("slots",[])
 		for i in slots.size():
 			var skill: int=slots[i]
@@ -940,14 +975,27 @@ func actions() -> Array:
 			var hint := "Research   "+price+"   %d s"%ceili(q.time/24.0)
 			if not sim.extra_price(a.team,tech).is_empty():
 				hint=cost_line(a.team,tech,price)
-			if u.after>=0 and sim.level(a.team,u.after)<sim.upgrades[u.after].levels:
+			if q.get("requires",-1)>=0 and not sim.owns(a.team,q.requires):
+				hint="Needs "+sim.types[q.requires].name
+			elif u.after>=0 and sim.level(a.team,u.after)<sim.upgrades[u.after].levels:
 				hint="Finish "+sim.upgrades[u.after].name
 			elif u.requires>=0 and not sim.owns(a.team,sim.faction_site(a.team,u.requires)):
 				hint="Needs "+sim.types[sim.faction_site(a.team,u.requires)].name
-			options.append(["%s %d"%[u.name,q.level],"research",tech,hint])
+			var title: String=u.name
+			if u.has("pc"):
+				title=title.trim_prefix("Terran ").trim_prefix("Protoss ").trim_prefix("Zerg ")
+				if not sim.Book.effect_available(u.pc):
+					hint="Effect unavailable"
+				elif q.get("requires",-1)<0 or sim.owns(a.team,q.requires):
+					hint="%s   %d s"%[price,ceili(q.time/24.0)]
+			if not u.has("pc") or u.pc<=15:
+				title+=" "+str(q.level)
+			options.append([title,"research",tech,hint])
 		var sets := {"train":sim.trainable(a),"build":sim.buildable(a)}
 		if not master and not sim.sandbox and not sim.profiles.has(a.team):
 			sets.convert=Rules.MORPH.get(a.type,[])+Rules.ADDON.get(a.type,[])
+			if a.type==38 and sim.level(a.team,sim.Book.FIRST+sim.Book.TECH+32):
+				sets.convert.append(103)
 		for op in sets:
 			for kind in sets[op]:
 				if not sim.types.has(kind) or unique.has(kind):

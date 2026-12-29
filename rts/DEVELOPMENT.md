@@ -327,6 +327,10 @@ The editor and standalone player carry the same two x64 libraries in their PCKs.
 
 [ai.h](combat/ai.h) resolves four-byte tags against the original directory-first and later directory-offset layouts. It supports two bounded 64 KiB banks, 96 concurrent threads and up to 256 instructions per thread per update. Unknown opcodes and invalid branches halt the affected thread. Recognized commands with unimplemented effects increment the skipped counter. The interpreter groups some town requests and uses the existing economy for affordability, queues, placement and prerequisites. Each team has a production cap per unit type and four defense lists. The approximation uses the target tile to distinguish blocked and open ground, and the unit destroy score for strength. An attack order uses the project’s pathfinder. The local scanner obtains AI data from the selected disc archives. Never commit the imported banks or projects.
 
+[research.h](combat/research.h) reads the base and expansion DAT column layouts plus CHK restrictions and price overrides. Slots 0–60 represent upgrades. Slots 61–104 represent technologies. The [adapter](studio/runtime/pc_research.gd) offsets these slots by 32768, below the project ID range. Tables are optional so old PC projects still load. Imported levels reset per map and remain separate from custom campaign research carryover. Research requests retain the desired level and priority while the bridge reports completed and active work. The AI waits for the requested upgrade level to start and retries interrupted jobs.
+
+[transport.h](combat/transport.h) checks eligibility and slot transitions. The campaign snapshot includes available capacity or passenger size. The AI reserves seats in unit order and selects by squared distance. [transport.gd](studio/runtime/transport.gd) owns actor links and updates occupancy on the live pathing grid. A passenger keeps its ID and supply usage. Its location follows the carrier for trigger checks. The verifier counts accepted boarding orders separately from completed embarkations and bunker entries.
+
 [opening.h](combat/opening.h) retains the one-pass API and integer comparison helpers for compatibility.
 
 [extension.cpp](combat/extension.cpp) binds those operations using the Godot 4.8 C ABI. The adapter accepts bounded integer arrays, detaches them before mutation and keeps no pointers into the simulation. [combat.gd](studio/runtime/combat.gd) schedules actions on the simulation clock, owns references to actors and submits native operations. The renderer consumes the resulting positions, effects and audio cues. Code comes only from the editor pack. No project may supply a library path. A writable user data folder that permits native code is required.
@@ -362,5 +366,8 @@ For the release-template integration suite, pass a private directory prepared by
 The suite opens eight maps in each scene. It creates a rescue and barracks victory
 on Wasteland, advances the Desperate Alliance countdown to the final attack and
 removes the five installations on Braxis. It also checks both loss paths and
-restarts. These tests manipulate match state to reach the conditions quickly.
+restarts. Check the enemy lab retry and actual bunker occupancy on those maps.
+A separate field for each disc exercises map prices, cancellations, team-specific
+effects, ability commands, carrier capacity, blocked drops and bunker fire.
+These tests manipulate match state to reach the conditions quickly.
 They do not play a complete campaign.

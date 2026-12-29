@@ -66,6 +66,68 @@ struct Director {
 		if (cap && n >= cap) n = cap-1;
 		if ((want & 255) < n) want = (priority<<8) | n;
 	}
+	// PROGRESS is the last live lab snapshot: cap, completed level and
+	// level currently in progress. Requests survive interruptions and retries.
+	void study(int team, int id, int n, int priority) {
+		if (team == v[M::HUMAN] || Research::lab(id) < 0 || n <= 0) return;
+		int slot = team*Research::SLOTS+id;
+		int progress = v[M::PROGRESS+slot];
+		n = clamp(n,0,progress&255);
+		Word &want = v[M::STUDY+slot];
+		if (n > ((progress>>8)&255) && n > (want&255)) want = (priority<<8)|n;
+	}
+	bool pending(int team, bool dispatch) {
+		auto *desired = v+M::STUDY+team*Research::SLOTS;
+		auto *progress = v+M::PROGRESS+team*Research::SLOTS;
+		int sent[Research::SLOTS];
+		for (int i = 0; i < Research::SLOTS; ++i) sent[i] = 0;
+		for (int slot = 0; slot < 12; ++slot) {
+			int best = -1;
+			for (int i = 0; i < (dispatch ? Research::SLOTS : Research::TECH); ++i) {
+				if (!desired[i] || sent[i]) continue;
+				int level = (progress[i]>>8)&255, started = (progress[i]>>16)&255;
+				if ((desired[i]&255) <= level || level >= (progress[i]&255)) desired[i] = 0;
+				else if (!dispatch && started < (desired[i]&255)) return true;
+				else if (!started && (best < 0 || (desired[i]>>8) > (desired[best]>>8))) best = i;
+			}
+			if (!dispatch || best < 0) break;
+			if (!m.emit(M::RESEARCH,team,best)) break;
+			sent[best] = 1;
+		}
+		return false;
+	}
+	void load(int team, int location, int op) {
+		// Positive SPACE is the carrier's unreserved room. A negative value
+		// is the passenger's slot requirement. Reserve in stable actor order.
+		for (int i = 0; i < m.count && m.budget > 0; ++i) {
+			auto *a = m.units+i*M::ACTOR;
+			--m.budget;
+			if (a[M::TEAM] != team || (a[M::STATE] & (M::UNFINISHED|M::HIDDEN)) || !m.at(a[M::CELL],location)) continue;
+			if (op == M::UNLOAD) {
+				if (Transport::carrier(a[M::TYPE]) && a[M::TYPE] != 125) m.emit(op,a[M::ID]);
+				continue;
+			}
+			if (a[M::SPACE] >= 0 || a[M::SPACE] < -8) continue;
+			int best = -1, score = 0;
+			for (int j = 0; j < m.count && m.budget > 0; ++j) {
+				auto *b = m.units+j*M::ACTOR;
+				--m.budget;
+				if (b[M::TEAM] != team || (op == M::GARRISON) != (b[M::TYPE] == 125) ||
+						!Transport::accepts(b[M::TYPE],a[M::TYPE],-a[M::SPACE],b[M::SPACE]) ||
+						(op == M::GARRISON && !m.at(b[M::CELL],location))) continue;
+				int width = v[M::WIDTH], from = clamp(a[M::CELL],0,65535), to = clamp(b[M::CELL],0,65535);
+				int x = from%width-to%width, y = from/width-to/width;
+				int dist = x*x+clamp(y,-32000,32000)*clamp(y,-32000,32000);
+				if (best < 0 || dist < score) { best = j; score = dist; }
+			}
+			if (best < 0) continue;
+			auto *b = m.units+best*M::ACTOR;
+			if (!m.emit(op,a[M::ID],b[M::ID])) return;
+			b[M::SPACE] += a[M::SPACE];
+			a[M::SPACE] = 0;
+			a[M::STATE] |= M::BUSY;
+		}
+	}
 	// Select a hostile base first. Ties follow the stable match unit order.
 	void attack(int team, bool all, bool random_target = false) {
 		if (team == v[M::HUMAN]) return;
@@ -73,7 +135,7 @@ struct Director {
 		for (int j = 0; j < m.count; ++j) {
 			const auto *u = m.units+j*M::ACTOR;
 			int p = u[M::TEAM];
-			if (p < 0 || p >= 8 || !m.active(p) || m.ally(team,p) || !m.is(229,u[M::TYPE]) || u[M::TYPE] == 101) continue;
+			if ((u[M::STATE]&M::HIDDEN) || p < 0 || p >= 8 || !m.active(p) || m.ally(team,p) || !m.is(229,u[M::TYPE]) || u[M::TYPE] == 101) continue;
 			int score = random_target ? m.random() : (p == v[M::HUMAN] ? 2 : 0) + int(bool(u[M::STATE]&M::HQ));
 			if (score > best) { best = score; cell = u[M::CELL]; }
 		}
@@ -82,7 +144,7 @@ struct Director {
 		for (int j = 0; j < m.count; ++j) {
 			auto *u = m.units+j*M::ACTOR;
 			int type = u[M::TYPE];
-			if (u[M::TEAM] != team || !m.is(229,type) || !(u[M::STATE]&M::ARMED) || (u[M::STATE]&M::UNFINISHED)) continue;
+			if (u[M::TEAM] != team || !m.is(229,type) || !(u[M::STATE]&M::ARMED) || (u[M::STATE]&(M::UNFINISHED|M::HIDDEN))) continue;
 			if (!all && party[type] <= 0) continue;
 			if (party[type] > 0) --party[type];
 			if (!m.emit(M::ASSAULT,u[M::ID],cell)) break;
@@ -116,7 +178,7 @@ struct Director {
 				auto *u = m.units+i*M::ACTOR;
 				int k = u[M::TYPE], status = u[M::STATE];
 				if (u[M::TEAM] != team || !m.is(229,k) || !(status&M::ARMED) ||
-						(status&(M::UNFINISHED|M::BUSY)) || (status>>M::TARGET_SHIFT)) continue;
+						(status&(M::UNFINISHED|M::BUSY|M::HIDDEN)) || (status>>M::TARGET_SHIFT)) continue;
 				if (!pass && used[k] >= list[k]) continue;
 				int cost = clamp(v[M::FLAGS+k]>>8,1,65535);
 				if (maximum && strength+cost > maximum) continue;
@@ -137,6 +199,14 @@ struct Director {
 		for (int j = 0; j < m.count; ++j) {
 			const auto *u = m.units+j*M::ACTOR;
 			if (u[M::TEAM] == team && m.is(229,u[M::TYPE])) ++count[u[M::TYPE]];
+		}
+		if (v[M::LOGISTICS+team] == 1) {
+			const int candidates[] = {11,69,84};
+			for (int k : candidates) {
+				if (!count[k == 11 ? 114 : 155]) continue;
+				int cap = v[M::CAPS+team*M::KINDS+k];
+				request(team,k,cap ? clamp(cap-1,0,5) : 3,50);
+			}
 		}
 		auto *desired = v+M::REQUEST+team*M::KINDS;
 		for (int slot = 0; slot < 4; ++slot) {
@@ -192,6 +262,11 @@ struct Director {
 				case 3: case 4: case 56: v[M::AI_TEAMS] |= 1 << p; break;
 				case 6: case 19: case 20: case 21: case 22: case 69:
 					request(p,type,n,op == 6 ? a[3] : 70); break;
+				case 7: if (type < Research::TECH) study(p,type,n,a[3]); break;
+				case 8: study(p,Research::TECH+M::half(a),1,a[2]); break;
+				case 71:
+					if (pending(p,false)) { s[PC] = start; s[WAKE] = now+12; return; }
+					break;
 				case 9: case 10: case 62: case 70: case 76: case 78:
 					if (m.total(p,p,type,0,op == 10) < n) {
 						if (op == 62 || op == 70 || op == 76) request(p,type,n,90);
@@ -239,7 +314,11 @@ struct Director {
 					break;
 				case 36: s[PC] = 0; return;
 				case 37: m.emit(M::RESCUE,p); break;
-				case 41: m.emit(M::GARRISON,p,m.center(s[REGION])); break;
+				case 41: load(p,s[REGION],M::GARRISON); break;
+				case 43: v[M::LOGISTICS+p] = -1; break;
+				case 44: if (v[M::LOGISTICS+p] >= 0) v[M::LOGISTICS+p] = 1; break;
+				case 85: load(p,s[REGION],M::BOARD); break;
+				case 86: load(p,s[REGION],M::UNLOAD); break;
 				case 48: if (m.random() < n) s[PC] = type; break;
 				case 49: if (now >= n*60*M::FPS) s[PC] = type; break;
 				case 57: s[PC] = M::half(a + (v[M::RACE] == 1 ? 0 : v[M::RACE] == 0 ? 2 : 4)); break;
@@ -295,6 +374,7 @@ inline void Campaign::run_ai() {
 	if (v[ELAPSED] >= v[AI_AT]) {
 		for (int p = 0; p < 8; ++p)
 			if (p != v[HUMAN] && (v[AI_TEAMS] & (1 << p))) {
+				d.pending(p,true);
 				d.produce(p);
 				d.defend(p);
 			}

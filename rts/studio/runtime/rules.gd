@@ -53,7 +53,7 @@ static func weapon(w: PackedByteArray, i: int, repeats: int, motion:=PackedByteA
 	if fly>0 and fly<209 and motion.size()==3135:
 		speed=mini(65536,motion.decode_u32(418+4*fly))
 		accel=motion.decode_u16(1254+2*fly)
-	return {"index":i,"mode":w[2470+i],"life":w[2600+i],"speed":speed,"accel":accel,
+	return {"index":i,"upgrade":w[2210+i],"bonus":w.decode_u16(3900+2*i),"mode":w[2470+i],"life":w[2600+i],"speed":speed,"accel":accel,
 		"forward":w[4680+i],"up":w[4810+i],"count":clampi(w[4290+i],1,2),"damage":w.decode_u16(3640+2*i),"min":w.decode_u32(1170+4*i),
 		"range":w.decode_u32(1690+4*i),"kind":w[2340+i],"delay":maxi(1,w[4160+i]),
 		"hits":maxi(1,w[4290+i])*maxi(1,repeats),"effect":w[2730+i],
@@ -76,6 +76,12 @@ static func from_tables(art) -> Dictionary:
 		t.air = weapon(w,u[6348+turret],u[6576+turret],f)
 		t.shield = u.decode_u16(2700+2*i) if u[2472+i] else 0
 		t.armor = u[8856+i]
+		t.armor_upgrade = u[8400+i]
+		t.space = u[17368+i]
+		t.room = u[17596+i]
+		if flags&0x200000:
+			t.energy_max = 250 if flags&64 else 200
+			t.energy_start = 50
 		t.size = u[8628+i]
 		t.sight = clampi(u[8172+i],1,16)
 		t.acquire = u[7944+i]
@@ -125,6 +131,7 @@ static func overrides(types: Dictionary, sections: Dictionary) -> void:
 		for gun in [t.ground,t.air]:
 			if not gun.is_empty() and gun.index>=0 and gun.index<(data.size()-3648)/4:
 				gun.damage = data.decode_u16(3648+2*gun.index)
+				gun.bonus = data.decode_u16(3648+(data.size()-3648)/2+2*gun.index)
 
 static func unit(label: String, race: int, hp: int, cost: int, gas: int, time: int, supply: int, capacity: int) -> Dictionary:
 	return {"name":label,"race":race,"hp":hp,"cost":cost,"gas":gas,"time":maxi(1,time),

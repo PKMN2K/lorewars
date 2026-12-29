@@ -38,11 +38,19 @@ The animation player follows a deterministic selection of the original visual in
 
 ## PC campaign missions
 
-Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show objectives and **F11** to export. For older projects, use **PC project → Import native animations…** with the matching source and save again. This also refreshes the AI data. Each new match starts with fresh timers, switches, alliances and script positions.
+Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show objectives and **F11** to export. For older projects, use **PC project → Import native animations…** with the matching source and save again. This also refreshes the AI scripts, research tables and names. Each new match starts with fresh timers, switches, alliances and script positions.
 
 The C++ runtime checks the original map conditions during play. It handles location checks, resources, switches, unit counts, kills, deaths, score counters, timers, waits, selected transmissions as text, map pings, camera movement, reinforcements, ownership transfers, scripted orders and mission outcomes. Edited locations and placements feed those same checks. A custom F12 mission or custom race assignment overrides the imported campaign logic. Multiplayer maps retain the local skirmish rules.
 
-Computer towns can run production requests, force limits, defensive assignments and attack instructions imported from the base game and expansion. LoreWars chooses building sites and attack targets using its own terrain and movement rules. Some commands are approximate or skipped. Examples include transport loading, bunker occupancy, technology research, special abilities, sound playback for dialogue and cinematic sequences. These gaps can prevent a mission from finishing. The PC catalog lets you select missions individually. On victory, a Set Next Scenario action can preselect a matching mission in the same game when you return to the menu. Use the Campaign Editor for a custom sequence.
+Computer towns can request production, research technologies, upgrade their forces, wait for research to start, assign defenders, garrison bunkers, load and unload transports and attack. LoreWars chooses building sites and attack targets using its own terrain and movement rules. Some commands are approximate or skipped. Remaining gaps include coordinated air drops, special abilities, sound playback for dialogue and cinematic sequences. These gaps can prevent a mission from finishing. The PC catalog lets you select missions individually. On victory, a Set Next Scenario action can preselect a matching mission in the same game when you return to the menu. Use the Campaign Editor for a custom sequence.
+
+### Research and transport controls
+
+Select the research building to see available work. Hover over a button for the full name, price and duration. Press **C** to cancel an active job and refund the cost. A building can run one job at a time. The starting levels, maximums, prices and availability come from the map and the matching PC tables. Research applies to existing units and new production for that player. A restart restores the authored starting levels.
+
+Weapons, armor, shield plating and several range, speed, sight and energy upgrades affect combat. Select an eligible unit after research to use Stim Packs, change tank mode, cloak, burrow or morph a Hydralisk into a Lurker. Lurkers attack while burrowed. Some technologies and ammunition upgrades still only record completion. **Effect unavailable** marks these jobs in the command panel. Transitions and movement use the desktop simulation's timing and tile grid.
+
+Select ground units and right-click a friendly Dropship, Shuttle or upgraded Overlord. Overlords require Ventral Sacs. A bunker accepts infantry and gives firing occupants additional range. Select the carrier and press **U** or click **Unload** to drop passengers onto nearby free ground. If space runs out, move the transport and try again. Passengers die with an aircraft. A destroyed bunker releases as many occupants as the surrounding terrain allows.
 
 ## PC weapon timing
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "opening.h"
+#include "research.h"
+#include "transport.h"
 
 namespace lw {
 // Persistent per-match CHK state. The bridge owns the backing array. No global
@@ -19,12 +21,14 @@ struct Campaign {
 		EVENT = 11672, MAX_EVENTS = 1024, MAX_NEW = 512,
 		CAPS = EVENT + MAX_EVENTS * 6, DEFENSE = CAPS + 8 * 228,
 		MIN_FORCE = DEFENSE + 8 * 4 * 228, MAX_FORCE = MIN_FORCE + 8,
-		DEFAULT_BUILD = MAX_FORCE + 8, RESPONSES = DEFAULT_BUILD + 8, FIXED = RESPONSES + 1,
-		ACTOR = 5, RECORD = 600, KINDS = 228, FPS = 24
+		DEFAULT_BUILD = MAX_FORCE + 8, RESPONSES = DEFAULT_BUILD + 8, STUDY = RESPONSES + 1,
+		PROGRESS = STUDY+8*Research::SLOTS, LOGISTICS = PROGRESS+8*Research::SLOTS,
+		FIXED = LOGISTICS+8,
+		ACTOR = 6, RECORD = 600, KINDS = 228, FPS = 24
 	};
-	enum Actor { TYPE, TEAM, CELL, STATE, ID };
-	enum Status { UNFINISHED = 1, ARMED = 2, BUSY = 4, HQ = 8, FLYING = 32, ISLAND = 64, TARGET_SHIFT = 8 };
-	enum Event { PRODUCTION = 100, ASSAULT, RESCUE, GARRISON, DEFEND };
+	enum Actor { TYPE, TEAM, CELL, STATE, ID, SPACE };
+	enum Status { UNFINISHED = 1, ARMED = 2, BUSY = 4, HQ = 8, FLYING = 32, ISLAND = 64, HIDDEN = 128, TARGET_SHIFT = 8 };
+	enum Event { PRODUCTION = 100, ASSAULT, RESCUE, GARRISON, DEFEND, RESEARCH, BOARD, UNLOAD };
 	Word *v;
 	Word *units;
 	const uint8_t *records;
@@ -177,7 +181,7 @@ struct Campaign {
 		auto *u = units + count*ACTOR;
 		Word id = -1-(count-v[COUNT]);
 		if (!emit(44,p,type,cell,property,id)) return false;
-		u[TYPE] = type; u[TEAM] = p; u[CELL] = cell; u[STATE] = 0; u[ID] = id;
+		u[TYPE] = type; u[TEAM] = p; u[CELL] = cell; u[STATE] = 0; u[ID] = id; u[SPACE] = 0;
 		++count;
 		return true;
 	}

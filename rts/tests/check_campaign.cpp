@@ -180,11 +180,130 @@ static void defense() {
 	assert(f.v[C::RESPONSES]==1); // no air response signed up
 }
 
+static void research_tables() {
+	using R = Research;
+	static_assert(R::ROWS==1104 && R::STRIDE==26 && R::COUNT==2690);
+	static_assert(C::PROGRESS==27801 && C::FIXED==28649 && C::ACTOR==6);
+	assert(R::lab(7)==122 && R::lab(54)==120 && R::lab(61)==112 && R::lab(93)==135);
+	for (bool tech : {false,true}) for (bool bw : {false,true}) {
+		Word packet[R::COUNT]={};
+		int n = tech ? (bw ? 44 : 24) : (bw ? 61 : 46);
+		packet[0]=tech;
+		packet[1]=n*((tech ? 18 : 20)+bw);
+		packet[2]=38*n;
+		packet[3]=n*(tech ? 9 : 13)+(n&1);
+		auto *data=reinterpret_cast<uint8_t *>(packet+R::DAT);
+		auto *limits=reinterpret_cast<uint8_t *>(packet+R::LIMITS);
+		auto *prices=reinterpret_cast<uint8_t *>(packet+R::PRICES);
+		prices[1]=1;
+		data[2]=100;
+		data[(tech ? 17 : 19)*n+1]=1;
+		limits[26*n]=1; // player zero takes defaults
+		limits[24*n]=tech ? 1 : 3;
+		limits[25*n]=1;
+		limits[n]=0; // player one has a personal lock
+		auto *custom=prices+n+(n&1);
+		custom[0]=75;
+		custom[2*n]=31;
+		custom[4*n]=9;
+		custom[6*n]=45;
+		R::run(packet);
+		auto *row=packet+R::ROWS;
+		assert(packet[0]==n && row[2]==75 && row[R::STRIDE+2]==100);
+		assert(row[10]==(tech ? 1 : 3) && row[11]==0 && row[18]==1 && row[19]==0);
+		if (tech) assert(row[3]==0 && row[4]==31 && row[6]==9 && row[8]==45);
+		else assert(row[3]==31 && row[4]==9 && row[5]==45);
+		packet[1]=1;
+		R::run(packet);
+		assert(packet[0]==0);
+	}
+	Word prices[]={7,1,3,100,75,100,75,4000,480};
+	R::quote(prices);
+	assert(prices[0]==175 && prices[1]==175 && prices[2]==4480 && prices[3]==116 && prices[4]);
+	Word blocked[]={7,1,1,100,75,100,75,4000,480};
+	R::quote(blocked);
+	assert(!blocked[4]);
+	Word armor[]={40*256,10*256,0,1,3,6*256,1,2};
+	Damage::shielded(armor);
+	assert(armor[0]==40*256 && armor[1]==6*256);
+	Word stats[Improvements::COUNT]={};
+	stats[Improvements::LEVEL+7]=2;
+	stats[Improvements::LEVEL+16]=1;
+	stats[Improvements::GROUND]=7; stats[Improvements::GROUND+1]=3; stats[Improvements::GROUND+2]=128;
+	Improvements::run(stats);
+	assert(stats[Improvements::GROUND]==6 && stats[Improvements::GROUND+2]==160);
+	Word stim[Tactics::COUNT]={0,0,0,40*256};
+	Tactics::run(stim); assert(stim[Tactics::RESULT]==Tactics::REJECT);
+	stim[Tactics::LEARNED]=1;
+	Tactics::run(stim); assert(stim[Tactics::HP]==30*256 && stim[Tactics::DURATION]==296);
+}
+
+static void research_ai() {
+	Fixture f(1,0,64);
+	f.record(0)[2372]=0; f.record(0)[2373]=1;
+	f.action(0,0,15)[20]='R';
+	auto *bank=f.record(1);
+	bank[0]='R'; bank[4]=20;
+	// Queue two levels, a higher priority technology and an unavailable
+	// upgrade. wait_upgrades is released on start of the final level.
+	const uint8_t code[]={3,7,2,7,0,60,8,0,0,90,7,1,0,0,100,71,82,36};
+	for (unsigned j=0;j<sizeof(code);++j) bank[20+j]=code[j];
+	int state=C::PROGRESS+Research::SLOTS;
+	f.v[state+7]=3; f.v[state+61]=1;
+	f.step(0);
+	assert(f.v[C::OUT]==2 && f.v[C::EVENT]==C::RESEARCH && f.v[C::EVENT+2]==61 && f.v[C::EVENT+8]==7);
+	f.v[state+7]|=1<<16;
+	f.v[state+61]|=1<<16;
+	f.step(24);
+	assert(!f.v[C::OUT] && !f.v[C::ORE+1]);
+	f.v[state+7]=3; // interrupted
+	f.step(48);
+	assert(f.v[C::OUT]==1 && f.v[C::EVENT+2]==7);
+	f.v[state+7]=3+(1<<8)+(2<<16);
+	f.step(72);
+	assert(f.v[C::ORE+1]==2000 && !f.v[C::AI_FAILED] && !f.v[C::SKIPPED]);
+}
+
+static void cargo() {
+	using T = Transport;
+	Word ship[]={42,8,4,0,5,4,1,0,-1,T::BOARD};
+	T::run(ship);
+	assert(ship[T::COMMAND]==T::BLOCKED);
+	ship[T::SACS]=1; ship[T::COMMAND]=T::BOARD;
+	T::run(ship);
+	assert(ship[T::COMMAND]==T::EMBARK && ship[T::USED]==8);
+	ship[T::COMMAND]=T::BOARD;
+	T::run(ship); assert(ship[T::COMMAND]==T::BLOCKED);
+	ship[T::COMMAND]=T::UNLOAD;
+	T::run(ship); assert(ship[T::COMMAND]==T::BLOCKED && ship[T::USED]==8);
+	ship[T::COMMAND]=T::DESTROY;
+	T::run(ship); assert(ship[T::COMMAND]==T::LOST && ship[T::USED]==4);
+	assert(!T::accepts(125,7,1,4) && !T::accepts(11,30,4,8) && T::accepts(125,32,1,1));
+	Fixture f(1,5,64);
+	f.record(0)[2372]=0; f.record(0)[2373]=1;
+	f.action(0,0,16)[20]='T'; f.action(0,0,16)[0]=1;
+	auto *bank=f.record(1);
+	bank[0]='T'; bank[4]=20;
+	bank[20]=41; bank[21]=85; bank[22]=86; bank[23]=36;
+	f.actor(0,0,1,1); f.actor(1,125,1,0); f.actor(2,0,1,16);
+	f.actor(3,11,1,17); f.actor(4,0,1,121);
+	int space[]={-1,1,-1,8,-1};
+	C ctx(f.v.data());
+	for (int i=0;i<5;++i) ctx.units[C::ACTOR*i+C::SPACE]=space[i];
+	f.step(0);
+	assert(f.v[C::OUT]==3 && f.v[C::EVENT]==C::GARRISON && f.v[C::EVENT+2]==1);
+	assert(f.v[C::EVENT+6]==C::BOARD && f.v[C::EVENT+7]==2 && f.v[C::EVENT+8]==3);
+	assert(f.v[C::EVENT+12]==C::UNLOAD && f.v[C::EVENT+13]==3);
+}
+
 int main() {
+	research_tables();
+	research_ai();
+	cargo();
 	defense();
 	continuation();
 	geography();
 	timer_and_rescue();
 	ai(false,false); ai(true,false); ai(false,true);
-	std::puts("Campaign state, timing, locations, transfers, outcomes, production caps, defense and both AI bank layouts passed.");
+	std::puts("Campaign state, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
 }

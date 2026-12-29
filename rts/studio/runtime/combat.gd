@@ -102,8 +102,8 @@ func schedule(sim,a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 static func apply_damage(sim,b: Dictionary,power: int,kind: int,divisor: int,team:=-1) -> void:
 	if b.hp<=0 or b.invulnerable or power<=0:
 		return
-	var result: PackedInt32Array=ClassDB.class_call_static(CLASS,&"damage",
-		PackedInt32Array([b.hp,b.shield,sim.armor_of(b),b.data.size,kind,power,divisor]))
+	var result: PackedInt32Array=ClassDB.class_call_static(CLASS,&"shield_damage",
+		PackedInt32Array([b.hp,b.shield,sim.armor_of(b),b.data.size,kind,power,divisor,b.data.get("plating",0)]))
 	b.hp=result[0]
 	b.shield=result[1]
 	if b.hp<=0:

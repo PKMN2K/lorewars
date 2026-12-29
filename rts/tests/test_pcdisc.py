@@ -14,6 +14,24 @@ from mpq_reader import Item, _Found, _find_data_type
 
 
 class PCTests(unittest.TestCase):
+    def test_research_tables(self):
+        import base64
+        for u, t, ups, skills in [(46, 24, 920, 432), (61, 44, 1281, 836)]:
+            upgrades, tech = bytearray(ups), bytearray(skills)
+            struct.pack_into("<H", upgrades, 16 * u, 1)
+            struct.pack_into("<H", tech, 14 * t + 2, 2)
+            files = {"arr/upgrades.dat": bytes(upgrades), "arr/techdata.dat": bytes(tech),
+                     "rez/stat_txt.tbl": struct.pack("<3H", 2, 6, 12) + b"Range\0Boost\0"}
+            db = pcdisc.research_tables(files.__getitem__)
+            self.assertEqual(len(db["names"]), u + t)
+            self.assertEqual(db["names"][0], "Range")
+            self.assertEqual(db["names"][u+1], "Boost")
+            self.assertEqual(base64.b64decode(db["upgrades"]), upgrades)
+            self.assertEqual(base64.b64decode(db["tech"]), tech)
+            files["arr/techdata.dat"] = bytes(432 if t == 44 else 836)
+            with self.assertRaises(ValueError):
+                pcdisc.research_tables(files.__getitem__)
+
     def test_campaign_banks(self):
         import base64
         files = {"scripts/aiscript.bin": b"a" * 128}

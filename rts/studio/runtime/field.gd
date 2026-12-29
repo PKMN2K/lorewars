@@ -188,6 +188,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,"fired":-100000,"weapon_fx":-1,
 		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
+		"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
 	actors.append(a)
 	mark(a,true)
@@ -275,7 +276,7 @@ func control_group(number: int,save: bool) -> void:
 	else:
 		selected.clear()
 		for id in groups.get(number,[]):
-			if live(id) and actors[id].team==player:
+			if live(id) and actors[id].team==player and not actors[id].hidden:
 				selected.append(id)
 
 func route(mask: PackedByteArray,origin: int,goal: int) -> PackedInt32Array:
@@ -323,7 +324,8 @@ func bonus(a: Dictionary,op: int) -> int:
 	return total
 
 func speed_of(a: Dictionary) -> int:
-	return clampi(a.data.speed+bonus(a,5)-bonus(a,7),1,32) if a.data.speed else 0
+	var speed: int=(a.data.speed*3+1)/2 if a.stim_until>tick else a.data.speed
+	return clampi(speed+bonus(a,5)-bonus(a,7),1,32) if a.data.speed else 0
 
 func armor_of(a: Dictionary) -> int:
 	return clampi(a.data.armor+bonus(a,4)-bonus(a,8),0,255)
@@ -332,7 +334,7 @@ func damage_of(a: Dictionary,gun: Dictionary) -> int:
 	return mini(65535,gun.damage+bonus(a,6))
 
 func walk(a: Dictionary,goal: int) -> bool:
-	if not valid(goal) or not a.data.speed or a.move>0 or goal==a.cell:
+	if a.burrowed or not valid(goal) or not a.data.speed or a.move>0 or goal==a.cell:
 		return false
 	var air: bool=a.data.flying
 	var at := nearby(goal,air,4,a.id)

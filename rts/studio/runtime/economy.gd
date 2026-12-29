@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 extends "field.gd"
 
+const Cargo := preload("res://runtime/transport.gd")
 const QUEUE_LIMIT := 5
 const SUPPLY_LIMIT := 400 # The tables store half-units.
 const LARVA_PERIOD := 342
@@ -140,9 +141,11 @@ func reset_order(a: Dictionary) -> void:
 	a.progress=0
 	a.path.clear()
 	a.stuck=0
-	a.hidden=false
+	a.hidden=a.carrier>=0
 
 func set_order(a: Dictionary,order: String,at:=-1,target:=-1,append:=false) -> void:
+	if a.carrier>=0 or (a.burrowed and order not in ["hold","idle","attack"]):
+		return
 	if append and a.order!="idle":
 		if a.orders.size()<32:
 			a.orders.append([order,at,target])
@@ -439,7 +442,7 @@ func mine_tick(a: Dictionary) -> void:
 	a.progress+=1
 	if a.progress<rule.ticks:
 		return
-	a.hidden=false
+	a.hidden=a.carrier>=0
 	a.progress=0
 	node.miner=-1
 	a.cargo=rule.tail if node.stock==0 else mini(rule.load,node.stock)
@@ -564,9 +567,10 @@ func convert(id: int,kind: int) -> bool:
 	if not live(id):
 		return false
 	var a: Dictionary=actors[id]
-	if a.left or not a.research.is_empty() or not a.queue.is_empty() or not qualified(a.team,kind):
+	if a.hidden or a.left or not a.research.is_empty() or not a.queue.is_empty() or not qualified(a.team,kind):
 		return false
-	if kind in Rules.MORPH.get(a.type,[]):
+	var lurker: bool=a.type==38 and kind==103 and not a.burrowed and level(a.team,Cargo.Book.FIRST+Cargo.Book.TECH+32)>0
+	if lurker or kind in Rules.MORPH.get(a.type,[]):
 		if not pay(a.team,kind,maxi(0,types[kind].supply-a.data.supply)):
 			return false
 		set_order(a,"morph")
@@ -687,8 +691,12 @@ func remove_actor(a: Dictionary,killer:=-1,silent:=false,record:=true) -> void:
 	if not silent and (a.data.has("id") or (a.type<228 and not a.resource)) and revealed(a):
 		effect.emit(a.type,"death",a.cell,a.facing)
 	a.research={}
+	if a.carrier>=0:
+		Cargo.detach(self,a)
 	a.hp=0
 	mark(a,false)
+	if not a.passengers.is_empty():
+		Cargo.unload(self,a.id,true,killer,silent)
 	reset_order(a)
 	selected.erase(a.id)
 	if live(a.builder):

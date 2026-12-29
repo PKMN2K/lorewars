@@ -143,6 +143,8 @@ static func capture(sim,route: Dictionary,previous: Dictionary) -> Dictionary:
 	if route.research:
 		for id in sim.levels.get(sim.player,{}):
 			var u: Dictionary=sim.upgrades[id]
+			if u.has("pc"):
+				continue
 			carry.tech[research_key(u)]=sim.level(sim.player,id)
 	else:
 		carry.tech.clear()
@@ -160,6 +162,8 @@ static func restore(sim,carry: Dictionary) -> void:
 	if carry.is_empty():
 		return
 	for u in sim.upgrades.values():
+		if u.has("pc"):
+			continue
 		if sim.profiles.has(sim.player) and u.id not in sim.profiles[sim.player].research:
 			continue
 		var n: int=mini(u.levels,carry.tech.get(research_key(u),0))

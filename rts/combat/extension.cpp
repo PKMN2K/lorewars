@@ -37,6 +37,13 @@ struct Operation {
 Operation operations[] = {
 	{"advance", lw::Shot::COUNT + 4, lw::Shot::run},
 	{"damage", lw::Damage::COUNT, lw::Damage::run},
+	{"shield_damage", lw::Damage::COUNT+1, lw::Damage::shielded},
+	{"research", lw::Research::COUNT, lw::Research::run},
+	{"quote", lw::Research::QUOTE, lw::Research::quote},
+	{"improve", lw::Improvements::COUNT, lw::Improvements::run},
+	{"recharge", 4, lw::Tactics::recharge},
+	{"tactics", lw::Tactics::COUNT, lw::Tactics::run},
+	{"transport", lw::Transport::COUNT, lw::Transport::run},
 	{"splash", lw::Splash::COUNT, lw::Splash::run},
 	{"opening", 0, nullptr},
 	{"campaign", -1, nullptr},

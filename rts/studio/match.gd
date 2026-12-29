@@ -208,6 +208,8 @@ func load_scenario(m,art,race: int) -> void:
 			if i in teams or starts.has(i):
 				player=i
 				break
+	if combat!=null:
+		Book.install(self,art.native.research,{} if melee else m.game_sections)
 	if m.fog.size()==width*height:
 		for i in seen.size():
 			seen[i]=int((m.fog[i]&(1<<player))==0)
@@ -243,10 +245,13 @@ func load_scenario(m,art,race: int) -> void:
 				first=a.cell
 			if flags&2:
 				a.hp=maxi(256,a.hp*mini(raw[pos+17],100)/100)
+			if flags&8:
+				a.energy=a.data.get("energy_max",0)*mini(raw[pos+19],100)/100
 			if flags&4:
 				a.shield=a.shield*mini(raw[pos+18],100)/100
 			var state := raw.decode_u16(pos+12)&raw.decode_u16(pos+26)
 			a.invulnerable=a.invulnerable or bool(state&16)
+			a.burrowed=bool(state&2)
 			a.cloak=a.cloak or bool(state&3)
 	for pair in attached_units:
 		var child: Dictionary=actors[pair[0]]
@@ -376,6 +381,12 @@ func command(at: int,mode:="context",append:=false) -> void:
 		var a: Dictionary=actors[uid]
 		if a.team!=player or a.left or a.hidden or a.type==Rules.LARVA:
 			continue
+		if mode=="unload":
+			Cargo.unload(self,uid)
+			continue
+		if mode=="context" and id>=0 and id!=uid and combat!=null and actors[id].team==player:
+			if Cargo.order(self,uid,id,append) or Cargo.order(self,id,uid,append):
+				continue
 		if a.data.building:
 			if not trainable(a).is_empty():
 				a.rally=-1 if mode=="stop" else at
@@ -426,12 +437,16 @@ func detected(team: int,b: Dictionary) -> bool:
 	if team==player:
 		return detectors[b.cell]!=0
 	for a in actors:
-		if a.hp>0 and a.team==team and a.data.detector and not a.left and not a.disabled and distance(a.cell,b)<=a.data.sight:
+		if a.hp>0 and a.team==team and a.data.detector and not a.hidden and not a.left and not a.disabled and distance(a.cell,b)<=a.data.sight:
 			return true
 	return false
 
 func gun_for(a: Dictionary,b: Dictionary) -> Dictionary:
-	return a.data.air if b.data.flying else a.data.ground
+	var gun: Dictionary=a.data.air if b.data.flying else a.data.ground
+	if a.carrier>=0 and not gun.is_empty() and actors[a.carrier].type==125:
+		gun=gun.duplicate()
+		gun.range+=32
+	return gun
 
 func can_target(a: Dictionary,b: Dictionary) -> bool:
 	return b.hp>0 and not b.hidden and not b.invulnerable and enemy(a.team,b.team) and not gun_for(a,b).is_empty() and detected(a.team,b)
@@ -462,7 +477,7 @@ func acquire(a: Dictionary) -> int:
 func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	a.repeat_shot=a.aim==b.cell and tick-a.fired<=gun.delay+1 and a.fired>=a.travel_end
 	a.air_shot=b.data.flying
-	a.wait=gun.delay
+	a.wait=maxi(1,gun.delay/2) if a.stim_until>tick else gun.delay
 	a.aim=b.cell
 	a.flash=3
 	a.facing=point(b.cell)-point(a.cell)
@@ -481,7 +496,7 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	for n in gun.hits:
 		if gun.effect in [2,3,24] and gun.radii[2]>0:
 			for c in actors:
-				if c.id==a.id or c.hp<=0 or c.team>=8 or c.data.flying!=b.data.flying or (gun.effect!=2 and not enemy(a.team,c.team)):
+				if c.id==a.id or c.hp<=0 or c.hidden or c.team>=8 or c.data.flying!=b.data.flying or (gun.effect!=2 and not enemy(a.team,c.team)):
 					continue
 				var dist := 0 if c.id==b.id else gap(c,b)
 				if dist<=gun.radii[2]:
@@ -500,6 +515,8 @@ func advance(a: Dictionary) -> void:
 		finish(a)
 
 func fight(a: Dictionary) -> void:
+	if a.burrowed and a.type!=103:
+		return
 	if a.order=="move":
 		advance(a)
 		return
@@ -524,6 +541,12 @@ func fight(a: Dictionary) -> void:
 				a.order="advance"
 		elif d<=weapon.range and d>=weapon.min:
 			if a.wait==0 and a.move==0:
+				if a.type==103 and not a.burrowed and combat!=null:
+					if a.team!=player and ai_enabled:
+						Book.command(self,a,11)
+					return
+				if combat!=null and ai_enabled and a.team!=player and a.type in [0,32] and a.hp>20*256 and a.stim_until<=tick:
+					Book.command(self,a,0)
 				shoot(a,b,weapon)
 			return
 		elif a.order=="hold" or not a.data.speed or (a.order!="attack" and d>a.data.sight*32):
@@ -540,6 +563,17 @@ func upkeep(a: Dictionary) -> void:
 		a.shield=mini(d.shield*256,a.shield+7)
 	if d.regen and not a.left and a.queue.is_empty():
 		a.hp=mini(d.hp*256,a.hp+4)
+	if combat!=null and a.type<228 and d.has("energy_max") and not a.left and not a.disabled:
+		var energy: PackedInt32Array=ClassDB.class_call_static(Combat.CLASS,&"recharge",
+			PackedInt32Array([a.energy*256+a.energy_fraction,d.energy_max,a.type,int(a.cloak)]))
+		a.energy=energy[0]/256
+		a.energy_fraction=energy[0]%256
+		a.cloak=bool(energy[3])
+	if a.carrier>=0:
+		var host: Dictionary=actors[a.carrier]
+		if host.type==125 and not host.disabled and not a.disabled:
+			fight(a)
+		return
 	if d.race==Rules.TERRAN and d.building and not a.left and a.hp*3<d.hp*256 and not a.invulnerable:
 		a.hp-=20
 		if a.hp<=0:
@@ -561,6 +595,7 @@ func upkeep(a: Dictionary) -> void:
 	if a.hp<=0 or a.type==Rules.LARVA:
 		return
 	match a.order:
+		"board": Cargo.tick(self,a)
 		"mine","return": mine_tick(a)
 		"build": start_site(a)
 		"construct","repair": service(a)
@@ -658,7 +693,7 @@ func ai_step(team: int) -> void:
 	var workers := 0
 	var troops := []
 	for a in actors:
-		if a.hp<=0:
+		if a.hp<=0 or a.carrier>=0:
 			continue
 		if a.team==team:
 			if a.data.depot and not a.left:
@@ -757,6 +792,8 @@ func step() -> void:
 		a.flash=maxi(0,a.flash-1)
 		a.move=maxi(0,a.move-1)
 		upkeep(a)
+		if not a.passengers.is_empty():
+			Cargo.sync(self,a)
 	if combat!=null:
 		combat.step(self)
 	if mission!=null:

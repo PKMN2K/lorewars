@@ -11,6 +11,7 @@ var pictures := PackedInt32Array()
 var turrets := PackedInt32Array()
 var missiles := PackedInt32Array()
 var sounds := {}
+var research := {}
 var campaign_ai := [PackedByteArray(),PackedByteArray()]
 
 static func number(v: Variant,low: int,high: int) -> bool:
@@ -66,6 +67,24 @@ func decode(data: Variant,units: PackedByteArray,load_texture: Callable) -> bool
 		return false
 	if not data.get("sheets") is Array or data.sheets.size()>400 or not data.get("images") is Dictionary or data.images.size()>500:
 		return false
+	# Optional for projects exported by versions predating PC research.
+	if data.has("research"):
+		var db: Variant=data.research
+		if not db is Dictionary or not db.get("names") is Array:
+			return false
+		for key in ["upgrades","tech"]:
+			if not db.get(key) is String or db[key].length()>1708:
+				return false
+			research[key]=Marshalls.base64_to_raw(db[key])
+		var sc: bool=research.upgrades.size()==920 and research.tech.size()==432
+		if not sc and (research.upgrades.size()!=1281 or research.tech.size()!=836):
+			return false
+		if db.names.size()!=(70 if sc else 105):
+			return false
+		for label in db.names:
+			if not label is String or label.length()>80:
+				return false
+		research.names=db.names
 	var banks: Variant=data.get("campaign_ai",["",""])
 	if not banks is Array or banks.size()!=2:
 		return false
