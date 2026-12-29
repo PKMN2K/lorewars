@@ -15,6 +15,7 @@ var checkpoint_blocked := false
 const Campaign := preload("res://standalone/campaign.gd")
 const Bundle := preload("res://standalone/bundle.gd")
 const Battlefield := preload("res://runtime/battlefield.gd")
+const Routes := preload("res://runtime/campaign_runtime.gd")
 const Picker := preload("res://faction_picker.gd")
 const Model := preload("res://model.gd")
 const Sprites := preload("res://sprites.gd")
@@ -150,6 +151,8 @@ func _ready() -> void:
 	add_child(credits)
 	if data.has("campaign"):
 		setup_campaign()
+	elif categories!=null:
+		select_group_start()
 	else:
 		select_map(0)
 	if verify:
@@ -169,8 +172,13 @@ func fill_maps(group: int) -> void:
 
 func change_group(group: int) -> void:
 	fill_maps(group)
+	select_group_start()
+
+func select_group_start() -> void:
 	if not visible_maps.is_empty():
-		select_map(visible_maps[0])
+		var disc: String=["SC","","BW",""][categories.selected]
+		var first := Routes.first_mission(data.maps,disc)
+		select_map(first if first in visible_maps else visible_maps[0])
 
 func select_map(index: int) -> void:
 	if index==selected or index<0 or index>=data.maps.size() or game!=null:
@@ -200,6 +208,7 @@ func select_map(index: int) -> void:
 			var sim := Battlefield.Battle.new({},pc.map,pc.art,pc_race)
 			var sides: PackedByteArray=pc.map.game_sections.get("SIDE",PackedByteArray())
 			pc_meta={"player":sim.player,"side":Battlefield.Music.side_for(sim,pc.map,pc_race),"melee":sim.melee,"teams":sim.participants.size(),
+				"briefing":sim.campaign_runtime!=null and sim.campaign_runtime.intro_ms>0,
 				"mission":sim.mission!=null or (sim.campaign_runtime!=null and sim.campaign_runtime.scripted),"open":sim.melee and (sides.size()!=12 or sides[sim.player]>=3)}
 			pc_overview=make_overview()
 	play_menu_music()
@@ -319,7 +328,7 @@ func start_match() -> void:
 		game.skip_opening=verifying or (opened_terran and pc.map.member=="SC-C0194")
 		opened_terran=pc.map.member=="SC-C0409"
 		game.open({},pc.map,pc.art,pc_race,true,picks)
-	if data.format==4 and game.sim.campaign_runtime!=null:
+	if progress.is_empty() and game.sim.campaign_runtime!=null:
 		var target: int=game.sim.campaign_runtime.tutorial_target(data.maps,selected)
 		if target>=0:
 			game.tutorial_action=skip_tutorial.bind(game,target)
@@ -340,7 +349,7 @@ func return_to_menu() -> void:
 	game=null
 	if not progress.is_empty() and not verifying:
 		resolve(battle)
-	elif not verifying and data.get("format",0)==4 and battle.winner==battle.player and battle.campaign_runtime!=null:
+	elif progress.is_empty() and not verifying and battle.winner==battle.player and battle.campaign_runtime!=null:
 		var route: int=battle.campaign_runtime.follow_up(data.maps,selected)
 		if route>=0:
 			select_map(route)
@@ -755,6 +764,9 @@ func request_start() -> void:
 		start_match()
 		return
 	var c: Dictionary=data.campaign[selected]
+	if pc_meta.get("briefing",false) and c.briefing=="" and c.dialogue=="" and selected==progress.current and not progress.complete:
+		start_match()
+		return
 	briefing.title="Mission %02d    /    %s"%[selected+1,project.name]
 	briefing_text.clear()
 	briefing_text.push_color(accent)

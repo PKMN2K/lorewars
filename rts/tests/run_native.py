@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(binary, test="check_studio.gd", args=(), stdin=None):
+def run(binary, test="check_studio.gd", args=(), stdin=None, discs=()):
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp)
         studio = path / "studio"
@@ -26,9 +26,18 @@ def run(binary, test="check_studio.gd", args=(), stdin=None):
         dest = path / binary.name
         shutil.copy2(binary, dest)
         shutil.copytree(binary.parent / "backend", path / "backend")
+        if discs:
+            sources = path / "Game Assets" / "Source Files"
+            sources.mkdir(parents=True)
+            for i, disc in enumerate(discs):
+                dest_iso = sources / f"Disc {i + 1}.ISO"
+                try:
+                    dest_iso.hardlink_to(disc.resolve())
+                except OSError:
+                    shutil.copyfile(disc, dest_iso)
         subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
                         "--", dest.with_suffix(".pck"), "--test"], check=True)
-        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test in ("check_pc_projects.gd", "check_pc_campaign.gd", "check_pc_portraits.gd", "check_pc_cinema.gd", "check_pc_music.gd") else 180,
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if discs or test in ("check_pc_projects.gd", "check_pc_campaign.gd", "check_pc_portraits.gd", "check_pc_cinema.gd", "check_pc_music.gd") else 180,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout.decode(errors="replace"))
         if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
@@ -51,6 +60,8 @@ if __name__ == "__main__":
     parser.add_argument("--pc-cinema", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
                         help="Play original opening and victory cinematics from the two PC discs")
     parser.add_argument("--pc-catalog", type=Path, help="Private build_pc_catalog input directory")
+    parser.add_argument("--pc-defaults", nargs=2, type=Path, metavar=("STARCRAFT", "BROODWAR"),
+                        help="Test no-argument startup and standalone mission defaults against both local discs")
     args = parser.parse_args()
     run(args.binary)
     run(args.binary, "check_runtime.gd")
@@ -77,6 +88,9 @@ if __name__ == "__main__":
         if args.rom:
             paths.append(args.rom.resolve())
         run(args.binary, "check_assets.gd", paths, (phrase + "\n").encode())
+    if args.pc_defaults:
+        player = args.binary.with_name("StarCraft64X" + args.binary.suffix)
+        run(player, "check_pc_defaults.gd", discs=args.pc_defaults)
     if args.pc_music:
         player = args.binary.with_name("StarCraft64X" + args.binary.suffix)
         for role, template in (("editor", args.binary), ("player", player)):

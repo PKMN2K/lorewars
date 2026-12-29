@@ -108,6 +108,10 @@ func run() -> void:
 	while scene.scanning:
 		await process_frame
 	playing(scene.menu_music,edition+"-title")
+	if player:
+		var selection: PackedInt32Array=scene.catalog_list.get_selected_items()
+		var first := "SC-C0409" if edition=="SC" else "BW-C0030"
+		check(selection.size()==1 and scene.available_maps[selection[0]].id==first,"Default opening mission for "+edition)
 	check(scene.menu_music.stream!=null and scene.menu_music.stream.loop_end*4==PC.Music.index()[edition+"-title"].bytes,"Loop full title")
 	scene.picker.hide()
 	var ids := ["SC-C0203","SC-C0431"] if edition=="SC" else ["BW-C0030","BW-C0503"]

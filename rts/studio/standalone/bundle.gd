@@ -85,6 +85,11 @@ static func manifest() -> Dictionary:
 			m.group=int(m.group)
 		if m.has("atlas") and (data.format<3 or not Model.integer(m.atlas,0,data.atlases.size()-1)):
 			return {}
+		if m.has("entry"):
+			if not m.has("atlas") or not m.entry is String or not PC.is_pc(m.entry):
+				return {}
+			if catalog and m.entry.left(4)!=["SC-C","SC-M","BW-C","BW-M"][m.group]:
+				return {}
 		if not valid_record(m,PC.LIMIT if m.has("atlas") else Model.Catalog.LIMIT):
 			return {}
 		total+=int(m.bytes)
@@ -105,7 +110,7 @@ static func read_map(data: Dictionary,index: int) -> Dictionary:
 		return {}
 	var meta: Dictionary=data.maps[index]
 	var doc := read_record(record_path(index),meta)
-	if doc.get("name")!=meta.name:
+	if doc.get("name")!=meta.name or (meta.has("entry") and doc.get("entry")!=meta.entry):
 		return {}
 	if not meta.has("atlas"):
 		return Model.validate(doc)

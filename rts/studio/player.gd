@@ -5,7 +5,7 @@ extends "studio.gd"
 
 func _ready() -> void:
 	standalone=true
-	notice="Choose a race for training and open start locations."
+	notice="Open a PC disc or place it in Game Assets / Source Files for automatic campaign selection."
 	get_window().title="StarCraft 64X"
 	super._ready()
 	var args := OS.get_cmdline_user_args()
@@ -19,10 +19,42 @@ func _ready() -> void:
 	for arg in args:
 		if arg=="--training":
 			practice()
-			break
+			return
 		if FileAccess.file_exists(arg):
 			_drop(PackedStringArray([arg]))
-			break
+			return
+	var local := Bridge.default_source(Bridge.pc_sources())
+	if local!="":
+		_pc_file(local)
+
+func current_mission() -> int:
+	if sim==null or sim.campaign_runtime==null or catalog_rom=="" or rom!=catalog_rom or map==null or battlefield.scenario!=map:
+		return -1
+	return available_maps.find_custom(func(row): return row.id==map.member)
+
+func _sync_match() -> void:
+	super._sync_match()
+	var index := current_mission()
+	if index>=0:
+		catalog_target=index
+		var target: int=sim.campaign_runtime.tutorial_target(available_maps,index)
+		if target>=0:
+			battlefield.tutorial_action=_skip_tutorial.bind(battlefield,target)
+
+func _skip_tutorial(source: Battlefield,target: int) -> void:
+	if battlefield==source and source.intro.active:
+		source.leave()
+		start_scan(catalog_rom,available_maps[target].id)
+
+func _end_match() -> void:
+	var index := current_mission()
+	var next := -1
+	if index>=0 and sim.winner==sim.player:
+		next=sim.campaign_runtime.follow_up(available_maps,index)
+	super._end_match()
+	if next>=0:
+		catalog_target=next
+		_show_catalog()
 
 func practice() -> void:
 	begin_match({},null,null)

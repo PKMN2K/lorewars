@@ -26,6 +26,10 @@ The [shared player](studio/pc_animation.gd) validates frame bounds, track keys, 
 
 Run the synthetic reader tests with `python3 -B -m unittest discover -s rts/tests -p 'test_pcanim.py'`. With the local discs, the PC project tests also check signed pivots, directional mirroring, movement across cells, firing, death, expansion actions, custom clip priority, F8 playback, legacy map upgrades and malformed frames.
 
+Run `python3 -B rts/tests/run_native.py "$LINUX_EDITOR" --pc-defaults "$SC_ISO" "$BW_ISO"` to test automatic launch, the tutorial jump, renamed maps, campaign overrides and an earlier PC project in an isolated release folder. The harness uses read-only input images and removes the temporary installation after the run.
+
+New format 3 and 4 PC records include the original disc entry. The reader compares it with the hashed map record. The mission runtime resolves Set Next Scenario using that entry and the edition. Old full catalogs can still use their group and display name. Duplicate destinations, paths, multiplayer rows and self references never advance a mission.
+
 The standalone format 3 manifest indexes shared PC atlases separately. A campaign may use the same format. Each numbered map and atlas has a length and digest. The runtime checks both before opening a PC scenario in the shared battlefield. Menu formats 1 and 2 remain available for projects without PC assets. The export does not require a backend process at runtime.
 
 Run the PC checks with two local images in one folder. The tests use a custom unit, a native sprite override, an F12 objective, two tilesets and a custom faction. They exercise saving, reopening, editing a game project, campaign preview and the embedded menu. The native test runner includes these checks with `--pc-iso`.

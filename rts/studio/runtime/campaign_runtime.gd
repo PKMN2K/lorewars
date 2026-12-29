@@ -72,7 +72,9 @@ func _init(sim,m,bank) -> void:
 	state[HEIGHT]=sim.height
 	state[NLOC]=m.locations.size()
 	state[RANDOM]=m.source.size()+1
-	state[RACE]=sim.races.get(sim.player,1)
+	# Script race branches can run at tick zero, before actor recount.
+	var sides: PackedByteArray=sections.get("SIDE",PackedByteArray())
+	state[RACE]=sides[sim.player] if sides.size()==12 and sides[sim.player]<3 else sim.races.get(sim.player,Rules.TERRAN)
 	for p in 8:
 		state[OWN+p]=sections.OWNR[p]
 		state[FORCE+p]=forces[p] if forces.size()>=8 else -1
@@ -566,29 +568,73 @@ func stats() -> Dictionary:
 		"spawns":spawned,"transfers":transfers,"production":production,"result":state[RESULT],
 		"scripted":scripted,"skipped":state[SKIPPED],"missed":missed,"timer":state[TIMER]/24}
 
-# Set Next Scenario is a name in a private catalog, never a filesystem path.
-# Preserve other editions, custom campaign routes and ambiguous matches.
+# Map titles are editable. Resolve campaign filenames against the disc entries
+# included in this build, never against arbitrary files or multiplayer titles.
+const SCENARIOS := {
+	"SC-C0049":"protoss01", "SC-C0059":"protoss02", "SC-C0074":"protoss03", "SC-C0081":"protoss04",
+	"SC-C0103":"protoss05", "SC-C0117":"protoss06", "SC-C0136":"protoss07", "SC-C0153":"protoss08",
+	"SC-C0169":"protoss09", "SC-C0176":"protoss10", "SC-C0187":"tutorial", "SC-C0194":"terran01",
+	"SC-C0203":"terran02", "SC-C0225":"terran03", "SC-C0242":"terran04", "SC-C0260":"terran05",
+	"SC-C0278":"terran06", "SC-C0303":"terran07", "SC-C0323":"terran08", "SC-C0340":"terran09",
+	"SC-C0356":"terran10", "SC-C0371":"terran11", "SC-C0394":"terran12", "SC-C0409":"tutorial",
+	"SC-C0430":"tutorial", "SC-C0431":"zerg01", "SC-C0449":"zerg02", "SC-C0458":"zerg03",
+	"SC-C0469":"zerg04", "SC-C0487":"zerg05", "SC-C0510":"zerg06", "SC-C0526":"zerg07",
+	"SC-C0533":"zerg08", "SC-C0545":"zerg09", "SC-C0554":"zerg10",
+	"BW-C0030":"protoss01", "BW-C0059":"protoss02", "BW-C0078":"protoss03", "BW-C0102":"protoss04",
+	"BW-C0124":"protoss05", "BW-C0136":"protoss06", "BW-C0150":"protoss07", "BW-C0176":"protoss08",
+	"BW-C0192":"terran01", "BW-C0207":"terran02", "BW-C0237":"terran03", "BW-C0260":"terran04",
+	"BW-C0269":"terran05a", "BW-C0301":"terran05b", "BW-C0328":"terran06", "BW-C0349":"terran07",
+	"BW-C0439":"terran08", "BW-C0463":"bonus", "BW-C0503":"zerg01", "BW-C0531":"zerg02",
+	"BW-C0568":"zerg03", "BW-C0593":"zerg04a", "BW-C0603":"zerg04b", "BW-C0613":"zerg04c",
+	"BW-C0623":"zerg04d", "BW-C0633":"zerg04e", "BW-C0643":"zerg04f", "BW-C0653":"zerg05",
+	"BW-C0695":"zerg06", "BW-C0704":"zerg07", "BW-C0720":"zerg08", "BW-C0747":"zerg09",
+	"BW-C0769":"zerg10",
+}
+
+static func entry(row: Dictionary) -> String:
+	return row.get("entry",row.get("id",""))
+
+static func edition(row: Dictionary) -> String:
+	var id := entry(row)
+	if id!="":
+		return id.left(2) if SCENARIOS.has(id) else ""
+	# Older full-catalog packs stored only a group and a display name.
+	match int(row.get("group",-1)):
+		0: return "SC"
+		2: return "BW"
+	return ""
+
+static func first_mission(maps: Array,disc: String) -> int:
+	var starts := ["SC-C0409","SC-C0194"] if disc=="SC" else ["BW-C0030"] if disc=="BW" else []
+	for id in starts:
+		for i in maps.size():
+			if entry(maps[i])==id:
+				return i
+	return -1
+
 func follow_up(maps: Array,current: int) -> int:
 	return scenario_index(maps,current,next_scenario)
 
 func tutorial_target(maps: Array,current: int) -> int:
-	if not can_skip_tutorial or current<0 or current>=maps.size() or maps[current].get("group",-1)!=0:
+	if not can_skip_tutorial or current<0 or current>=maps.size() or edition(maps[current])!="SC":
 		return -1
 	return scenario_index(maps,current,"terran01.scm")
 
-func scenario_index(maps: Array,current: int,filename: String) -> int:
-	if current<0 or current>=maps.size() or int(maps[current].get("group",-1)) not in [0,2]:
+static func scenario_index(maps: Array,current: int,filename: String) -> int:
+	if current<0 or current>=maps.size():
 		return -1
+	var disc := edition(maps[current])
 	var leaf := filename.to_lower()
-	if leaf.get_extension() not in ["scm","scx"] or not leaf.get_basename().is_valid_identifier():
-		return -1
 	var name := leaf.get_basename()
+	if disc=="" or leaf.get_extension() not in ["scm","scx"] or not name.is_valid_identifier():
+		return -1
 	var match_id := -1
 	for i in maps.size():
-		if maps[i].group!=maps[current].group:
+		if edition(maps[i])!=disc:
 			continue
-		var label: String=maps[i].name
-		if label.get_slice(" / ",0).strip_edges().to_lower()!=name:
+		var id := entry(maps[i])
+		var scenario: String=SCENARIOS[id] if id!="" else maps[i].name.get_slice(" / ",0).strip_edges().to_lower()
+		if scenario!=name:
 			continue
 		if match_id!=-1 or i==current:
 			return -1

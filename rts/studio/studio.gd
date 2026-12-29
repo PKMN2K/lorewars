@@ -97,6 +97,8 @@ var guard: ConfirmationDialog
 var pending: Callable
 var action := ""
 var available_maps := []
+var catalog_target := -1
+var opened_terran := false
 var rom := ""
 var worker := Thread.new()
 var scanning := false
@@ -516,6 +518,8 @@ func clear_source() -> void:
 	catalog_rom = ""
 	requested_rom = ""
 	available_maps.clear()
+	catalog_target=-1
+	opened_terran=false
 	catalog_list.clear()
 	tile_list.clear()
 	art = null
@@ -1304,6 +1308,8 @@ func load_file(path: String) -> void:
 		if state.is_empty():
 			report("Invalid or incomplete PC project. The current draft is unchanged.",RED)
 			return
+		if standalone:
+			Exporter.apply_pc_defaults(state,Bridge.pc_sources())
 		clear_source()
 		race=state.race
 		use_scenario(state.map,state.art)
@@ -1495,6 +1501,8 @@ func finish_scan(result: Dictionary) -> void:
 		session_key = pending_key
 		pending_key = ""
 		available_maps = result.maps
+		catalog_target=-1
+		opened_terran=false
 		catalog_music=result.get("music",{})
 		pc_edition=result.revision.right(2) if result.get("order")=="pc" else ""
 		picker.title = "Game Assets   /   Choose a scenario" if not session_key.is_empty() else "StarCraft 64   /   Choose a scenario"
@@ -1556,8 +1564,12 @@ func _show_catalog() -> void:
 	for item in available_maps:
 		catalog_list.add_item("%s     %s     ·     %s     ·     %d × %d     ·     %d units" % [item.id,display_map(item),Atlas.ERA[int(item.tileset)],item.width,item.height,item.units])
 	if not available_maps.is_empty():
-		catalog_list.select(0)
+		var index := catalog_target
+		if standalone and index<0:
+			index=Battlefield.Battle.CampaignRuntime.first_mission(available_maps,pc_edition)
+		catalog_list.select(maxi(0,index))
 		picker.popup_centered()
+		catalog_list.ensure_current_is_visible()
 
 func _open_member() -> void:
 	var selection := catalog_list.get_selected_items()
@@ -1608,6 +1620,9 @@ func begin_match(draft: Dictionary,scenario,atlas,picks: Array=[]) -> void:
 	controls.hide()
 	menu_music.silence()
 	battlefield=Battlefield.new()
+	if standalone:
+		battlefield.skip_opening=opened_terran and scenario!=null and scenario.member=="SC-C0194"
+		opened_terran=scenario!=null and scenario.member=="SC-C0409"
 	add_child(battlefield)
 	battlefield.restarted.connect(_sync_match)
 	battlefield.departed.connect(_end_match)

@@ -23,7 +23,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 
 **Asset privacy.** PC projects and exports contain readable artwork and game data. They do not copy the disc, game executables or source password. Keep private projects local. Use only content you have permission to share in any game you distribute.
 
-**Runtime scope.** F5 and exported games share the [desktop simulation](#what-this-preview-simulates). Maps imported from the two PC campaign catalogs can run their [mission triggers and AI](#pc-campaign-missions). F12 missions take precedence.
+**Runtime scope.** F5 and exported games share the [desktop simulation](#what-this-preview-simulates). See [standalone defaults](#standalone-defaults) and [PC mission triggers and AI](#pc-campaign-missions). F12 missions take precedence.
 
 ## Original PC unit animations
 
@@ -36,11 +36,21 @@ Opening a PC map or creating one from a supported local source imports the origi
 
 The animation player follows a deterministic selection of the original visual instructions. Random waits and branching idles can differ from retail. Some glow, palette, weapon and layered effects are approximate. A previewable cast, morph or burrow sequence does not add the corresponding gameplay ability. The simulation reads bounded attack and damage markers from the imported clips. This update applies to PC projects and leaves cartridge rendering unchanged.
 
+## Standalone defaults
+
+Put the two original PC images together in `Game Assets/Source Files` beside StarCraft 64X. Launching the player opens the scenario picker with title music and selects Boot Camp for StarCraft or Escape from Aiur for Brood War. A local ISO takes priority over a locked archive. With both ISOs available, StarCraft opens first. Use **Open PC ISO** to switch games. Encrypted sources still ask for the password locally. The editor continues to wait for your selection.
+
+You can launch a particular project or image directly, or use `--training` to go straight to practice. With no local source the player offers its normal lobby. Startup never downloads a game.
+
+PC maps use their included combat, research, transports, mission scripts, AI, sound, animated portraits and movies automatically where supported. Opening an older `.lwpc` in the player, previewing a campaign or building an executable can fill missing data from matching local ISOs in **Source Files**. The reader checks the tileset and gameplay tables, and checks the original scenario before adding mission media. The project on disk stays unchanged. To keep the upgrade in the editable project or use an encrypted source, use **Import animations and sounds…** and save. Without matching data older maps retain their available features. Keep builds that include your disc assets private.
+
+F11 keeps your map order, race assignments and quick start setting. In the player and in a multi-map export, a victory can select the next mission when its original scenario is present exactly once in the same edition. A renamed map keeps its identity. Leaving early or losing keeps the current map selected. A Campaign Editor project follows its own routes, locks and checkpoints. A chapter with an original briefing goes straight to it unless the author added text or the player is replaying a chapter.
+
 ## PC campaign missions
 
-Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show objectives and **F11** to export. For older projects, use **PC project → Import animations and sounds…** with the matching source and save again. This also refreshes the AI scripts, research tables, names, animated portraits and available mission sounds. Campaign audio requires a matching original scenario. Existing edits stay in your project. Each new match starts with fresh timers, switches, alliances and script positions.
+Open **PC ISO** and select a campaign map. Press **F5** to test, **O** to show objectives and **F11** to export. For older projects in F5, use **PC project → Import animations and sounds…** with the matching source and save again. This also refreshes the AI scripts, research tables, names, animated portraits and available mission sounds. Campaign audio requires a matching original scenario. Existing edits stay in your project. Each new match starts with fresh timers, switches, alliances and script positions.
 
-Briefings play before the match clock starts. Press **Space** to pause or resume, **Right Arrow** to jump to the next line and **R** to replay. Click **Start mission** or press **Enter** or **Esc** to start immediately. **Back** returns to the map or menu. In the full PC catalog, **Skip tutorial** takes you from the Terran tutorial directly to the first Terran mission.
+Briefings play before the match clock starts. Press **Space** to pause or resume, **Right Arrow** to jump to the next line and **R** to replay. Click **Start mission** or press **Enter** or **Esc** to start immediately. **Back** returns to the map or menu. When both missions are available, **Skip tutorial** takes you from Boot Camp to Wasteland without repeating the opening movie.
 
 **PC music** starts in the scenario picker after opening an original ISO or a full **Source Files** archive. The standalone catalog plays the selected game's title track. Each mission uses the player's briefing theme, cycles the three race tracks during combat, and plays the victory or defeat cue once. In skirmishes, an open slot follows your chosen race. The score gets quieter during speech and stops during movies.
 

@@ -423,6 +423,9 @@ func run() -> void:
 		scene.battlefield.paused=true
 		check(scene.sim!=null and scene.sim.campaign_runtime!=null,id+" starts")
 		check(scene.sim.winner<0 and scene.sim.campaign_runtime.scripted,id+" scripted ending")
+		var side: int=m.game_sections.SIDE[scene.sim.player]
+		if side<3:
+			check(scene.sim.campaign_runtime.state[scene.sim.CampaignRuntime.RACE]==side,id+" race for initial AI script branches")
 		await process_frame
 		if voiced:
 			check(loaded.map.audio_streams.size()==m.audio_streams.size(),id+" PC project audio round trip")

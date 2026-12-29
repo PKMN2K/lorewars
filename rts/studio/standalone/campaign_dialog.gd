@@ -267,13 +267,13 @@ func file_selected(path: String) -> void:
 	message("Loaded "+path.get_file(),ACCENT)
 
 func play() -> void:
-	var prepared := Exporter.prepare(settings(),entries)
+	var prepared := Exporter.prepare(settings(),entries,true,Exporter.Bridge.pc_sources())
 	if prepared.has("error"):
 		message(prepared.error,WARN)
 		return
 	preview=preload("res://standalone/game.tscn").instantiate()
 	preview.data=prepared.info
-	preview.preview_maps=entries.duplicate(true)
+	preview.preview_maps=prepared.projects
 	preview.closed.connect(close_preview)
 	hide()
 	get_parent().add_child(preview)

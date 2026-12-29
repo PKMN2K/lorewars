@@ -88,7 +88,7 @@ func build(folder: String,template: String,output: String) -> String:
 		if raw.size()>PC.LIMIT or total>Bundle.MAX_CATALOG_BYTES:
 			return "The catalog exceeds the player limit."
 		records.append(raw)
-		info.maps.append({"name":row.name,"bytes":raw.size(),"sha256":Bundle.digest(raw),"atlas":ids[key],"group":group})
+		info.maps.append({"name":row.name,"entry":uid,"bytes":raw.size(),"sha256":Bundle.digest(raw),"atlas":ids[key],"group":group})
 	var movies := {}
 	var directory := folder.path_join("movies")
 	if DirAccess.dir_exists_absolute(directory):

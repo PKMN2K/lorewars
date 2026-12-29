@@ -5,6 +5,7 @@ extends SceneTree
 const Exporter := preload("res://standalone/exporter.gd")
 const Bundle := preload("res://standalone/bundle.gd")
 const Model := preload("res://model.gd")
+const Routes := preload("res://runtime/campaign_runtime.gd")
 var checks := 0
 var errors := 0
 
@@ -21,6 +22,23 @@ func invalid(settings: Dictionary,maps: Array) -> bool:
 	return Exporter.prepare(settings,maps).has("error")
 
 func validation() -> void:
+	var sources := {"SC":"source-01.zip.001","BW":"local.ISO"}
+	check(Exporter.Bridge.default_source({})=="","No automatic download without local sources")
+	check(Exporter.Bridge.default_source(sources)=="local.ISO","Prefer an unlocked disc")
+	sources.SC="local2.iso"
+	check(Exporter.Bridge.default_source(sources)=="local2.iso","Base game first for a complete pair")
+	var rows := [{"entry":"SC-M0001","name":"Terran01"},{"entry":"BW-C0192","name":"Terran01"},
+		{"entry":"SC-C0194","name":"Changed title"},{"entry":"SC-C0409","name":"Training"},{"entry":"BW-C0030","name":"Opening"}]
+	check(Routes.first_mission(rows,"SC")==3 and Routes.first_mission(rows,"BW")==4,"First campaigns in each edition")
+	check(Routes.first_mission(rows.slice(0,3),"SC")==2,"Missing tutorial falls back to Wasteland")
+	check(Routes.scenario_index(rows,3,"Terran01.scm")==2,"Same edition even with renamed maps")
+	check(Routes.scenario_index(rows,4,"Terran01.scx")==1,"Keep expansion routes separate")
+	check(Routes.scenario_index(rows,0,"Terran01.scm")==-1,"No multiplayer campaign route")
+	check(Routes.scenario_index(rows,3,"../Terran01.scm")==-1,"Reject paths")
+	check(Routes.scenario_index(rows,2,"Terran01.scm")==-1,"No self target")
+	rows.append({"entry":"SC-C0194","name":"Other version"})
+	check(Routes.scenario_index(rows,3,"Terran01.scm")==-1,"Do not guess between duplicate missions")
+	check(Routes.scenario_index([{"id":"BW-C0260"},{"id":"BW-C0301"}],0,"terran05b.scx")==1,"Disc picker alternate route")
 	var settings := Bundle.settings("River / Watch")
 	var small := Model.fresh(false)
 	check(not invalid(settings,[small]),"minimal project")

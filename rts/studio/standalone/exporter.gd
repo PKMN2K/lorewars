@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Movies := preload("res://runtime/movie_bank.gd")
+const Bridge := preload("res://bridge.gd")
 const Bundle := preload("res://standalone/bundle.gd")
 const PC := Bundle.PC
 const Model := preload("res://model.gd")
@@ -96,7 +97,54 @@ static func menu_settings(info: Dictionary) -> Dictionary:
 		s[key]=info[key]
 	return s
 
-static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dictionary:
+# Complete older PC projects on a private playback copy. No source paths,
+# archive access or reader scripts are needed by the resulting executable.
+static func apply_pc_defaults(state: Dictionary,sources: Dictionary) -> void:
+	var m: PC.Scenario=state.map
+	var disc := m.member.left(2)
+	var path: String=sources.get(disc,"")
+	if path.get_extension().to_lower()!="iso":
+		return
+	var art: PC.Atlas=state.art
+	var campaign := m.member.contains("-C")
+	var animations: Dictionary=art.packet.get("animations",{})
+	var needs_bank := not animations.has("research") or not animations.has("sounds") or not animations.has("campaign_ai")
+	var needs_scene := campaign and (m.audio_packet.is_empty() or m.portraits.packet.is_empty() or (m.films.is_empty() and not Movies.route(m.member).is_empty()))
+	var needs_music := m.music.size()<(7 if campaign else 19 if disc=="SC" else 20)
+	if not (needs_bank or needs_scene or needs_music):
+		return
+	# The recovered layout has a separate password-protected source. It can
+	# use verified tileset data without unlocking any other files.
+	var entry := disc+"-T"+str(m.tileset) if m.digest==Battle.FirstStrike.DIGEST else m.member
+	var result := Bridge.run(path,entry,Bridge.script_path())
+	var packet: Dictionary=result.get("art",{})
+	if packet.get("table")!=art.packet.table or packet.get("play")!=art.packet.play:
+		return
+	if entry.contains("-T"):
+		if result.get("entry")!=entry or result.get("tileset")!=m.tileset:
+			return
+	elif result.get("map",{}).get("id")!=entry or result.map.get("sha256")!=m.digest:
+		return
+	if needs_bank and packet.has("animations"):
+		var updated := art.packet.duplicate()
+		updated.animations=animations.merged(packet.animations)
+		var atlas := PC.Atlas.new()
+		if atlas.decode(updated):
+			state.art=atlas
+	if result.has("music"):
+		m.music=m.music.merged(result.music)
+	if m.films.is_empty() and result.has("films") and Movies.valid(m.member,result.films):
+		m.films=result.films
+	if m.portraits.packet.is_empty() and result.has("portraits"):
+		m.portraits.install(result.portraits)
+	if m.first_intro.is_empty() and result.has("first_intro") and PC.valid_intro(m,result.first_intro):
+		m.first_intro=result.first_intro
+	if m.audio_packet.is_empty() and result.has("mission_sounds"):
+		var clips := PC.Audio.encode(result.mission_sounds)
+		if clips.size()==result.mission_sounds.size():
+			PC.Audio.install(m,clips)
+
+static func prepare(settings: Dictionary,projects: Array,playable:=true,sources: Dictionary={}) -> Dictionary:
 	if not Bundle.valid_settings(settings):
 		return {"error":"Enter a game title and check the menu settings."}
 	if projects.is_empty() or projects.size()>Bundle.MAX_MAPS:
@@ -121,12 +169,14 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 			if state.is_empty():
 				return {"error":"A PC project is damaged or missing its terrain or unit data."}
 			if playable:
+				apply_pc_defaults(state,sources)
 				var battle := Battle.new({},state.map,state.art,state.race)
 				if battle.start_error!="":
 					return {"error":state.map.title+" — "+battle.start_error}
-				if not battle.participants.has(battle.player) and battle.mission==null:
+				var scripted: bool=battle.mission!=null or (battle.campaign_runtime!=null and battle.campaign_runtime.scripted)
+				if not battle.participants.has(battle.player) and not scripted:
 					return {"error":state.map.title+" needs a playable starting force or a mission."}
-				if battle.cpu.is_empty() and battle.mission==null:
+				if battle.cpu.is_empty() and not scripted:
 					return {"error":state.map.title+" needs an opponent or an F12 mission."}
 			doc=PC.capture(state.map,state.art,state.race)
 			doc.name=doc.name.strip_edges()
@@ -140,6 +190,10 @@ static func prepare(settings: Dictionary,projects: Array,playable:=true) -> Dict
 				info.get_or_add("atlases",[]).append({"bytes":art_bytes.size(),"sha256":key})
 				total+=art_bytes.size()
 			meta.atlas=shared[key]
+			# Authored routes don't need the disc index. Keep their manifest
+			# stable so unchanged builds still find their existing checkpoints.
+			if not settings.has("campaign"):
+				meta.entry=doc.entry
 		else:
 			doc=Model.validate(project)
 			var issue := map_error(doc)
@@ -283,7 +337,7 @@ static func exists(path: String) -> bool:
 static func build(folder: String,target: int,template: String,settings: Dictionary,projects: Array) -> Dictionary:
 	if target not in [0,1] or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder):
 		return {"error":"Choose an existing output folder and desktop target."}
-	var payload := prepare(settings,projects)
+	var payload := prepare(settings,projects,true,Bridge.pc_sources())
 	if payload.has("error"):
 		return payload
 	var dest := folder.path_join(filename(payload.info.title,target))

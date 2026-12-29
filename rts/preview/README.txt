@@ -4,7 +4,7 @@ Extract the entire folder to a location you can write to.
 
 Windows x64
 Run Install-Windows.cmd. Open LoreWars-PC-Windows-x64 and start lorewars.exe
-for the editor or StarCraft64X.exe for skirmishes.
+for the editor or StarCraft64X.exe for campaigns and skirmishes.
 
 Linux x64
 Use Python 3.10 or later. Run python3 install.py, then change to
@@ -20,6 +20,16 @@ Select PC ISO to use your local StarCraft or Brood War discs or matching
 encrypted ZIPs. Keep both games together for shared art. No game discs or
 passwords are included. Game Assets opens the N64 archives.
 
+Standalone defaults
+Put the original ISOs together in Game Assets/Source Files beside the
+programs. StarCraft 64X opens the local picker at Boot Camp for StarCraft
+or Escape from Aiur for Brood War. Use Open PC ISO to switch games. Locked
+archives still require the password. A direct file launch or --training
+takes priority. With no local sources the training lobby remains available.
+F11 keeps your first map and race choices. Include Boot Camp and Wasteland
+for Skip tutorial. A victory can select the next included mission even if
+you rename it. Custom campaign routes and checkpoints take precedence.
+
 Adding units to an expanded N64 ROM
 Open your US image and select Tutorial 1. Load Scout-Flight.lwpatch to try
 two new unit IDs. Edit ground or air units in F6 and assign Idle PNGs in F8.
@@ -32,8 +42,10 @@ Choose PC ISO, open your source and select New PC map. Save project keeps
 an editable .lwpc map with its assets. Use F6 for objects, F8 for PNG
 animations, F10 for races, F12 for triggers and F5 for a playtest.
 F8 also previews the original PC animations. Turn a unit, pause and step
-through its movement or attack. For older projects, open each map, choose
-PC project > Import animations and sounds and save before exporting again.
+through its movement or attack. The player and exporter can complete older
+PC projects using matching local ISOs in Game Assets/Source Files. To save
+the upgrade in the project or to use an encrypted source, open each map,
+choose PC project > Import animations and sounds and save it.
 The PC combat update adds firing and hit timing, missile graphics and
 weapon sounds. The game writes its bundled C++ library to the user data
 folder on first use. Briefings and in-game transmissions play

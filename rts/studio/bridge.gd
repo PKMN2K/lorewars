@@ -18,11 +18,49 @@ static func asset_folder() -> String:
 		base = ProjectSettings.globalize_path("res://").path_join("../..").simplify_path()
 	return base.path_join("Game Assets")
 
-static func source_files() -> String:
+# Look only in the designated source folder. This is a quick selection hint,
+# the backend still verifies the entire disc before it can supply any data.
+static func disc_hint(path: String) -> String:
+	var file := FileAccess.open(path,FileAccess.READ)
+	if file==null or file.get_length() not in [668573696,650532864]:
+		return ""
+	file.seek(16*2048)
+	if file.get_8()!=1 or file.get_buffer(5).get_string_from_ascii()!="CD001" or file.get_8()!=1:
+		return ""
+	file.seek(16*2048+40)
+	match file.get_buffer(32).get_string_from_ascii().strip_edges():
+		"STARCRAFT": return "SC"
+		"BROODWAR": return "BW"
+	return ""
+
+static func pc_sources() -> Dictionary:
 	var folder := asset_folder().path_join("Source Files")
-	for name in ["source-01.zip.001","source-02.zip.001","source-01.zip","source-02.zip"]:
-		if FileAccess.file_exists(folder.path_join(name)):
-			return folder
+	var dir := DirAccess.open(folder)
+	var found := {}
+	if dir==null:
+		return found
+	for name in dir.get_files():
+		if dir.is_link(name):
+			continue
+		var path := folder.path_join(name)
+		if name.get_extension().to_lower()=="iso":
+			var disc := disc_hint(path)
+			if disc!="" and (not found.has(disc) or found[disc].get_extension().to_lower()!="iso"):
+				found[disc]=path
+		elif name.to_lower() in ["source-01.zip.001","source-02.zip.001","source-01.zip","source-02.zip","starcraft-data.zip","broodwar-data.zip"]:
+			var disc := "SC" if name.to_lower().begins_with("source-01") or name.to_lower()=="starcraft-data.zip" else "BW"
+			if not found.has(disc) or found[disc].get_file().to_lower().ends_with("-data.zip"):
+				found[disc]=path
+	return found
+
+static func source_files() -> String:
+	return asset_folder().path_join("Source Files") if not pc_sources().is_empty() else ""
+
+static func default_source(sources: Dictionary) -> String:
+	for ext in ["iso","001","zip"]:
+		for disc in ["SC","BW"]:
+			if sources.has(disc) and sources[disc].get_extension().to_lower()==ext:
+				return sources[disc]
 	return ""
 
 static func local_assets() -> String:
