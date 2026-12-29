@@ -2,6 +2,7 @@
 #pragma once
 #include "opening.h"
 #include "research.h"
+#include "briefing.h"
 #include "transport.h"
 
 namespace lw {
@@ -23,12 +24,14 @@ struct Campaign {
 		MIN_FORCE = DEFENSE + 8 * 4 * 228, MAX_FORCE = MIN_FORCE + 8,
 		DEFAULT_BUILD = MAX_FORCE + 8, RESPONSES = DEFAULT_BUILD + 8, STUDY = RESPONSES + 1,
 		PROGRESS = STUDY+8*Research::SLOTS, LOGISTICS = PROGRESS+8*Research::SLOTS,
-		FIXED = LOGISTICS+8,
+		BOARD_OP = LOGISTICS+8, BOARD_TITLE, BOARD_KIND, BOARD_GOAL, BOARD_LOC, NO_CPU, MUTED, POINTS,
+		POSTS = POINTS+8, POST_LIMIT = 32, COVER = POSTS+8*POST_LIMIT*3, BASIC = COVER+8,
+		NUKE_TIMER = BASIC+16, LAST_BLAST = NUKE_TIMER+8, FIXED = LAST_BLAST+8,
 		ACTOR = 6, RECORD = 600, KINDS = 228, FPS = 24
 	};
 	enum Actor { TYPE, TEAM, CELL, STATE, ID, SPACE };
-	enum Status { UNFINISHED = 1, ARMED = 2, BUSY = 4, HQ = 8, FLYING = 32, ISLAND = 64, HIDDEN = 128, TARGET_SHIFT = 8 };
-	enum Event { PRODUCTION = 100, ASSAULT, RESCUE, GARRISON, DEFEND, RESEARCH, BOARD, UNLOAD };
+	enum Status { UNFINISHED = 1, ARMED = 2, BUSY = 4, HQ = 8, STOCKED = 16, FLYING = 32, ISLAND = 64, HIDDEN = 128, TARGET_SHIFT = 8 };
+	enum Event { PRODUCTION = 100, ASSAULT, RESCUE, GARRISON, DEFEND, RESEARCH, BOARD, UNLOAD, GUARD, ARM_SILO, STRIKE };
 	Word *v;
 	Word *units;
 	const uint8_t *records;
@@ -240,20 +243,20 @@ struct Campaign {
 				case 3: preserve = true; break;
 				case 4: case 7: {
 					// The CHK supplies the transmission duration in milliseconds.
-					Wide ms = time;
-					if (op == 7) {
-						if (mode == 7) ms = n;
-						if (mode == 8) ms += n;
-						if (mode == 9) ms -= n;
-						if (!time && !n) ms = 3000;
-					}
+					Wide ms = op == 7 ? Briefing::duration(time,n,mode) : time;
 					int delay = ms < 1 ? 1 : ms > 86400000 ? 86400*FPS : int((ms*FPS+999)/1000);
-					if (op == 7 && local) emit(7,owner,Word(str),delay,center(loc),kind);
+					if (op == 7 && local) {
+						emit(7,owner,Word(str),delay,center(loc),kind);
+						if (read(a+8)) emit(8,owner,Word(read(a+8)),1);
+					}
 					state[0] = (i+1) | (preserve ? 128 : 0);
 					state[1] = v[NOW]+delay;
 					return;
 				}
 				case 5: case 6: v[PAUSED] = (op == 5); break;
+				case 8:
+					if (local && read(a+8)) emit(8,owner,Word(read(a+8)));
+					break;
 				case 9: case 12: case 41:
 					if (local) emit(op,owner,Word(str));
 					break;
@@ -308,7 +311,22 @@ struct Campaign {
 						else v[ALLY+owner] &= ~(1 << p);
 					}
 					break;
-				case 30: case 31: case 47: break; // portrait controls and comment
+				case 17: case 18: case 19: case 20: case 21:
+				case 33: case 34: case 35: case 36: case 37:
+					if (local) {
+						v[BOARD_OP] = op >= 33 ? op-16 : op;
+						v[BOARD_TITLE] = Word(str);
+						v[BOARD_GOAL] = op >= 33 ? clamp(Word(n),0,1000000000) : 0;
+						v[BOARD_KIND] = kind;
+						v[BOARD_LOC] = Word(loc);
+					}
+					break;
+				case 30: case 31: if (local) v[MUTED] = op == 30; break;
+				case 32:
+					if (local && mode >= 4 && mode <= 6)
+						v[NO_CPU] = mode == 6 ? !v[NO_CPU] : mode == 5;
+					break;
+				case 47: break; // map comment
 				default: bump(v[SKIPPED]); break;
 			}
 		}
@@ -332,6 +350,26 @@ struct Campaign {
 				if (!emit(48,a[ID],-1,0,a[TEAM])) return;
 				break;
 			}
+		}
+	}
+	void leaderboard() {
+		int op = v[BOARD_OP], kind = v[BOARD_KIND];
+		if (!op) return;
+		for (int p = 0; p < 8; ++p) {
+			int &score = v[POINTS+p];
+			score = -1;
+			if (!active(p) || (v[NO_CPU] && (v[OWN+p] == 1 || v[OWN+p] == 5))) continue;
+			if (op == 17 || op == 18) score = total(p,p,kind,op == 18 ? v[BOARD_LOC] : 0);
+			if (op == 19) {
+				if (kind == 2) score = clamp(v[ORE+p],0,1000000000)+clamp(v[GAS+p],0,1000000000);
+				else score = kind == 1 ? v[GAS+p] : v[ORE+p];
+			}
+			if (op == 20) {
+				Wide sum = 0;
+				for (int k = 0; k < KINDS; ++k) if (is(kind,k)) sum += v[KILLS+p*KINDS+k];
+				score = sum < 0 ? 0 : sum > 1000000000 ? 1000000000 : int(sum);
+			}
+			if (op == 21 && kind >= 0 && kind < 8) score = v[SCORE+8*p+kind];
 		}
 	}
 	void step() {
@@ -359,6 +397,7 @@ struct Campaign {
 			}
 		}
 		if (v[AI_ENABLED] && !v[PAUSED] && !v[RESULT] && !v[OVERFLOW]) run_ai();
+		if (budget >= 0) leaderboard();
 		if (budget < 0) v[OVERFLOW] = 1;
 	}
 };

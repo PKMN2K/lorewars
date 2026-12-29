@@ -94,6 +94,7 @@ func battle_of_braxis(scene) -> void:
 # duration settings let us exercise entire jobs without advancing a full map.
 func laboratory(scene,expansion: bool) -> void:
 	var field=scene.battlefield
+	var controller=field.sim.campaign_runtime
 	var m := PC.Scenario.new()
 	m.width=40
 	m.height=36
@@ -215,26 +216,97 @@ func laboratory(scene,expansion: bool) -> void:
 	field.restart()
 	check(scene.sim.level(0,first+7)==0 and scene.sim.actors.is_empty(),"clean restart")
 
+	# Exercise the controller's live orders on the empty field after a restart.
+	sim=scene.sim
+	sim.blocked.fill(0)
+	var silo=sim.actors[sim.spawn(108,1,160)]
+	var spotter=sim.actors[sim.spawn(1,1,402)]
+	var victim=sim.actors[sim.spawn(0,0,409)]
+	var bystander=sim.actors[sim.spawn(0,0,414)]
+	silo.warhead=true
+	controller.start_strike(sim,spotter.id,victim.cell,silo.id)
+	controller.update_strikes(sim)
+	check(not silo.warhead and spotter.order=="designate" and sim.last_ping==409,"launch consumes missile and warns")
+	sim.set_order(spotter,"hold")
+	controller.update_strikes(sim)
+	check(controller.strikes.is_empty() and victim.hp>0,"interrupted designation cancels impact")
+	silo.warhead=true
+	controller.start_strike(sim,spotter.id,victim.cell,silo.id)
+	controller.update_strikes(sim)
+	sim.tick+=14*24-1
+	controller.update_strikes(sim)
+	check(victim.hp>0 and not controller.strikes.is_empty(),"no premature detonation")
+	sim.tick+=1
+	controller.update_strikes(sim)
+	check(victim.hp<=0 and bystander.hp>0 and controller.strikes.is_empty(),"impact radius and one-shot cleanup")
+
+func briefing(field,id: String) -> void:
+	var rt=field.sim.campaign_runtime
+	check(field.intro.active and rt.intro_ms>60000,id+" native briefing")
+	var key := InputEventKey.new()
+	key.pressed=true
+	key.keycode=KEY_RIGHT
+	field._input(key)
+	field._process(0.12)
+	check(field.intro.elapsed>0 and field.intro.speaker>=0 and not field.intro.line.is_empty(),id+" speaking slot and subtitles")
+	check(not field.dialogue.is_empty() and field.dialogue[0].playing and field.dialogue[0].stream.get_length()>0,id+" voice playback")
+	key.keycode=KEY_SPACE
+	field._input(key)
+	var now: float=field.intro.elapsed
+	field._process(1.0)
+	check(field.paused and field.intro.elapsed==now and field.sim.tick==0,id+" paused timeline")
+	key.keycode=KEY_R
+	field._input(key)
+	check(field.intro.active and field.intro.elapsed==0 and not field.paused,id+" replay")
+	key.keycode=KEY_ENTER
+	field._input(key)
+	check(not field.intro.active and field.sim.tick==0 and not field.paused,id+" briefing exits at tick zero")
+	field.process_dialogue()
+	if id=="SC-C0194":
+		check(rt.cues.is_empty() and field.dialogue.size()>=2 and field.dialogue[1].playing,id+" opening sound effect after briefing")
+	field.paused=true
+
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var folder := args[0]
 	var scene=load("res://player.tscn" if "player" in args else "res://studio.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	for id in ["SC-C0194","SC-C0225","BW-C0124","SC-C0430","SC-C0176","BW-C0704","BW-C0720","BW-C0260"]:
+	for id in ["SC-C0409","SC-C0194","SC-C0225","BW-C0124","SC-C0430","SC-C0176","BW-C0704","BW-C0720","BW-C0260"]:
+		if args.size()>2 and id not in args:
+			continue
 		var m := PC.Scenario.new()
 		var raw := FileAccess.get_file_as_bytes(folder.path_join(id+".chk"))
 		check(m.load_data(raw,id,id)=="",id+" CHK")
 		var art := PC.Atlas.new()
 		var path := folder.path_join(id.left(2)+str(m.tileset)+".json")
 		check(art.decode(JSON.parse_string(FileAccess.get_file_as_string(path))),id+" art")
-		var loaded := PC.unpack(PC.capture(m,art,1))
+		var audio_path := folder.path_join(id+".audio")
+		var voiced: bool=id in ["SC-C0194","BW-C0124","SC-C0409"] and (FileAccess.file_exists(audio_path) or FileAccess.file_exists(audio_path+".ima"))
+		if voiced and not FileAccess.file_exists(audio_path):
+			check(PC.Audio.install(m,JSON.parse_string(FileAccess.get_file_as_string(audio_path+".ima"))),id+" local audio bank")
+		elif voiced:
+			var audio: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(audio_path))
+			var packet := PC.Audio.encode(audio)
+			check(packet.size()==audio.size() and PC.Audio.install(m,packet),id+" encode mission sounds")
+			check(not PC.Audio.install(m,{"1":[48000,"AAAA"]}) and m.audio_streams.size()==audio.size(),id+" atomic audio validation")
+		# The catalog shares a validated atlas between maps of the same terrain.
+		var loaded := PC.unpack(PC.capture(m,art,1),art)
 		scene.begin_match({},loaded.map,loaded.art)
 		scene.battlefield.paused=true
 		check(scene.sim!=null and scene.sim.campaign_runtime!=null,id+" starts")
 		check(scene.sim.winner<0 and scene.sim.campaign_runtime.scripted,id+" scripted ending")
 		await process_frame
+		if voiced:
+			check(loaded.map.audio_streams.size()==m.audio_streams.size(),id+" PC project audio round trip")
+			briefing(scene.battlefield,id)
 		match id:
+			"SC-C0409":
+				var rt=scene.sim.campaign_runtime
+				check(rt.can_skip_tutorial and rt.intro.filter(func(c): return c.op==8).size()==6,"skip option keeps all six tutorial lines")
+				var choices=[{"group":0,"name":"Terran tutorial"},{"group":2,"name":"Terran01"},{"group":0,"name":"Terran01 / First mission"}]
+				choices=JSON.parse_string(JSON.stringify(choices))
+				check(rt.tutorial_target(choices,0)==2 and rt.tutorial_target(choices.slice(0,2),0)==-1,"tutorial only routes to matching campaign")
 			"SC-C0194": wasteland(scene)
 			"SC-C0225": desperate_alliance(scene)
 			"BW-C0124": battle_of_braxis(scene)
@@ -242,6 +314,7 @@ func run() -> void:
 				var rt=scene.sim.campaign_runtime
 				var choices=[{"group":2,"name":"Terran04 / Test"},{"group":0,"name":"Terran05a"},
 					{"group":2,"name":"Terran05a / Test"},{"group":2,"name":"Terran05b / Test"}]
+				choices=JSON.parse_string(JSON.stringify(choices))
 				check(rt.next_scenario.to_lower()=="terran05a.scx","initial expansion route")
 				check(rt.follow_up(choices,0)==2,"select branch in the same edition")
 				rt.next_scenario="Terran05b.scx"
@@ -258,6 +331,7 @@ func run() -> void:
 			laboratory(scene,id.begins_with("BW"))
 		scene.toggle_test()
 		await process_frame
+		print("Verified ",id," ",checks," checks")
 	scene.queue_free()
 	await process_frame
 	print("PC campaign ",args[1]," ",checks," checks, ",failures," failed. Native RTSScenario = ",ClassDB.class_exists("RTSScenario"))

@@ -13,7 +13,8 @@ enum { NOW, HUMAN, WIDTH, HEIGHT, NTRIG, COUNT, MAIN_BYTES, BW_BYTES,
 	RANDOM, TIMER_SET, RACE, SKIPPED, OVERFLOW, NLOC, SCRIPTED_START,
 	OWN=32, FORCE=40, ORE=48, GAS=56, ALLY=64, VISION=76, SCORE=84,
 	SWITCH=180, FLAGS=436, DEATHS=664, KILLS=3400, LOC=6136,
-	EVENT=11672, RESPONSES=26960, PROGRESS=27801, FIXED=28649, MAX_NEW=512, ACTOR=6 }
+	EVENT=11672, RESPONSES=26960, PROGRESS=27801, BOARD_OP=28649, BOARD_TITLE, BOARD_KIND,
+	BOARD_GOAL, BOARD_LOC, NO_CPU, MUTED, POINTS, FIXED=29472, MAX_NEW=512, ACTOR=6 }
 
 var state := PackedInt32Array()
 var actors_at := 0
@@ -21,6 +22,16 @@ var next_tick := 0
 var strings := PackedByteArray()
 var properties := PackedByteArray()
 var notices := []
+var audio := {}
+var cues := []
+var played := 0
+var guards := 0
+var missiles := 0
+var strikes := []
+var intro := []
+var intro_ms := 0
+var can_skip_tutorial := false
+var intro_objectives := ""
 var focus := -1
 var next_scenario := ""
 var spawned := 0
@@ -84,6 +95,80 @@ func _init(sim,m,bank) -> void:
 		data.resize(4*((data.size()+3)/4))
 		state.append_array(data.to_int32_array())
 	actors_at=state.size()
+	audio=m.audio_streams
+	read_briefing(sim,sections.get("briefing_records",PackedByteArray()))
+
+# Briefings run on a separate clock. They never consume mission ticks.
+func read_briefing(sim,raw: PackedByteArray) -> void:
+	for offset in range(0,raw.size(),2400):
+		var force := state[FORCE+sim.player]
+		if not raw[offset+2372+sim.player] and not raw[offset+2389] and not (force in [0,1,2,3] and raw[offset+2390+force]):
+			continue
+		var rows: PackedInt32Array=ClassDB.class_call_static(Combat.CLASS,&"briefing",raw.slice(offset,offset+2400).to_int32_array())
+		if rows[2]:
+			intro_objectives=read_text(rows[2])
+		for j in rows[0]:
+			var i := 3+j*7
+			if rows[i+1]==9:
+				can_skip_tutorial=true
+				continue
+			intro.append({"at":intro_ms+rows[i],"op":rows[i+1],"text":read_text(rows[i+2]),
+				"audio":rows[i+3],"slot":rows[i+4],"unit":rows[i+5],"duration":rows[i+6]})
+		intro_ms+=rows[1]
+	if sim.briefing.is_empty():
+		sim.briefing=intro_objectives
+
+func leaderboard(sim) -> Array:
+	var rows := []
+	if not state[BOARD_OP]:
+		return rows
+	for p in 8:
+		if state[POINTS+p]>=0:
+			rows.append([p,state[POINTS+p]])
+	rows.sort_custom(func(a,b): return a[1]>b[1] or (a[1]==b[1] and a[0]<b[0]))
+	return rows
+
+func start_strike(sim,id: int,cell: int,silo: int) -> void:
+	if not sim.live(id) or not sim.live(silo) or not sim.valid(cell):
+		return
+	var a: Dictionary=sim.actors[id]
+	var b: Dictionary=sim.actors[silo]
+	if a.hidden or a.disabled or a.team!=b.team or not b.warhead:
+		return
+	b.warhead=false
+	sim.set_order(a,"designate",cell)
+	strikes.append({"ghost":id,"team":a.team,"at":cell,"until":-1,"expires":sim.tick+24*60})
+
+func update_strikes(sim) -> void:
+	for i in range(strikes.size()-1,-1,-1):
+		var job: Dictionary=strikes[i]
+		var a: Dictionary=sim.actors[job.ghost]
+		if not sim.live(job.ghost) or a.team!=job.team or a.hidden or a.disabled or a.order!="designate" or a.goal!=job.at:
+			strikes.remove_at(i)
+			continue
+		if job.until<0:
+			if sim.tick>=job.expires or a.stuck>14:
+				sim.finish(a)
+				strikes.remove_at(i)
+			elif sim.point(a.cell).distance_squared_to(sim.point(job.at))<=64 and a.move<=0:
+				job.until=sim.tick+14*24
+				sim.note="Nuclear launch detected"
+				sim.last_ping=job.at
+				sim.ping_tick=sim.tick
+			continue
+		if sim.tick<job.until:
+			continue
+		strikes.remove_at(i)
+		sim.finish(a)
+		for b in sim.actors:
+			if b.hp<=0 or b.hidden or b.resource or b.invulnerable:
+				continue
+			var d: int=roundi(sim.point(job.at).distance_to(sim.point(b.cell))*32)
+			if d>128:
+				continue
+			var scale := 1 if d<=64 else 2 if d<=96 else 4
+			var power := maxi(500,(b.data.hp+b.data.shield)*2/3)
+			Combat.apply_damage(sim,b,power*256,1,scale,job.team)
 
 func read_text(id: int) -> String:
 	if id<=0 or id>65535 or strings.size()<2+id*2 or id>strings.decode_u16(0):
@@ -135,6 +220,8 @@ func snapshot(sim) -> bool:
 			working[slot]=[a.team,a.research.id]
 			state[slot]|=a.research.level<<16
 		state[pos+3]=int(a.left>0)+2*int(military)+4*int(a.order!="idle")+8*int(a.data.depot)
+		if a.warhead:
+			state[pos+3]|=16
 		if a.hidden:
 			state[pos+3]|=128
 		elif military:
@@ -324,11 +411,18 @@ func dispatch(sim) -> void:
 		var z := state[e+4]
 		var w := state[e+5]
 		match op:
+			8:
+				if audio.has(x):
+					if cues.size()<48:
+						cues.append([x,y])
+					played+=1
 			7,9:
 				var msg := read_text(x)
 				if msg!="":
 					if notices.size()>=3:
 						notices.pop_front()
+					if op==7 and sim.types.has(w):
+						msg=sim.types[w].name+"   /   "+msg
 					notices.append({"text":msg,"until":sim.tick+clampi(y if op==7 else 168,72,720)})
 			10: focus=x
 			12: sim.briefing=read_text(x)
@@ -343,6 +437,20 @@ func dispatch(sim) -> void:
 			102:
 				if who!=sim.player:
 					sim.passive[who]=3
+			108:
+				var uid: int=remaps.get(who,who)
+				if sim.live(uid) and sim.valid(x):
+					var guard: Dictionary=sim.actors[uid]
+					var dest: int=sim.nearby(x,guard.data.flying,4,uid)
+					if dest>=0 and guard.carrier<0 and not guard.left:
+						sim.set_order(guard,"advance",dest)
+						guards+=1
+			109:
+				var uid: int=remaps.get(who,who)
+				if sim.live(uid) and sim.actors[uid].type==108:
+					sim.actors[uid].warhead=true
+					missiles+=1
+			110: start_strike(sim,remaps.get(who,who),x,remaps.get(y,y))
 			105:
 				if sim.research(who,Book.FIRST+x):
 					labs_started+=1
@@ -391,6 +499,8 @@ func run(sim) -> void:
 	scripted=state[SCRIPTED]!=0
 	frozen=state[PAUSED]!=0
 	dispatch(sim)
+	if not frozen and not strikes.is_empty():
+		update_strikes(sim)
 	for i in range(notices.size()-1,-1,-1):
 		if notices[i].until<=sim.tick:
 			notices.remove_at(i)
@@ -415,6 +525,7 @@ func controls(team: int) -> bool:
 func stats() -> Dictionary:
 	return {"fired":state[FIRED],"scripts":state[AI_STARTED],"instructions":state[AI_STEPS],
 		"script_errors":state[AI_FAILED],"attacks":state[AI_ORDERS],"defenders":state[RESPONSES],"orders":orders,
+		"guards":guards,"missiles":missiles,"sounds":played,"boards":int(state[BOARD_OP]!=0),
 		"research":labs_started,"boarding":boarding,"embarked":embarked,"garrisoned":garrisoned,"unloads":unloads,
 		"spawns":spawned,"transfers":transfers,"production":production,"result":state[RESULT],
 		"scripted":scripted,"skipped":state[SKIPPED],"missed":missed,"timer":state[TIMER]/24}
@@ -422,9 +533,17 @@ func stats() -> Dictionary:
 # Set Next Scenario is a name in a private catalog, never a filesystem path.
 # Preserve other editions, custom campaign routes and ambiguous matches.
 func follow_up(maps: Array,current: int) -> int:
-	if current<0 or current>=maps.size() or maps[current].get("group",-1) not in [0,2]:
+	return scenario_index(maps,current,next_scenario)
+
+func tutorial_target(maps: Array,current: int) -> int:
+	if not can_skip_tutorial or current<0 or current>=maps.size() or maps[current].get("group",-1)!=0:
 		return -1
-	var leaf := next_scenario.to_lower()
+	return scenario_index(maps,current,"terran01.scm")
+
+func scenario_index(maps: Array,current: int,filename: String) -> int:
+	if current<0 or current>=maps.size() or int(maps[current].get("group",-1)) not in [0,2]:
+		return -1
+	var leaf := filename.to_lower()
 	if leaf.get_extension() not in ["scm","scx"] or not leaf.get_basename().is_valid_identifier():
 		return -1
 	var name := leaf.get_basename()

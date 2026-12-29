@@ -188,7 +188,7 @@ func spawn(kind: int,team: int,at: int,amount:=-1) -> int:
 		"facing":Vector2i.RIGHT if team==0 else Vector2i.LEFT,"fired":-100000,"weapon_fx":-1,
 		"queue":[],"research":{},"rally":-1,"parent":-1,"larva_tick":0,"builder":-1,"left":0,"morph":-1,
 		"disabled":false,"invulnerable":t.invulnerable,"cloak":t.cloak,
-		"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
+		"warhead":false,"carrier":-1,"passengers":[],"occupied":0,"stim_until":0,"burrowed":false,
 		"hidden":false,"repair_m":0,"repair_g":0,"stuck":0}
 	actors.append(a)
 	mark(a,true)

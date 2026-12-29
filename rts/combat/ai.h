@@ -128,6 +128,147 @@ struct Director {
 			a[M::STATE] |= M::BUSY;
 		}
 	}
+	// Guard posts are persistent jobs. Keep a guard's stable actor ID while
+	// it responds to attacks and refill the post after loss or conversion.
+	static int distance2(int from, int to, int width) {
+		from = clamp(from,0,65535);
+		to = clamp(to,0,65535);
+		int dx = from%width-to%width, dy = from/width-to/width;
+		return dx*dx+clamp(dy,-32000,32000)*clamp(dy,-32000,32000);
+	}
+	void post(int team, int type, int region, int marker) {
+		if (type < 0 || type >= M::KINDS || team == v[M::HUMAN]) return;
+		auto *rows = v+M::POSTS+team*M::POST_LIMIT*3;
+		int key = clamp(region,0,255) | marker<<8;
+		for (int i = 0; i < M::POST_LIMIT; ++i) {
+			auto *row = rows+3*i;
+			if (row[0] == type+1 && row[1] == key) return;
+			if (row[0]) continue;
+			row[0] = type+1; row[1] = key; row[2] = 0;
+			v[M::AI_TEAMS] |= 1<<team;
+			return;
+		}
+	}
+	int anchor(int team, int key) {
+		int region = key&255, marker = key>>8, base = m.center(region), best = -1;
+		int target = -1;
+		for (int i = 0; i < m.count && --m.budget > 0; ++i) {
+			auto *u = m.units+i*M::ACTOR;
+			if (u[M::TEAM] != team || !(u[M::STATE]&M::HQ) || !m.is(229,u[M::TYPE])) continue;
+			int score = base < 0 ? 0 : distance2(base,u[M::CELL],v[M::WIDTH]);
+			if (best < 0 || score < best) { best = score; target = u[M::CELL]; }
+		}
+		if (base < 0 || (target >= 0 && best <= 144)) base = target;
+		if (base < 0 || !marker) return base;
+		best = 20*20;
+		target = base;
+		for (int i = 0; i < m.count && --m.budget > 0; ++i) {
+			auto *u = m.units+i*M::ACTOR;
+			int k = u[M::TYPE];
+			bool mineral = k >= 176 && k <= 178;
+			bool gas = k == 188 || (u[M::TEAM] == team && (k == 110 || k == 149 || k == 157));
+			if (marker == 1 ? !mineral : !gas) continue;
+			int score = distance2(base,u[M::CELL],v[M::WIDTH]);
+			if (score < best) { best = score; target = u[M::CELL]; }
+		}
+		return target;
+	}
+	void guard(int team) {
+		auto *rows = v+M::POSTS+team*M::POST_LIMIT*3;
+		int need[M::KINDS];
+		for (int k = 0; k < M::KINDS; ++k) need[k] = 0;
+		for (int i = 0; i < M::POST_LIMIT && rows[3*i] && m.budget > 0; ++i) {
+			auto *row = rows+3*i;
+			int k = clamp(row[0],1,M::KINDS)-1;
+			int cell = anchor(team,row[1]), best = -1;
+			if (cell < 0) continue;
+			request(team,k,++need[k],60);
+			Word *choice = nullptr;
+			for (int j = 0; j < m.count && --m.budget > 0; ++j) {
+				auto *u = m.units+j*M::ACTOR;
+				if (u[M::TYPE] != k || u[M::TEAM] != team || u[M::ID] < 0 || u[M::ID] >= 32768 ||
+						(u[M::STATE]&(M::HIDDEN|M::UNFINISHED))) continue;
+				bool assigned = false;
+				for (int r = 0; r < i; ++r) if (rows[3*r+2] == u[M::ID]+1) assigned = true;
+				if (assigned) continue;
+				if (row[2] == u[M::ID]+1) { choice = u; break; }
+				if ((u[M::STATE]&M::BUSY) || (u[M::STATE]>>M::TARGET_SHIFT)) continue;
+				int score = distance2(cell,u[M::CELL],v[M::WIDTH]);
+				if (best < 0 || score < best) { choice = u; best = score; }
+			}
+			row[2] = choice ? choice[M::ID]+1 : 0;
+			if (!choice || (choice[M::STATE]&M::BUSY) || (choice[M::STATE]>>M::TARGET_SHIFT)) continue;
+			choice[M::STATE] |= M::BUSY;
+			if (distance2(cell,choice[M::CELL],v[M::WIDTH]) > 9) m.emit(M::GUARD,choice[M::ID],cell);
+		}
+		// Spread available defenders around separate towns. Never pull a unit
+		// from a live attack, load order or existing guard post.
+		if (!(v[M::COVER+team]&3)) return;
+		int index = 0;
+		for (int j = 0; j < m.count && index < 16 && --m.budget > 0; ++j) {
+			auto *base = m.units+j*M::ACTOR;
+			if (base[M::TEAM] != team || !m.is(229,base[M::TYPE]) ||
+					!(base[M::STATE]&M::HQ) || (base[M::STATE]&M::UNFINISHED)) continue;
+			++index;
+			int best = -1;
+			Word *choice = nullptr;
+			for (int i = 0; i < m.count && --m.budget > 0; ++i) {
+				auto *u = m.units+i*M::ACTOR;
+				int status = u[M::STATE];
+				if (u[M::TEAM] != team || !(status&M::ARMED) || !m.is(229,u[M::TYPE]) ||
+						(status&(M::BUSY|M::UNFINISHED|M::HIDDEN)) || (status>>M::TARGET_SHIFT)) continue;
+				int dist = distance2(base[M::CELL],u[M::CELL],v[M::WIDTH]);
+				if (best < 0 || dist < best) { best = dist; choice = u; }
+			}
+			if (choice) {
+				choice[M::STATE] |= M::BUSY;
+				if (best > 49) m.emit(M::GUARD,choice[M::ID],base[M::CELL]);
+			}
+			if ((v[M::COVER+team]&1) && v[M::MIN_FORCE+team]>0) {
+				for (int t = 0; t < 2; ++t) {
+					int k = clamp(v[M::BASIC+2*team+t],0,M::KINDS)-1;
+					if (k >= 0) request(team,k,index,25);
+				}
+			}
+		}
+	}
+	// Each completed silo holds one missile. A launch ties up a live Ghost
+	// until impact. The battlefield cancels it if that spotter is interrupted.
+	bool missile(int team, int op, int cell = -1) {
+		Word *silo = nullptr, *spotter = nullptr;
+		int best = -1;
+		for (int i = 0; i < m.count && --m.budget > 0; ++i) {
+			auto *u = m.units+i*M::ACTOR;
+			int flags = u[M::STATE];
+			if (u[M::TEAM] != team || (flags&(M::HIDDEN|M::UNFINISHED))) continue;
+			if (u[M::TYPE] == 108 && bool(flags&M::STOCKED) == (op != 107) && !silo) silo = u;
+			if (op == 107 || u[M::TYPE] != 1 || (flags&M::BUSY)) continue;
+			int dist = distance2(cell,u[M::CELL],v[M::WIDTH]);
+			if (best < 0 || dist < best) { best = dist; spotter = u; }
+		}
+		if (!silo) return false;
+		if (op == 107) {
+			silo[M::STATE] |= M::STOCKED;
+			return m.emit(M::ARM_SILO,silo[M::ID]);
+		}
+		if (!spotter || cell < 0 || cell >= v[M::WIDTH]*v[M::HEIGHT]) return false;
+		if (!m.emit(M::STRIKE,spotter[M::ID],cell,silo[M::ID])) return false;
+		silo[M::STATE] &= ~M::STOCKED;
+		spotter[M::STATE] |= M::BUSY;
+		v[M::LAST_BLAST+team] = v[M::ELAPSED];
+		return true;
+	}
+	void strategic(int team) {
+		int interval = v[M::NUKE_TIMER+team];
+		if (interval <= 0 || Wide(v[M::ELAPSED])-v[M::LAST_BLAST+team] < interval) return;
+		for (int i = 0; i < m.count && --m.budget > 0; ++i) {
+			auto *u = m.units+i*M::ACTOR;
+			int p = u[M::TEAM];
+			if (p < 0 || p >= 8 || !(u[M::STATE]&M::HQ) || m.ally(team,p) || !m.active(p) || !m.is(229,u[M::TYPE])) continue;
+			missile(team,89,u[M::CELL]);
+			break;
+		}
+	}
 	// Select a hostile base first. Ties follow the stable match unit order.
 	void attack(int team, bool all, bool random_target = false) {
 		if (team == v[M::HUMAN]) return;
@@ -156,12 +297,17 @@ struct Director {
 	// Respond only to a live hostile party targeting this town's owner.
 	// Match ground/air and walkable/blocked defense lists independently.
 	void defend(int team) {
-		int target = -1, group = 0;
+		int target = -1, group = 0, help = -1;
 		for (int i = 0; i < m.count; ++i) {
 			auto *a = m.units+i*M::ACTOR;
 			int p = a[M::TEAM], flags = a[M::STATE];
-			if ((flags>>M::TARGET_SHIFT) != team+1 || p < 0 || p >= 8 || m.ally(team,p) ||
+			int owner = (flags>>M::TARGET_SHIFT)-1;
+			if (owner < 0 || owner >= 8 || p < 0 || p >= 8 || m.ally(team,p) ||
 					!m.is(229,a[M::TYPE]) || !(flags&M::ARMED)) continue;
+			if (owner != team) {
+				if (!(v[M::COVER+owner]&4) || !m.ally(team,owner)) continue;
+				help = owner;
+			}
 			target = a[M::CELL];
 			group = int(bool(flags&M::FLYING)) + 2*int(bool(flags&M::ISLAND));
 			break;
@@ -171,7 +317,7 @@ struct Director {
 		int used[M::KINDS];
 		for (int k = 0; k < M::KINDS; ++k) used[k] = 0;
 		int strength = 0;
-		const int minimum = v[M::MIN_FORCE+team], maximum = v[M::MAX_FORCE+team];
+		const int minimum = clamp(v[M::MIN_FORCE+team],help >= 0 || (v[M::COVER+team]&2) ? 1 : 0,255), maximum = v[M::MAX_FORCE+team];
 		for (int pass = 0; pass < 2; ++pass) {
 			if (pass && strength >= minimum) break;
 			for (int i = 0; i < m.count; ++i) {
@@ -186,6 +332,7 @@ struct Director {
 				u[M::STATE] |= M::BUSY;
 				++used[k];
 				M::bump(v[M::RESPONSES]);
+				if (help >= 0) v[M::COVER+help] &= ~4;
 				strength += cost;
 				if (pass && strength >= minimum) break;
 			}
@@ -260,7 +407,34 @@ struct Director {
 				}
 				case 2: s[WAKE] = now + M::half(a); return;
 				case 3: case 4: case 56: v[M::AI_TEAMS] |= 1 << p; break;
-				case 6: case 19: case 20: case 21: case 22: case 69:
+				case 16: v[M::COVER+p] |= 1; break;
+				case 61: post(p,M::half(a),s[REGION],a[2]); break;
+				case 92: v[M::COVER+p] |= 2; break;
+				case 110: v[M::COVER+p] |= 4; break;
+				case 45: v[M::NUKE_TIMER+p] = n*60*M::FPS; break;
+				case 102: v[M::LAST_BLAST+p] = now; break;
+				case 107: missile(p,107); break;
+				case 89: missile(p,op,m.center(s[REGION])); break;
+				case 109: {
+					int x = M::half(a)/32, y = M::half(a+2)/32;
+					if (x < v[M::WIDTH] && y < v[M::HEIGHT]) missile(p,op,x+y*v[M::WIDTH]);
+					break;
+				}
+				case 98: s[RESERVED] = 1; break;
+				case 97:
+					for (int j = 0; j < THREADS; ++j) {
+						auto *other = v+M::THREAD+j*STRIDE;
+						if (other[RESERVED]) other[PC] = 0;
+					}
+					s[PC] = 0;
+					return;
+				case 19: case 20: case 21: case 22:
+					if (type < M::KINDS && (op == 19 || op == 22)) {
+						auto &first = v[M::BASIC+2*p+(op == 22)];
+						if (!first) first = type+1;
+					}
+					request(p,type,n,70); break;
+				case 6: case 69:
 					request(p,type,n,op == 6 ? a[3] : 70); break;
 				case 7: if (type < Research::TECH) study(p,type,n,a[3]); break;
 				case 8: study(p,Research::TECH+M::half(a),1,a[2]); break;
@@ -289,6 +463,7 @@ struct Director {
 					if (type < M::KINDS) v[M::DEFENSE+(p*4+op-23)*M::KINDS+type] = n;
 					break;
 				case 27: case 28: case 29: case 30:
+					if (op == 27 || op == 30) v[M::BASIC+2*p+(op == 30)] = 0;
 					for (int k = 0; k < M::KINDS; ++k) v[M::DEFENSE+(p*4+op-27)*M::KINDS+k] = 0;
 					break;
 				case 31: attack(p,true,n != 0); break;
@@ -376,7 +551,9 @@ inline void Campaign::run_ai() {
 			if (p != v[HUMAN] && (v[AI_TEAMS] & (1 << p))) {
 				d.pending(p,true);
 				d.produce(p);
+				d.strategic(p);
 				d.defend(p);
+				d.guard(p);
 			}
 		v[AI_AT] = v[ELAPSED]+FPS;
 	}

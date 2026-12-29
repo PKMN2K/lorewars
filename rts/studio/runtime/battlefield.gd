@@ -30,6 +30,9 @@ var art
 const Native := preload("res://pc_animation.gd")
 var native: Native
 var voices: Array[AudioStreamPlayer]=[]
+var dialogue: Array[AudioStreamPlayer]=[]
+var tutorial_action := Callable()
+var intro := preload("res://runtime/briefing_panel.gd").new()
 var race := 1
 var carry := {}
 var campaign := false
@@ -107,6 +110,7 @@ func restart() -> void:
 			if a.team==sim.player and a.data.depot and sim.visible(a):
 				sim.selected=[a.id]
 				break
+	intro.restart(self)
 	restarted.emit()
 	queue_redraw()
 
@@ -153,14 +157,52 @@ func tell(text: String) -> void:
 	message=text
 	expires=Time.get_ticks_msec()+3000
 
+func stop_dialogue() -> void:
+	for channel in dialogue:
+		channel.stop()
+		channel.stream=null
+
+func play_dialogue(id: int,speech: bool) -> void:
+	var rt=sim.campaign_runtime
+	if rt==null or not rt.audio.has(id):
+		return
+	# The first channel is reserved for speech. Sound effects may overlap.
+	var index := 0
+	if not speech:
+		index=1 if dialogue.size()<2 or not dialogue[1].playing else 2
+	while dialogue.size()<=index:
+		var channel := AudioStreamPlayer.new()
+		add_child(channel)
+		dialogue.append(channel)
+	var player: AudioStreamPlayer=dialogue[index]
+	player.stream=rt.audio[id]
+	player.volume_db=-2.0 if speech else -5.0
+	player.play()
+
+func process_dialogue() -> void:
+	if sim.campaign_runtime!=null and not intro.active:
+		for cue in sim.campaign_runtime.cues:
+			play_dialogue(cue[0],bool(cue[1]))
+		sim.campaign_runtime.cues.clear()
+	for channel in dialogue:
+		if channel.stream_paused!=paused:
+			channel.stream_paused=paused
+
 func _process(dt: float) -> void:
 	if not active or sim==null:
+		return
+	if intro.active:
+		if not paused:
+			intro.advance(self,dt)
+		process_dialogue()
+		queue_redraw()
 		return
 	if not paused and sim.winner<0:
 		clock+=minf(dt,0.25)*speed
 		while clock>=1.0/Battle.HZ:
 			sim.step()
 			clock-=1.0/Battle.HZ
+	process_dialogue()
 	if sim.campaign_runtime!=null and sim.campaign_runtime.focus>=0:
 		center(sim.campaign_runtime.focus)
 		sim.campaign_runtime.focus=-1
@@ -275,6 +317,9 @@ func send_at(at: int,append: bool) -> void:
 
 func _input(e: InputEvent) -> void:
 	if not active or sim==null or not is_visible_in_tree():
+		return
+	if intro.active:
+		intro.input(self,e)
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
@@ -429,6 +474,9 @@ func _draw() -> void:
 		return
 	buttons.clear()
 	box(0,0,1280,760,INK)
+	if intro.active:
+		intro.draw(self)
+		return
 	draw_terrain()
 	for marker in sim.markers:
 		if sim.seen[marker[1]] and art!=null and art.frames.has(marker[0]):
@@ -481,6 +529,24 @@ func draw_campaign(runtime: Battle.CampaignRuntime) -> void:
 		var seconds := (runtime.state[runtime.TIMER]+23)/24
 		box(580,74,120,36,Color(INK,0.95))
 		text_at("%02d:%02d"%[seconds/60,seconds%60],605,99,22,GOLD)
+	for job in runtime.strikes:
+		if job.until>=0:
+			var point := pos_at(job.at)
+			if FIELD.has_point(point):
+				draw_circle(point,4,RED)
+				draw_arc(point,scale_px*4,0,TAU,48,RED,2)
+	if runtime.state[runtime.BOARD_OP]:
+		var rows := runtime.leaderboard(sim)
+		var y := 539-21*rows.size()
+		box(14,y-28,282,38+21*rows.size(),Color(INK,0.95))
+		var title := runtime.read_text(runtime.state[runtime.BOARD_TITLE])
+		text_at(title if not title.is_empty() else "Standings",26,y-7,14,GOLD,258)
+		for row in rows:
+			var goal: int=runtime.state[runtime.BOARD_GOAL]
+			var tally := str(row[1])+(" / "+str(goal) if goal else "")
+			text_at("You" if row[0]==sim.player else "Player "+str(row[0]+1),26,y+14,14,CYAN if row[0]==sim.player else FG,124)
+			text_at(tally,166,y+14,14,FG,120)
+			y+=21
 	var top := 74
 	for entry in runtime.notices:
 		var h := mini(136,ceili(font.get_multiline_string_size(entry.text,HORIZONTAL_ALIGNMENT_LEFT,448,15).y)+20)

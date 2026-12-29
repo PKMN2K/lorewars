@@ -9,7 +9,7 @@ const MANIFEST := "res://game/manifest.json"
 const MAX_MAPS := 16
 # Read-only local catalog, with at most one shared bank per disc and terrain.
 const MAX_CATALOG_MAPS := 320
-const MAX_CATALOG_BYTES := 320*1024*1024
+const MAX_CATALOG_BYTES := 480*1024*1024
 const MAX_BYTES := 64*1024*1024
 const NOTICES := ["LICENSE.txt","COPYRIGHT.txt","AUTHORS.md","MappingCoreLib-LICENSE.txt"]
 const PALETTE := [Color("73edc7"),Color("ffbf6e"),Color("91baff")]
@@ -80,6 +80,9 @@ static func manifest() -> Dictionary:
 			return {}
 		if catalog and (not m.has("atlas") or not Model.integer(m.get("group"),0,3)):
 			return {}
+		if catalog:
+			# JSON numbers are floats. Array membership checks require the exact type.
+			m.group=int(m.group)
 		if m.has("atlas") and (data.format<3 or not Model.integer(m.atlas,0,data.atlases.size()-1)):
 			return {}
 		if not valid_record(m,PC.LIMIT if m.has("atlas") else Model.Catalog.LIMIT):

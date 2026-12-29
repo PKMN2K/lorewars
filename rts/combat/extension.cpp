@@ -46,6 +46,7 @@ Operation operations[] = {
 	{"transport", lw::Transport::COUNT, lw::Transport::run},
 	{"splash", lw::Splash::COUNT, lw::Splash::run},
 	{"opening", 0, nullptr},
+	{"briefing", lw::Briefing::COUNT, lw::Briefing::run},
 	{"campaign", -1, nullptr},
 };
 

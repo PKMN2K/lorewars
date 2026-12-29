@@ -133,6 +133,10 @@ def request(command, path, member, password, describe, cache=None):
                 maps.append(info)
                 continue
             result.update(map=info, payload=graphics.encoded(chk))
+            if "-C" in uid and not info.get("layout_source"):
+                paths = {r["original_path"]: r["path"] for r in pack.records.values() if r["source"] == "disc"}
+                result["mission_sounds"] = pcdisc.mission_sounds(chk, item, pack.disc,
+                                                                lambda e: pack.read(paths[e.path]))
             return attach_art(stack, result, pack, path, password, info["tileset"])
         if command == "scenario":
             raise ValueError("This map ID does not belong to the selected archive.")

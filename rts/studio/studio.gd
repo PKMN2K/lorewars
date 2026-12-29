@@ -138,7 +138,7 @@ func _ready() -> void:
 		pc_options=PopupMenu.new()
 		add_child(pc_options)
 		pc_options.add_item("New map with these assets…",0)
-		pc_options.add_item("Import native animations…",7)
+		pc_options.add_item("Import animations and sounds…",7)
 		pc_options.add_item("Save project as…",1)
 		pc_options.add_item("Save patch…",2)
 		pc_options.add_item("Campaign Editor    Ctrl+F11",3)
@@ -403,7 +403,7 @@ func _make_asset_tools() -> void:
 	unlock = ConfirmationDialog.new()
 	unlock.title = "Game Assets"
 	unlock.confirmed.connect(_unlock)
-	unlock.canceled.connect(func(): password_field.clear(); pc_archive=""; locked_member="")
+	unlock.canceled.connect(func(): password_field.clear(); pc_archive=""; locked_member=""; pc_request={})
 	var panel := VBoxContainer.new()
 	var help := Label.new()
 	help.name = "Details"
@@ -1160,7 +1160,7 @@ func choose(mode: String) -> void:
 		"iso","animate":
 			dialog.title = "StarCraft or Brood War  /  Open a PC ISO, Data ZIP or .001 from Source Files"
 			if mode=="animate":
-				dialog.title="Import native animations  /  Choose the matching "+("Brood War" if map.member.begins_with("BW-") else "StarCraft")+" source"
+				dialog.title="Import animations and sounds  /  Choose the matching "+("Brood War" if map.member.begins_with("BW-") else "StarCraft")+" source"
 			dialog.add_filter("*.iso,*.ISO,*.zip,*.ZIP,*.001","PC ISO, ZIP or first source part")
 			var sources := Bridge.source_files()
 			if not sources.is_empty():
@@ -1241,6 +1241,9 @@ func _file_chosen(path: String) -> void:
 		"iso": _pc_file(path)
 		"animate":
 			var entry: String=map.member.left(2)+"-T"+str(map.tileset)
+			if map.member.contains("-C") and map.member!="SC-C0049":
+				entry=map.member
+				pc_request={"refresh":true,"entry":entry}
 			if path.get_extension().to_lower()=="iso":
 				start_scan(path,entry)
 			else:
@@ -1410,21 +1413,32 @@ func finish_scan(result: Dictionary) -> void:
 	if result.get("installed",false):
 		start_scan(requested_rom,"")
 		return
-	if not creation.is_empty():
+	if not creation.is_empty() and not creation.has("refresh"):
 		var atlas := Atlas.new()
 		if result.get("order")!="pc" or result.get("entry")!=creation.entry or result.get("tileset")!=int(creation.entry[4]) or not atlas.decode(result.get("art",{})):
 			report("Unable to load this PC tileset. The current map is unchanged.",RED)
 			return
 		create_pc_map(creation,atlas)
 		return
-	if requested_id.contains("-T") and map!=null and art!=null and PC.is_pc(map.member):
+	if (requested_id.contains("-T") or creation.has("refresh")) and map!=null and art!=null and PC.is_pc(map.member):
 		var packet: Dictionary=result.get("art",{})
 		var upgraded := Atlas.new()
 		var original: Dictionary=art.packet.duplicate()
 		original.animations=packet.get("animations")
-		if result.get("entry")!=requested_id or packet.get("table")!=art.packet.table or packet.get("play")!=art.packet.play or not upgraded.decode(original):
+		var entry: String=result.get("map",{}).get("id","") if creation.has("refresh") else result.get("entry","")
+		if entry!=requested_id or packet.get("table")!=art.packet.table or packet.get("play")!=art.packet.play or not upgraded.decode(original):
 			report("Select the matching PC source. The current map is unchanged.",RED)
 			return
+		if creation.has("refresh"):
+			if map.member!=requested_id or result.get("map",{}).get("sha256")!=map.digest:
+				report("The source mission differs from this project. No changes made.",RED)
+				return
+			var audio: Dictionary=result.get("mission_sounds",{})
+			if not audio.is_empty():
+				var clips := PC.Audio.encode(audio)
+				if clips.size()!=audio.size() or not PC.Audio.install(map,clips):
+					report("Mission audio could not be imported. No changes made.",RED)
+					return
 		art=upgraded
 		dirty=true
 		rebuild()
@@ -1463,6 +1477,10 @@ func finish_scan(result: Dictionary) -> void:
 			report("Could not read terrain or sprites. The current draft is unchanged.",RED)
 			return
 		if open_scenario(bytes,display_map(result.map),requested_id):
+			if result.has("mission_sounds"):
+				var clips := PC.Audio.encode(result.mission_sounds)
+				if clips.size()!=result.mission_sounds.size() or not PC.Audio.install(map,clips):
+					result.note="Campaign audio unavailable. Text and timing retained."
 			rom = requested_rom
 			rom_storage = result.get("storage",{})
 			art = atlas

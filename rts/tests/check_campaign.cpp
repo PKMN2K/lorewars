@@ -183,7 +183,7 @@ static void defense() {
 static void research_tables() {
 	using R = Research;
 	static_assert(R::ROWS==1104 && R::STRIDE==26 && R::COUNT==2690);
-	static_assert(C::PROGRESS==27801 && C::FIXED==28649 && C::ACTOR==6);
+	static_assert(C::PROGRESS==27801 && C::FIXED==29472 && C::ACTOR==6);
 	assert(R::lab(7)==122 && R::lab(54)==120 && R::lab(61)==112 && R::lab(93)==135);
 	for (bool tech : {false,true}) for (bool bw : {false,true}) {
 		Word packet[R::COUNT]={};
@@ -296,7 +296,77 @@ static void cargo() {
 	assert(f.v[C::EVENT+12]==C::UNLOAD && f.v[C::EVENT+13]==3);
 }
 
+static void briefing() {
+	Fixture f(1);
+	auto *r=f.record(0);
+	r[15]=13;
+	f.action(0,0,4)[4]=22;
+	auto *a=f.action(0,1,5); a[16]=3; a[24]=41;
+	f.action(0,2,1)[12]=200;
+	f.action(0,3,8)[28]=2;
+	f.action(0,4,8)[16]=4; // invalid slot
+	a=f.action(0,5,8); a[4]=11; a[8]=19; a[12]=150; a[16]=3; a[20]=30; a[27]=8;
+	f.action(0,6,2)[8]=17;
+	f.action(0,7,9);
+	f.action(0,8,1)[12]=50;
+	Word *v=f.v.data()+C::FIXED+16;
+	Briefing::run(v);
+	assert(v[0]==5 && v[1]==430 && v[2]==22);
+	auto *line=v+Briefing::HEADER+2*Briefing::STRIDE;
+	assert(line[0]==200 && line[1]==8 && line[2]==11 && line[3]==19 && line[4]==3 && line[6]==180);
+	assert(line[7]==380 && line[8]==2 && line[10]==17 && line[15]==9);
+	r[2368]=8; Briefing::run(v);
+	assert(!v[0] && !v[1] && !v[2]);
+	assert(Briefing::duration(250,30,9)==220 && Briefing::duration(110,450,7)==450);
+}
+
+static void broadcast() {
+	Fixture f(1,2);
+	f.actor(0,0,0,11); f.actor(1,0,1,22);
+	f.action(0,0,32)[27]=5;
+	auto *a=f.action(0,1,33); a[4]=23; a[20]=9;
+	f.action(0,2,30);
+	f.action(0,3,8)[8]=20;
+	a=f.action(0,4,7); a[8]=19; a[4]=33; a[12]=250;
+	f.action(0,5,31);
+	f.action(0,6,32)[27]=4;
+	f.step(0);
+	assert(f.v[C::OUT]==3 && f.v[C::EVENT]==8 && f.v[C::EVENT+2]==20);
+	assert(f.v[C::EVENT+6]==7 && f.v[C::EVENT+9]==6 && f.v[C::EVENT+12]==8 && f.v[C::EVENT+14]==19 && f.v[C::EVENT+15]);
+	assert(f.v[C::BOARD_OP]==17 && f.v[C::BOARD_TITLE]==23 && f.v[C::BOARD_GOAL]==9);
+	assert(f.v[C::POINTS]==1 && f.v[C::POINTS+1]==-1 && f.v[C::MUTED]);
+	f.step(6);
+	assert(!f.v[C::MUTED] && f.v[C::POINTS+1]==1 && !f.v[C::OUT] && !f.v[C::SKIPPED]);
+}
+
+static void posts_and_strikes() {
+	Fixture f(1,6);
+	f.actor(0,106,1,0,C::HQ);
+	f.actor(1,0,1,255,C::ARMED);
+	f.actor(2,176,7,1);
+	f.actor(3,108,1,17);
+	f.actor(4,1,1,8,C::ARMED);
+	f.actor(5,0,1,200,C::BUSY);
+	C ctx(f.v.data());
+	Director d(ctx);
+	d.post(1,0,1,1); d.post(1,0,1,1);
+	d.guard(1);
+	auto *post=f.v.data()+C::POSTS+C::POST_LIMIT*3;
+	assert(post[2]==2 && !post[3] && f.v[C::OUT]==1 && f.v[C::EVENT]==C::GUARD && f.v[C::EVENT+2]==1);
+	f.actor(1,0,0,255,C::ARMED);
+	f.actor(5,0,1,200,C::ARMED);
+	d.guard(1);
+	assert(post[2]==6 && f.v[C::OUT]==2 && f.v[C::EVENT+7]==5);
+	assert(!d.missile(1,45,180) && d.missile(1,107) && !d.missile(1,107));
+	assert(!d.missile(1,45,256) && d.missile(1,45,180) && !d.missile(1,45,180));
+	assert(f.v[C::OUT]==4 && f.v[C::EVENT+12]==C::ARM_SILO && f.v[C::EVENT+18]==C::STRIKE);
+	assert(f.v[C::EVENT+19]==4 && f.v[C::EVENT+20]==180 && f.v[C::EVENT+21]==3);
+}
+
 int main() {
+	briefing();
+	broadcast();
+	posts_and_strikes();
 	research_tables();
 	research_ai();
 	cargo();
@@ -305,5 +375,5 @@ int main() {
 	geography();
 	timer_and_rescue();
 	ai(false,false); ai(true,false); ai(false,true);
-	std::puts("Campaign state, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
+	std::puts("Briefings, sound cues, scoreboards, guard replacement, missiles, timing, locations, transfers, outcomes, research, transports, production caps, defense and both AI bank layouts passed.");
 }

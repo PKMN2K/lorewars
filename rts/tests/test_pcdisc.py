@@ -14,6 +14,35 @@ from mpq_reader import Item, _Found, _find_data_type
 
 
 class PCTests(unittest.TestCase):
+    def test_mission_sounds(self):
+        import base64
+        import io
+        import wave
+
+        with io.BytesIO() as f:
+            with wave.open(f, "wb") as w:
+                w.setparams((1, 2, 22050, 0, "NONE", ""))
+                w.writeframes(bytes(440))
+            sample = f.getvalue()
+        mission = Item("campaign/one/staredit/scenario.chk", 2400, 1)
+        clip = Item("campaign/one/staredit/wav/line.wav", len(sample), 2)
+        other = Item("campaign/two/staredit/wav/line.wav", len(sample), 3)
+        strings = b"\x01\0\x04\0StarEdit\\wav\\Line.wav\0"
+        header = struct.pack("<4sI", b"STR ", len(strings)) + strings
+        for tag, op in [(b"TRIG", 7), (b"TRIG", 8), (b"MBRF", 8), (b"MBRF", 2)]:
+            record = bytearray(2400)
+            record[346] = op
+            record[328] = 1
+            chk = header + struct.pack("<4sI", tag, len(record)) + record
+            self.assertEqual(pcdisc.mission_sounds(chk, mission, [other, clip],
+                             lambda e: sample if e == clip else b""), {"1": [22050, base64.b64encode(bytes(440)).decode()]})
+            self.assertEqual(pcdisc.mission_sounds(chk, mission, [other], lambda e: sample), {})
+            self.assertEqual(pcdisc.mission_sounds(chk, mission, [clip], lambda e: sample[:-1]), {})
+            self.assertEqual(pcdisc.mission_sounds(chk[:-1], mission, [clip], lambda e: sample), {})
+            disabled = bytearray(chk)
+            disabled[-2400+348] = 2
+            self.assertEqual(pcdisc.mission_sounds(disabled, mission, [clip], lambda e: self.fail("disabled")), {})
+
     def test_research_tables(self):
         import base64
         for u, t, ups, skills in [(46, 24, 920, 432), (61, 44, 1281, 836)]:

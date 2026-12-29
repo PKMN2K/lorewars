@@ -27,9 +27,14 @@ def collect(folder, sc, bw, password):
             disc = stack.enter_context(pcdisc.Archive(source))
             fetch = pcdisc.layers(stack, scratch, disc, key, sc)
             by_terrain = defaultdict(list)
-            for uid, item in pcdisc.candidates(disc.entries(), key):
+            entries = disc.entries()
+            for uid, item in pcdisc.candidates(entries, key):
                 chk, info = pcdisc.scenario(disc, item, scratch, uid, cartridge.describe,
                                             source, None, password, False)
+                if '-C' in uid and not info.get("layout_source"):
+                    clips = pcdisc.mission_sounds(chk, item, entries, disc.read)
+                    if clips:
+                        (folder / (uid + '.audio')).write_text(json.dumps(clips, separators=(',', ':')), encoding="ascii")
                 era = info['tileset']
                 (folder / (uid + ".chk")).write_bytes(chk)
                 title = " ".join(info["title"].split()) or uid

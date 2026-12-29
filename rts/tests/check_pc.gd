@@ -59,6 +59,11 @@ func run() -> void:
 		# Raw ISO tests need no password. The dedicated First Strike test
 		# exercises the separately locked recovery entry.
 		var campaign := 1 if scene.available_maps[0].get("needs_password",false) else 0
+		if not packed:
+			# Include a large expansion voice bank, exceeding the old bridge limit.
+			for j in count:
+				if scene.available_maps[j].id==["SC-C0194","BW-C0349"][n]:
+					campaign=j
 		for i in [campaign,multi]:
 			scene.catalog_list.select(i)
 			scene.picker.hide()
@@ -91,6 +96,16 @@ func run() -> void:
 			var captured := PC.capture(m,art,2)
 			var restored := PC.unpack(JSON.parse_string(JSON.stringify(captured)))
 			check(not restored.is_empty() and restored.map.member==m.member and restored.map.encode()==m.encode() and restored.art.frames.size()==228,"portable disc map retains identity, changes and artwork")
+			if i==campaign and not packed:
+				var sounds: int=m.audio_streams.size()
+				check(sounds>0 and restored.map.audio_streams.size()==sounds,"campaign voice bank in PC project")
+				var changed: PackedByteArray=m.encode()
+				PC.Audio.install(m,{})
+				scene.action="animate"
+				scene._file_chosen(path)
+				while scene.scanning:
+					await process_frame
+				check(scene.map==m and m.encode()==changed and m.audio_streams.size()==sounds,"restore sounds without losing edits "+scene.notice)
 			var delta = JSON.parse_string(FileAccess.get_file_as_string(stem+".lwpatch"))
 			check(duplicate.load_data(m.source,m.title,m.member)=="" and duplicate.apply_changes(delta) and duplicate.encode()==FileAccess.get_file_as_bytes(stem+".chk"),"reload patch matches CHK")
 			DirAccess.remove_absolute(stem+".lwpatch")

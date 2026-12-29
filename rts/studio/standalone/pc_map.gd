@@ -3,6 +3,7 @@
 # edits, undo boundaries and the identity of source-specific missions survive.
 extends RefCounted
 
+const Audio := preload("res://runtime/mission_audio.gd")
 const Scenario := preload("res://scenario.gd")
 const Atlas := preload("res://atlas.gd")
 const Model := preload("res://model.gd")
@@ -27,8 +28,11 @@ static func valid_title(value: Variant) -> bool:
 static func capture(m: Scenario,art: Atlas,race: int) -> Dictionary:
 	if not is_pc(m.member) or art==null or art.tile_pixels!=32 or art.frames.size()!=228 or art.packet.is_empty():
 		return {}
-	return {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
+	var doc := {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
 		"entry":m.member,"chk":Marshalls.raw_to_base64(m.source),"patch":m.changes(),"art":art.packet}
+	if not m.audio_packet.is_empty():
+		doc.audio=m.audio_packet
+	return doc
 
 static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 	if not doc is Dictionary or doc.get("pc_version")!=1 or not valid_title(doc.get("name")):
@@ -39,6 +43,8 @@ static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 		return {}
 	var m := Scenario.new()
 	if m.load_data(Marshalls.base64_to_raw(doc.chk),doc.name,doc.entry)!="" or not m.apply_changes(doc.get("patch")):
+		return {}
+	if not Audio.install(m,doc.get("audio",{})):
 		return {}
 	if doc.entry[3]=="T" and int(doc.entry[4])!=m.tileset:
 		return {}

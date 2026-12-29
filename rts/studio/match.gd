@@ -595,6 +595,9 @@ func upkeep(a: Dictionary) -> void:
 	if a.hp<=0 or a.type==Rules.LARVA:
 		return
 	match a.order:
+		"designate":
+			if valid(a.goal) and point(a.cell).distance_squared_to(point(a.goal))>64:
+				walk(a,a.goal)
 		"board": Cargo.tick(self,a)
 		"mine","return": mine_tick(a)
 		"build": start_site(a)

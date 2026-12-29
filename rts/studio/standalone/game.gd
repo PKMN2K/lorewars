@@ -245,10 +245,21 @@ func start_match() -> void:
 		game.open(project,null,null,1,true,picks)
 	else:
 		game.open({},pc.map,pc.art,pc_race,true,picks)
+	if data.format==4 and game.sim.campaign_runtime!=null:
+		var target: int=game.sim.campaign_runtime.tutorial_target(data.maps,selected)
+		if target>=0:
+			game.tutorial_action=skip_tutorial.bind(game,target)
 	if game.sim.start_error!="":
 		issue=game.sim.start_error
 		game.leave()
 	queue_redraw()
+
+func skip_tutorial(source: Battlefield,target: int) -> void:
+	if source==null or game!=source or not source.intro.active:
+		return
+	source.leave()
+	select_map(target)
+	start_match()
 
 func return_to_menu() -> void:
 	var battle=game.sim
@@ -454,10 +465,13 @@ func verify_catalog(ticks: int) -> void:
 	var skipped := 0
 	var early := 0
 	var groups := [0,0,0,0]
+	var voice_maps := 0
+	var clips := 0
+	var intros := 0
 	var campaign_only := "--campaign-only" in OS.get_cmdline_user_args()
 	var expected := 0
 	var totals := {"fired":0,"scripts":0,"instructions":0,"script_errors":0,"orders":0,"attacks":0,"defenders":0,
-		"research":0,"boarding":0,"embarked":0,"garrisoned":0,"unloads":0,"spawns":0,"transfers":0,"production":0,"missed":0,"skipped":0,"scripted":0}
+		"guards":0,"missiles":0,"sounds":0,"boards":0,"research":0,"boarding":0,"embarked":0,"garrisoned":0,"unloads":0,"spawns":0,"transfers":0,"production":0,"missed":0,"skipped":0,"scripted":0}
 	for meta in data.maps:
 		if not campaign_only or meta.group in [0,2]:
 			expected+=1
@@ -493,6 +507,9 @@ func verify_catalog(ticks: int) -> void:
 				get_tree().quit(1)
 				return
 			if sim.campaign_runtime!=null:
+				voice_maps+=int(not sim.campaign_runtime.audio.is_empty())
+				clips+=sim.campaign_runtime.audio.size()
+				intros+=int(sim.campaign_runtime.intro_ms>0)
 				var counters: Dictionary=sim.campaign_runtime.stats()
 				for k in totals:
 					totals[k]+=int(counters[k])
@@ -507,7 +524,7 @@ func verify_catalog(ticks: int) -> void:
 			groups[int(meta.group)]+=1
 			count+=1
 		print("Catalog bank ",n," checked through map ",count)
-	print("Verified catalog ",JSON.stringify({"maps":count,"groups":groups,"briefings":briefings,
+	print("Verified catalog ",JSON.stringify({"maps":count,"groups":groups,"briefings":briefings,"intros":intros,"voice_maps":voice_maps,"clips":clips,
 		"launched":shots,"ignored":skipped,"early":early,"ticks":ticks,"campaign":totals}))
 	get_tree().quit(0 if expected>0 and count==expected else 1)
 
@@ -527,6 +544,8 @@ func verify_game() -> void:
 		verify_catalog(ticks)
 		return
 	for i in data.maps.size():
+		if data.format==4 and "--tutorials" in OS.get_cmdline_user_args() and not data.maps[i].name.to_lower().contains("tutorial"):
+			continue
 		if data.format==4 and "--sample-groups" in OS.get_cmdline_user_args() and i>0 and data.maps[i-1].group==data.maps[i].group:
 			continue
 		select_map(i)
@@ -559,6 +578,15 @@ func verify_game() -> void:
 			checked.back().mission={"fired":Array(m.fired),"spawned":m.spawned,"skipped":m.skipped,
 				"objectives":m.objectives.size(),"winner":game.sim.winner,"last":m.last_rule}
 		game.restart()
+		if game.tutorial_action.is_valid():
+			var before: int=selected
+			var lines: int=game.sim.campaign_runtime.intro.filter(func(c): return c.op==8).size()
+			game.tutorial_action.call()
+			if selected==before or game==null or game.sim.tick!=0 or not lines:
+				push_error("Could not skip the tutorial briefing.")
+				get_tree().quit(1)
+				return
+			checked.back().tutorial={"lines":lines,"next":project.name}
 		game.leave()
 		await get_tree().process_frame
 	print("Verified standalone game ",JSON.stringify({"title":data.title,"maps":checked,"native":ClassDB.class_exists("RTSScenario")}))

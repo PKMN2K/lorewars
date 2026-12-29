@@ -59,6 +59,20 @@ func build(folder: String,template: String,output: String) -> String:
 			total+=bytes.size()
 		var doc := {"pc_version":1,"entry":uid,"name":row.name,"race":1,
 			"chk":Marshalls.raw_to_base64(chk),"patch":m.changes()}
+		var audio_path := folder.path_join(uid+".audio")
+		if FileAccess.file_exists(audio_path):
+			var audio: Variant=JSON.parse_string(FileAccess.get_file_as_string(audio_path))
+			if not audio is Dictionary:
+				return "Invalid audio for "+uid
+			doc.audio=PC.Audio.encode(audio)
+			if doc.audio.size()!=audio.size() or not PC.Audio.install(m,doc.audio):
+				return "Invalid clips for "+uid
+		elif FileAccess.file_exists(audio_path+".ima"):
+			# Reuse a local encoded packet when rebuilding the private catalog.
+			var packet: Variant=JSON.parse_string(FileAccess.get_file_as_string(audio_path+".ima"))
+			if not PC.Audio.install(m,packet):
+				return "Invalid encoded audio for "+uid
+			doc.audio=packet
 		var raw := JSON.stringify(doc).to_utf8_buffer()
 		total+=raw.size()
 		if raw.size()>PC.LIMIT or total>Bundle.MAX_CATALOG_BYTES:
@@ -67,6 +81,8 @@ func build(folder: String,template: String,output: String) -> String:
 		info.maps.append({"name":row.name,"bytes":raw.size(),"sha256":Bundle.digest(raw),"atlas":ids[key],"group":group})
 	var pck := folder.path_join("catalog.pck")
 	error=Export.make_pack(pck,{"info":info,"data":records,"atlases":atlases})
+	records.clear()
+	atlases.clear()
 	var stage := folder.path_join("catalog.tmp")
 	if error=="":
 		error=Export.embed(stage,template,pck)
@@ -78,5 +94,5 @@ func build(folder: String,template: String,output: String) -> String:
 	if error!="":
 		DirAccess.remove_absolute(stage)
 		return error
-	print("Private catalog built with %d maps and %d atlases"%[records.size(),atlases.size()])
+	print("Private catalog built with %d maps and %d atlases"%[info.maps.size(),info.atlases.size()])
 	return ""

@@ -208,6 +208,62 @@ def candidates(entries, key):
         yield f"{key}-{cat}{item.block:04d}", item
 
 
+def mission_sounds(chk, item, entries, read):
+    """Resolve CHK sound references only inside the selected mission's WAV folder."""
+    import io
+    import wave
+
+    suffix = 'staredit/scenario.chk'
+    if not item.path.lower().endswith(suffix):
+        return {}
+    root = item.path.lower()[:-len(suffix)]
+    files = {e.path.lower(): e for e in entries if e.path.lower().startswith(root + 'staredit/wav/')}
+    slots, strings = set(), b''
+    cursor = 0
+    while cursor + 8 <= len(chk):
+        tag, size = struct.unpack_from('<4sI', chk, cursor)
+        cursor += 8
+        if size > len(chk) - cursor:
+            return {}
+        if tag == b'STR ':
+            strings = chk[cursor:cursor+size]
+        if tag in (b'TRIG', b'MBRF') and size % 2400 == 0:
+            for record in range(cursor, cursor+size, 2400):
+                for pos in range(record+320, record+2368, 32):
+                    if not chk[pos+26]:
+                        break
+                    if not chk[pos+28] & 2 and chk[pos+26] in ((7, 8) if tag == b'TRIG' else (2, 8)):
+                        slots.add(struct.unpack_from('<I', chk, pos+8)[0])
+        cursor += size
+    clips = {}
+    budget = 24 * 1024 * 1024
+    for sid in sorted(slots):
+        if not sid or 2*sid+2 > len(strings) or sid > struct.unpack_from('<H', strings)[0]:
+            continue
+        start, = struct.unpack_from('<H', strings, 2*sid)
+        path = strings[start:start+256].split(b'\0', 1)[0].decode('cp1252', 'replace').replace('\\', '/').lower()
+        if not path.startswith('staredit/wav/') or not path.endswith('.wav') or '..' in path or ':' in path:
+            continue
+        e = files.get(root + path)
+        if not e or not 44 <= e.size <= min(budget, 4*1024*1024) or len(clips) >= 128:
+            continue
+        try:
+            raw = read(e)
+            with wave.open(io.BytesIO(raw), 'rb') as src:
+                rate, frames = src.getframerate(), src.getnframes()
+                if (src.getnchannels() != 1 or src.getsampwidth() != 2 or
+                        not 8000 <= rate <= 48000 or not 1 <= frames <= 90 * rate):
+                    continue
+                pcm = src.readframes(frames)
+                if len(pcm) != frames*2:
+                    continue
+        except (KeyError, EOFError, ValueError, wave.Error, struct.error):
+            continue  # Unavailable optional audio leaves the text and timing intact.
+        budget -= len(pcm)
+        clips[str(sid)] = [rate, gfx.encoded(pcm)]
+    return clips
+
+
 def read_chk(disc, item, folder):
     data = disc.read(item, 16 * 1024 * 1024)
     if item.path.lower().endswith(".chk"):
@@ -300,6 +356,8 @@ def request(command, path, member, describe, *, source=None, cache=None, passwor
                 maps.append(info)
                 continue
             result.update(map=info, payload=gfx.encoded(data))
+            if "-C" in uid and not info.get("layout_source"):
+                result["mission_sounds"] = mission_sounds(data, item, entries, disc.read)
             if info.get("layout_source"):
                 result["note"] = pcfirst.NOTE
             base = companion(path) if key == "BW" else None

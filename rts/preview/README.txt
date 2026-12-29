@@ -33,13 +33,15 @@ an editable .lwpc map with its assets. Use F6 for objects, F8 for PNG
 animations, F10 for races, F12 for triggers and F5 for a playtest.
 F8 also previews the original PC animations. Turn a unit, pause and step
 through its movement or attack. For older projects, open each map, choose
-PC project > Import native animations and save before exporting again.
+PC project > Import animations and sounds and save before exporting again.
 The PC combat update adds firing and hit timing, missile graphics and
 weapon sounds. The game writes its bundled C++ library to the user data
-folder on first use. Press O for available campaign briefing text.
+folder on first use. Campaign briefings support voice and subtitles.
+Press Space to pause, Right Arrow for the next line, R to replay and
+Enter to start the mission. Press O during play to see objectives.
 Campaign maps can now run their triggers, unit orders and enemy town
-scripts. Refresh older projects with the import step above for AI and
-research data. Select labs for research. Select troops and right-click a
+scripts. Refresh older projects with the import step above for mission
+audio, AI and research data. Select labs for research. Select troops and right-click a
 friendly transport or bunker to board. Select the carrier and press U to
 unload. Some abilities, scripted events and endings remain incomplete.
 

@@ -29,6 +29,8 @@ var original_tiles := PackedInt32Array()
 var original_units := []
 var title := ""
 var member := ""
+var audio_packet := {}
+var audio_streams := {}
 var game_sections := {}
 const Retail := preload("res://retail.gd")
 var base_sections := {}
@@ -76,6 +78,8 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 			lengths[tag] = size
 		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","PTEC","PTEx","UPGR","PUPx","TECS","TECx","UPGS","UPGx","TRIG","STR ","UPRP"]:
 			play[tag] = data.slice(pos,pos+size) if tag!="TRIG" else size
+		if tag=="MBRF" and size>0 and size%2400==0 and size<=16*2400:
+			play.briefing_records=data.slice(pos,pos+size)
 		if tag=="TRIG" and (entry.begins_with("SC-C") or entry.begins_with("BW-C")):
 			opening_records.append_array(data.slice(pos,pos+size))
 		pos += size
