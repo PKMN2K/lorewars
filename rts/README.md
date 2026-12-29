@@ -23,7 +23,7 @@ LoreWars is a desktop RTS editor built from Godot 4.8. The editor and the StarCr
 
 **Asset privacy.** PC projects and exports contain readable artwork and game data. They do not copy the disc, game executables or source password. Keep private projects local. Use only content you have permission to share in any game you distribute.
 
-**Runtime scope.** The same [desktop simulation](#what-this-preview-simulates) runs F5 and exported games. Original campaign triggers, cinematics, music and original opponent scripts are outside this build. Create your own rules in F12.
+**Runtime scope.** The same [desktop simulation](#what-this-preview-simulates) runs F5 and exported games. The PC runtime handles selected campaign opening actions. Later trigger sequences, cinematics, music and original opponent scripts remain incomplete. Create your own rules in F12.
 
 ## Original PC unit animations
 
@@ -34,7 +34,15 @@ Opening a PC map or creating one from a supported local source imports the origi
 - **Use custom PNGs** for a supported state as before. A matching custom clip takes priority, followed by the custom idle fallback for live units. To restore native artwork for every state, clear all the unit's custom clips, including Idle. The extra native actions in F8 are preview-only.
 - **Upgrade a saved map** by opening the earlier `.lwpc`, choosing **PC project → Import native animations…**, and selecting the matching PC ISO, Data ZIP or first source part. Save after checking F8. In an older `.lwgame`, use **Edit selected map** and **Ctrl+S** for each map, then rebuild with F11. The import preserves placements, triggers, custom artwork and statistics. An older project without animation data still loads with its original still images.
 
-The animation player follows a deterministic selection of the original visual instructions. Random waits and branching idles can differ from retail. Some glow, palette, weapon and layered effects are approximate. A previewable cast, morph or burrow sequence does not add the corresponding gameplay ability. LoreWars still determines movement, damage and attack timing. This update applies to PC projects and leaves cartridge rendering unchanged.
+The animation player follows a deterministic selection of the original visual instructions. Random waits and branching idles can differ from retail. Some glow, palette, weapon and layered effects are approximate. A previewable cast, morph or burrow sequence does not add the corresponding gameplay ability. The simulation reads bounded attack and damage markers from the imported clips. This update applies to PC projects and leaves cartridge rendering unchanged.
+
+## PC weapon timing
+
+Choose **PC project → Import native animations…** on an existing PC project. Save and rebuild with **F11**. A new import includes the firing and impact cues, missiles, hit effects and associated sounds. Older animated projects keep their existing tracks and use table-based defaults for missing cues. Maps with only still frames retain the earlier simulation until upgraded.
+
+In **F5** or an exported game, test a Marine against a nearby enemy, then try a Dragoon at range. The rifle uses separate release and damage ticks. The plasma projectile accelerates and tracks the target. A launched projectile can still hit after its shooter dies. Repeated attacks, melee swings and flame bursts can have different release schedules. Weapon sounds are limited to visible, on-screen events. Authored weapons retain their existing damage and custom effects.
+
+The x64 game carries the C++ extension inside the executable. It writes a versioned, digest-checked library into its writable user data directory on first use. No disc or editor is needed on the target computer. Systems that block native libraries in user data can prevent a PC match from starting.
 
 ## Open a StarCraft or Brood War PC disc
 
@@ -94,9 +102,9 @@ The two Data ZIPs are sufficient for PC map editing. Matching disc and ZIP scena
 
 The programs share a fixed-step simulation with terrain-aware ground movement, flight, fog, targeting, armor and shield damage, resource trips, construction, training and a basic computer opponent. The local reader supplies the cartridge's terrain flags, unit and weapon columns and static sprite frames. Neither program executes cartridge code. Skirmishes on open-start maps end when the opposing buildings are destroyed. Scenario skirmishes use elimination where there are opposing forces.
 
-**Campaign limits.** The runtime reads placed units, owner slots and map overrides. It runs [custom desktop missions](#trigger-editor). The recovered [First Strike](#first-strike) has dedicated desktop objectives. The engine does not execute original campaign scripts. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
+**Campaign limits.** The runtime reads placed units, owner slots and map overrides. It runs [custom desktop missions](#trigger-editor). The recovered [First Strike](#first-strike) has dedicated desktop objectives. For other PC campaign layouts, the engine reads a subset of the original opening conditions, switches, alliances, resource assignments and briefing text. Press **O** to toggle available objectives. Skirmish victory rules remain active on these layouts. Timed events, scripted reinforcements, cutscenes and mission completion still need support. A scenario with an empty scripted human start may receive a labeled stand-in squad for skirmish testing. On PC, LoreWars looks for open ground outside enemy range and delays the generic AI’s large attack orders for 45 seconds on those starts. Nearby enemies can still attack. Some layouts have no normal opponent or viable economy. Use an open-start map for a complete melee match.
 
-**Accuracy limits.** Tile-level movement, instant weapon hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research and abilities. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
+**Accuracy limits.** Tile-level movement, projectile turning, bounce target choices, line and area hits, construction fields, regeneration, mining rates and computer tactics are approximations. The player supports project-defined research and abilities. The original cartridge upgrade trees, abilities, transports, special units, animated cartridge graphics, multiplayer and in-match saves remain unfinished. Reading all 228 unit definitions does not imply that each special behavior is implemented.
 
 ## Open a map
 

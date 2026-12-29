@@ -1428,7 +1428,7 @@ func finish_scan(result: Dictionary) -> void:
 		art=upgraded
 		dirty=true
 		rebuild()
-		report("Original unit animations imported. Save the project to keep them.",BRAND)
+		report("Imported unit animations, weapon effects and sounds. Save to keep them.",BRAND)
 		return
 	if requested_id.is_empty():
 		if result.get("maps",[]).is_empty():

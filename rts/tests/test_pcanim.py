@@ -45,6 +45,20 @@ class NativeAnimationTests(unittest.TestCase):
         self.assertEqual(pcanim.track(data, 1, 6, "idle", count=4)["keys"][0][1], 0)
         self.assertEqual(pcanim.track(data, 1, 6, "idle")["keys"][1][1], 17)
 
+    def test_firing_and_damage_are_distinct_events(self):
+        data = bytes([0, 5, 3, 24, 69, 0, 38, 5, 2, 27, 22])
+        clip = pcanim.track(data, 1, 0, "attack")
+        self.assertEqual(clip["fire"], [[3, -1]])
+        self.assertEqual(clip["sounds"], [[3, [69]]])
+        self.assertEqual(clip["damage"], [5])
+        data = bytes([0, 5, 1, 49, 24, 5, 1, 49, 52, 5, 1, 49, 80, 22])
+        self.assertEqual(pcanim.track(data, 1, 0, "repeat")["fire"], [[1, 24], [2, 52], [3, 80]])
+        self.assertNotIn("fire", pcanim.track(data, 1, 0, "move"))
+        data = bytes([0, 28, 2, 60, 0, 61, 0, 5, 2, 28, 0, 22])
+        clip = pcanim.track(data, 1, 0, "attack")
+        self.assertEqual(clip["fire"], [[0, -1], [2, -1]])
+        self.assertEqual(clip["sounds"], [[0, [60, 61]]])
+
     def test_malformed_and_non_yielding_scripts(self):
         with self.assertRaises(ValueError):
             pcanim.track(bytes([0, 0, 77]), 1, 0, "idle")

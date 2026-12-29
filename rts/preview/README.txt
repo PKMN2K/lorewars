@@ -34,6 +34,11 @@ animations, F10 for races, F12 for triggers and F5 for a playtest.
 F8 also previews the original PC animations. Turn a unit, pause and step
 through its movement or attack. For older projects, open each map, choose
 PC project > Import native animations and save before exporting again.
+The PC combat update adds firing and hit timing, missile graphics and
+weapon sounds. The game writes its bundled C++ library to the user data
+folder on first use. Press O for available campaign briefing text.
+Most campaign layouts still use skirmish victory rules.
+
 Press F11 to save an editable .lwgame project or export one executable.
 The resulting game runs without StarCraft, Brood War or LoreWars installed.
 Project and game files contain readable artwork. Keep private assets local.

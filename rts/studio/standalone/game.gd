@@ -31,6 +31,8 @@ var data := {}
 var accent := Bundle.PALETTE[0]
 var menu := Control.new()
 var maps := ItemList.new()
+var categories: OptionButton
+var visible_maps := PackedInt32Array()
 var lineup := ConfirmationDialog.new()
 var picker := Picker.new()
 var credits := AcceptDialog.new()
@@ -105,10 +107,20 @@ func _ready() -> void:
 	maps.add_theme_font_size_override("font_size",18)
 	maps.add_theme_constant_override("v_separation",12)
 	maps.add_theme_constant_override("line_separation",8)
-	for i in data.maps.size():
-		maps.add_item("%02d     %s"%[i+1,data.maps[i].name])
-	maps.item_selected.connect(select_map)
-	maps.item_activated.connect(func(i): select_map(i); request_start())
+	if data.get("format")==4:
+		categories=OptionButton.new()
+		categories.position=Vector2(68,127)
+		categories.size=Vector2(451,42)
+		categories.add_theme_stylebox_override("normal",style(PANEL))
+		categories.add_theme_color_override("font_color",accent)
+		for label in ["StarCraft  •  Campaign","StarCraft  •  Multiplayer maps",
+				"Brood War  •  Campaign","Brood War  •  Multiplayer maps"]:
+			categories.add_item(label)
+		menu.add_child(categories)
+		categories.item_selected.connect(change_group)
+	fill_maps(int(data.maps[0].group) if categories!=null else -1)
+	maps.item_selected.connect(func(i): select_map(visible_maps[i]))
+	maps.item_activated.connect(func(i): select_map(visible_maps[i]); request_start())
 	menu.add_child(maps)
 	lineup.title="Choose races"
 	lineup.ok_button_text="Use lineup"
@@ -134,13 +146,31 @@ func _ready() -> void:
 	elif data.quick_start:
 		start_match()
 
+func fill_maps(group: int) -> void:
+	maps.clear()
+	visible_maps.clear()
+	if categories!=null:
+		categories.select(group)
+	for i in data.maps.size():
+		if group<0 or data.maps[i].group==group:
+			visible_maps.append(i)
+			maps.add_item("%02d     %s"%[visible_maps.size(),data.maps[i].name])
+
+func change_group(group: int) -> void:
+	fill_maps(group)
+	if not visible_maps.is_empty():
+		select_map(visible_maps[0])
+
 func select_map(index: int) -> void:
 	if index==selected or index<0 or index>=data.maps.size() or game!=null:
 		return
 	if not progress.is_empty() and not verifying and not progress.unlocked.has(str(index)):
 		return
+	if categories!=null and categories.selected!=data.maps[index].group:
+		fill_maps(int(data.maps[index].group))
 	selected=index
-	maps.select(index)
+	maps.select(visible_maps.find(index))
+	maps.ensure_current_is_visible()
 	project=Bundle.read_map(data,index) if preview_maps.is_empty() else preview_maps[index]
 	pc={}
 	pc_overview=null
@@ -235,10 +265,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		request_start()
 	elif event.keycode in [KEY_DOWN,KEY_UP]:
 		var direction := 1 if event.keycode==KEY_DOWN else -1
-		var index := selected+direction
+		var index := visible_maps.find(selected)+direction
 		while index>=0 and index<maps.item_count and maps.is_item_disabled(index):
 			index+=direction
-		select_map(index)
+		if index>=0 and index<maps.item_count:
+			select_map(visible_maps[index])
 
 func _process(delta: float) -> void:
 	if game==null and not sprites.bindings.is_empty():
@@ -337,7 +368,8 @@ func _draw() -> void:
 	draw_rect(Rect2(0,634,1280,126),DARK)
 	draw_text(data.title,68,80,44,FG,710 if not progress.is_empty() else 868)
 	draw_text(data.creator,69,112,17,accent,870)
-	draw_text(("SELECT MAP     /     %02d" if progress.is_empty() else "CAMPAIGN     /     %02d MISSIONS")%maps.item_count,68,159,14,DIM,450)
+	if categories==null:
+		draw_text(("SELECT MAP     /     %02d" if progress.is_empty() else "CAMPAIGN     /     %02d MISSIONS")%maps.item_count,68,159,14,DIM,450)
 	if not pc.is_empty():
 		var kind := "MISSION" if pc_meta.mission else "MELEE" if pc_meta.melee else "SKIRMISH"
 		draw_text("%s     /     %d × %d     /     %s"%[kind,pc.map.width,pc.map.height,Bundle.PC.Atlas.ERA[pc.map.tileset]],590,159,14,DIM,606)
@@ -372,7 +404,22 @@ func animation_check() -> Dictionary:
 	var bank: Battlefield.Native=game.native
 	if bank==null:
 		return {}
-	var report := {"units":bank.pictures.size(),"images":bank.images.size(),"tracks":0,"samples":0}
+	if game.sim.combat==null or not ClassDB.class_exists("LoreWarsCombat"):
+		return {"error":"Missing C++ weapon simulation."}
+	var report := {"units":bank.pictures.size(),"images":bank.images.size(),"tracks":0,"samples":0,
+		"briefing":not game.sim.briefing.is_empty(),"weapons":0,"sounds":bank.sounds.size(),"launched":game.sim.combat.launched,"hits":game.sim.combat.hits}
+	for weapon in bank.missiles.size():
+		var rec := bank.projectile(weapon)
+		if rec.is_empty():
+			continue
+		for action in ["idle","death"]:
+			if not rec.clips.has(action):
+				continue
+			var shots := []
+			bank.add_layers(shots,rec,action,0,24,Vector2.ZERO)
+			if shots.is_empty():
+				return {"error":"Missing weapon frame for "+str(weapon)}
+		report.weapons+=1
 	for a in game.sim.actors:
 		if not bank.has(a.type) or a.resource or a.hp<=0:
 			continue
@@ -393,6 +440,54 @@ func animation_check() -> Dictionary:
 			report.tracks+=1
 	return report
 
+# Verify large private catalogs a bank at a time. This uses the deployed
+# record reader, scenario decoder and match rules, and avoids retaining 13
+# complete sets of textures in memory.
+func verify_catalog(ticks: int) -> void:
+	var count := 0
+	var briefings := 0
+	var shots := 0
+	var skipped := 0
+	var early := 0
+	var groups := [0,0,0,0]
+	for n in data.atlases.size():
+		var art := Bundle.read_record(Bundle.atlas_path(n),data.atlases[n])
+		var bank := Bundle.PC.Atlas.new()
+		if not bank.decode(art) or bank.native==null:
+			push_error("Invalid catalog art "+str(n))
+			get_tree().quit(1)
+			return
+		for i in data.maps.size():
+			var meta: Dictionary=data.maps[i]
+			if meta.atlas!=n:
+				continue
+			var doc := Bundle.read_record(Bundle.record_path(i),meta)
+			doc.art=art
+			var pc_map := Bundle.PC.unpack(doc,bank)
+			if pc_map.is_empty() or doc.name!=meta.name:
+				push_error("Invalid catalog map "+str(i))
+				get_tree().quit(1)
+				return
+			var sim := Battlefield.Battle.new({},pc_map.map,bank,pc_map.race)
+			if sim.combat==null or not sim.start_error.is_empty():
+				push_error(doc.entry+" "+sim.start_error)
+				get_tree().quit(1)
+				return
+			for _t in ticks:
+				sim.step()
+				if sim.winner>=0:
+					break
+			briefings+=int(not sim.briefing.is_empty())
+			shots+=sim.combat.launched
+			skipped+=sim.ignored
+			early+=int(sim.tick<ticks)
+			groups[int(meta.group)]+=1
+			count+=1
+		print("Catalog bank ",n," checked through map ",count)
+	print("Verified catalog ",JSON.stringify({"maps":count,"groups":groups,"briefings":briefings,
+		"launched":shots,"ignored":skipped,"early":early,"ticks":ticks}))
+	get_tree().quit(0 if count==data.maps.size() else 1)
+
 # Headless deployment check for authors. Exercise the real menu, match and restart path.
 func verify_game() -> void:
 	var checked := []
@@ -405,7 +500,12 @@ func verify_game() -> void:
 				get_tree().quit(1)
 				return
 			ticks=int(value)
+	if data.format==4 and "--by-terrain" in OS.get_cmdline_user_args():
+		verify_catalog(ticks)
+		return
 	for i in data.maps.size():
+		if data.format==4 and "--sample-groups" in OS.get_cmdline_user_args() and i>0 and data.maps[i-1].group==data.maps[i].group:
+			continue
 		select_map(i)
 		start_match()
 		if game==null:

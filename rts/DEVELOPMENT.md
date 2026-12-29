@@ -317,3 +317,32 @@ Run the editor, simulation, validation and campaign packaging checks from the rt
 ```sh
 godot --headless --path studio --script "$PWD/tests/check_harvesting.gd" -- "$PWD/examples/Amber-Ford.lorewars"
 ```
+
+
+## C++ PC combat
+
+The editor and standalone player carry the same two x64 libraries in their PCKs. [combat.h](combat/combat.h) handles launch, acceleration, tracking, impact delay, splash bands and fixed-point health. [opening.h](combat/opening.h) reads the opening actions of supported PC campaign records. It evaluates force membership, directional alliance changes, switch state, elapsed time at startup, initial unit counts and balances. Unknown conditions fail closed. It stops a sequence at a wait, transmission or terminal action. It does not run later trigger cycles.
+
+[extension.cpp](combat/extension.cpp) binds those operations using the Godot 4.8 C ABI. The adapter accepts bounded integer arrays, detaches them before mutation and keeps no pointers into the simulation. [combat.gd](studio/runtime/combat.gd) schedules actions on the simulation clock, owns references to actors and submits native operations. The renderer consumes the resulting positions, effects and audio cues. Code comes only from the editor pack. No project may supply a library path. A writable user data folder that permits native code is required.
+
+The tracked binaries can be rebuilt on Linux x64 with Godot 4.8, g++ and Zig 0.13.0. The script generates the ABI header in a temporary directory and writes fresh library hashes. Set GODOT, CXX or ZIG to use explicit executable paths.
+
+```sh
+python3 rts/combat/build.py
+g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined rts/tests/check_combat.cpp -o /tmp/lw-check
+/tmp/lw-check
+```
+
+Use the normal pack and preview build steps after changing these files. The ISO tests also cover real release markers, delayed damage, a projectile surviving the shooter, invalid events, original sounds and project round trips.
+
+### Private catalog integration test
+
+The following local command takes the two supported PC images, one installed x64 template and a new output path. Use the reader dependencies from the desktop package. Pass `--fallback` when the original StarCraft mission is unreadable and the verified Maps.zip bank is available. Only that option prompts for its password. Keep the output private.
+
+```sh
+python3 rts/tests/build_pc_catalog.py "$SC_ISO" "$BW_ISO" "$PLAYER_TEMPLATE" "$OUTPUT" --fallback
+"$OUTPUT" --headless -- --verify-game --sample-groups --ticks=240
+"$OUTPUT" --headless -- --verify-game --by-terrain --ticks=96
+```
+
+The read-only format 4 catalog groups layouts by game and by campaign or multiplayer origin. It shares one bank per game and tileset, with limits of 320 records, 13 banks and 320 MiB. Each record retains its own size and digest checks. The editor project and branching campaign limits stay unchanged. The group sample exercises menu selection and restart. The terrain sweep loads each bank once, opens every record and steps its match. The sweep checks playback startup. Mission completion and original AI behavior require separate tests. Multiplayer maps run locally against the simulation.

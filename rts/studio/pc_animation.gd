@@ -9,11 +9,13 @@ var images := {}
 var sheets := []
 var pictures := PackedInt32Array()
 var turrets := PackedInt32Array()
+var missiles := PackedInt32Array()
+var sounds := {}
 
 static func number(v: Variant,low: int,high: int) -> bool:
 	return (v is int or v is float) and v>=low and v<=high and v==int(v)
 
-static func valid_track(c: Variant,count: int,source: Dictionary) -> bool:
+static func valid_track(c: Variant,count: int,source: Dictionary,audio: Dictionary={}) -> bool:
 	if not c is Dictionary or not c.get("keys") is Array or not c.get("layers") is Array:
 		return false
 	if c.keys.is_empty() or c.keys.size()>128 or c.layers.size()>32:
@@ -27,6 +29,30 @@ static func valid_track(c: Variant,count: int,source: Dictionary) -> bool:
 		end=int(row[0])
 	if not number(c.get("loop"),-1,end-1):
 		return false
+	for field in ["fire","damage"]:
+		var events: Variant=c.get(field,[])
+		if not events is Array or events.size()>16:
+			return false
+		var last := 0
+		for event in events:
+			if field=="fire":
+				if not event is Array or event.size()!=2 or not number(event[1],-1,255):
+					return false
+				event=event[0]
+			if not number(event,last,end):
+				return false
+			last=int(event)
+	var cues: Variant=c.get("sounds",[])
+	if not cues is Array or cues.size()>16:
+		return false
+	for cue in cues:
+		if not cue is Array or cue.size()!=2 or not number(cue[0],0,end):
+			return false
+		if not cue[1] is Array or cue[1].is_empty() or cue[1].size()>8:
+			return false
+		for id in cue[1]:
+			if not number(id,1,1143) or not audio.has(int(id)):
+				return false
 	for row in c.layers:
 		if not row is Array or row.size()!=5 or not number(row[0],0,end-1) or not number(row[1],0,998) or not source.has(str(int(row[1]))):
 			return false
@@ -39,6 +65,24 @@ func decode(data: Variant,units: PackedByteArray,load_texture: Callable) -> bool
 		return false
 	if not data.get("sheets") is Array or data.sheets.size()>400 or not data.get("images") is Dictionary or data.images.size()>500:
 		return false
+	var audio: Variant=data.get("sounds",{})
+	if not audio is Dictionary or audio.size()>128:
+		return false
+	var bytes_left := 4*1024*1024
+	for key in audio:
+		if not key is String or not key.is_valid_int() or str(int(key))!=key or int(key)<1 or int(key)>1143:
+			return false
+		if not audio[key] is String or audio[key].length()>294000:
+			return false
+		var samples := Marshalls.base64_to_raw(audio[key])
+		bytes_left-=samples.size()
+		if samples.is_empty() or samples.size()%2 or bytes_left<0:
+			return false
+		var stream := AudioStreamWAV.new()
+		stream.format=AudioStreamWAV.FORMAT_16_BITS
+		stream.mix_rate=22050
+		stream.data=samples
+		sounds[int(key)]=stream
 	var remaining := 32768 # Each indexed atlas row is 1,024 pixels wide.
 	var frame_budget := 22000
 	var key_budget := 8192
@@ -75,12 +119,19 @@ func decode(data: Variant,units: PackedByteArray,load_texture: Callable) -> bool
 		if mount.size()%2 or (rec.mount!="" and mount.is_empty()):
 			return false
 		for s in rec.clips:
-			if s not in ACTIONS or not valid_track(rec.clips[s],sheet.count,data.images):
+			if s not in ACTIONS or not valid_track(rec.clips[s],sheet.count,data.images,sounds):
 				return false
 			key_budget-=rec.clips[s].keys.size()
 			if key_budget<0:
 				return false
 		images[int(key)]={"sheet":sheet,"turn":rec.turn,"shadow":rec.shadow,"mount":mount,"clips":rec.clips}
+	if data.has("missiles"):
+		if not data.missiles is Array or data.missiles.size()!=130:
+			return false
+		for pic in data.missiles:
+			if not number(pic,-1,998) or (pic!=-1 and not images.has(int(pic))):
+				return false
+			missiles.append(int(pic))
 	for i in 228:
 		if not number(data.pictures[i],0,998) or not images.has(int(data.pictures[i])):
 			return false
@@ -129,6 +180,34 @@ func duration(id: int,state: String) -> int:
 			if not other.shadow and other.clips.idle.loop<0:
 				total=maxi(total,int(event[0])+length_of(other.clips.idle))
 	return total
+
+func attack_track(id: int,air: bool,again: bool) -> Dictionary:
+	if not has(id):
+		return {}
+	var state := "air" if air else "attack"
+	if again:
+		state="air_repeat" if air else "repeat"
+	for kind in [turrets[id],id]:
+		if has(kind):
+			var rec := image_for(kind)
+			var clip: Dictionary=rec.clips[action(rec,state)]
+			if clip.has("fire"):
+				return clip
+	return {}
+
+func projectile(weapon: int) -> Dictionary:
+	if weapon<0 or weapon>=missiles.size() or missiles[weapon]<0:
+		return {}
+	return images[missiles[weapon]]
+
+func projectile_length(rec: Dictionary,state: String) -> int:
+	if rec.is_empty() or not rec.clips.has(state):
+		return 0
+	var clip: Dictionary=rec.clips[state]
+	var total := length_of(clip)
+	for ev in clip.layers:
+		total=maxi(total,int(ev[0])+length_of(images[int(ev[1])].clips.idle))
+	return mini(256,total)
 
 static func direction(facing: Vector2i) -> int:
 	if facing==Vector2i.ZERO:
@@ -204,8 +283,18 @@ func draw(canvas: CanvasItem,id: int,state: String,tick: int,heading: int,at: Ve
 		clip:=Rect2(),tint:=Color.WHITE,aim:=-1) -> bool:
 	if not has(id):
 		return false
+	draw_parts(canvas,poses(id,state,tick,heading,aim),at,tile,clip,tint)
+	return true
+
+func draw_projectile(canvas: CanvasItem,rec: Dictionary,state: String,age: int,heading: int,
+		at: Vector2,tile: float,clip: Rect2) -> void:
+	var parts := []
+	add_layers(parts,rec,state,age,heading,Vector2.ZERO)
+	draw_parts(canvas,parts,at,tile,clip,Color.WHITE)
+
+static func draw_parts(canvas: CanvasItem,parts: Array,at: Vector2,tile: float,clip: Rect2,tint: Color) -> void:
 	var factor := tile/32.0
-	for part in poses(id,state,tick,heading,aim):
+	for part in parts:
 		var src: Rect2=part.src
 		var dst := Rect2((at+part.offset*factor).round(),src.size*factor)
 		if clip.has_area():
@@ -221,7 +310,6 @@ func draw(canvas: CanvasItem,id: int,state: String,tick: int,heading: int,at: Ve
 			dst.size.x=-dst.size.x
 		var color := Color(0,0,0,0.43)*tint if part.shadow else tint
 		canvas.draw_texture_rect_region(part.texture,dst,src,color)
-	return true
 
 # Use simulation timestamps, even when the actor was offscreen or the display
 # skipped a tick. Draws must never advance an order, consume RNG or apply damage.

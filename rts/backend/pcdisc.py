@@ -103,7 +103,7 @@ def render(fetch, era):
     palette = b"".join(wpe[i:i+3] for i in range(0, 1024, 4))
     table, floor = gfx.terrain(vr4, vx4, cv5, mini=8)
     u, f, w = tables(fetch)
-    images = pcanim.Images(fetch, f, u)
+    images = pcanim.Images(fetch, f, u, w)
     frames, shapes = gfx.pack_sprites(lambda k: images.path(images.pictures[k]), fetch)
     animations = {}
     if len(frames) == 228:
@@ -183,8 +183,32 @@ def read_chk(disc, item, folder):
         return arc.read("staredit/scenario.chk", 8 * 1024 * 1024)
 
 
+def scenario_title(data, fallback):
+    # SPRP is a one-based index into STR. The first string may be a sound
+    # path or dialogue on PC campaign maps.
+    pos, table, index = 0, b"", 0
+    while pos + 8 <= len(data):
+        tag, size = struct.unpack_from("<4sI", data, pos)
+        pos += 8
+        if pos + size > len(data):
+            return fallback
+        if tag == b"STR ":
+            table = data[pos:pos+size]
+        elif tag == b"SPRP" and size >= 2:
+            index = struct.unpack_from("<H", data, pos)[0]
+        pos += size
+    if index and len(table) >= 2 + index*2 and index <= struct.unpack_from("<H", table)[0]:
+        start = struct.unpack_from("<H", table, index*2)[0]
+        end = table.find(b"\0", start)
+        if end > start:
+            name = table[start:end].decode("cp1252", errors="replace")
+            fallback = "".join(c for c in name if c.isprintable()).strip()[:60]
+    return "" if "\\" in fallback or fallback.lower().endswith(".wav") else fallback
+
+
 def map_info(data, item, uid, describe):
     info = describe(data)
+    info["title"] = scenario_title(data, info["title"])
     path = Path(item.path)
     if path.suffix.lower() == ".chk":
         mission = path.parts[-3]

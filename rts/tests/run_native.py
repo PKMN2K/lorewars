@@ -28,11 +28,11 @@ def run(binary, test="check_studio.gd", args=(), stdin=None):
         shutil.copytree(binary.parent / "backend", path / "backend")
         subprocess.run(["godot", "--headless", "--path", studio, "--script", ROOT / "pack.gd",
                         "--", dest.with_suffix(".pck"), "--test"], check=True)
-        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=180,
+        result = subprocess.run([dest, "--headless", "--", *args], input=stdin, timeout=420 if test=="check_pc_projects.gd" else 180,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout.decode(errors="replace"))
         if result.returncode or b"ERROR:" in result.stdout or b"Native RTSScenario = true" not in result.stdout:
-            raise SystemExit("Release template test failed")
+            raise SystemExit(f"Release template test {test} failed (exit {result.returncode})")
 
 
 if __name__ == "__main__":

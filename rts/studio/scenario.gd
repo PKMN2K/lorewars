@@ -57,6 +57,7 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 	var play := {}
 	var offsets := {}
 	var lengths := {}
+	var opening_records := PackedByteArray()
 	var pos := 0
 	var count := 0
 	while pos < data.size():
@@ -75,7 +76,11 @@ func load_data(data: PackedByteArray, display_name: String, entry := "") -> Stri
 			lengths[tag] = size
 		if tag in ["SIDE","OWNR","FORC","UNIS","UNIx","PUNI","TRIG","STR "]:
 			play[tag] = data.slice(pos,pos+size) if tag!="TRIG" else size
+		if tag=="TRIG" and (entry.begins_with("SC-C") or entry.begins_with("BW-C")):
+			opening_records.append_array(data.slice(pos,pos+size))
 		pos += size
+	if not opening_records.is_empty():
+		play.opening_records=opening_records
 	if lengths.get("DIM ") != 4 or lengths.get("ERA ",2) != 2 or lengths.get("VER ",2) != 2:
 		return "Missing dimensions or invalid map version."
 	var w := data.decode_u16(offsets["DIM "])

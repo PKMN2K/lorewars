@@ -5,6 +5,9 @@ extends "runtime/factions.gd"
 
 const Mission := preload("res://runtime/mission.gd")
 const FirstStrike := preload("res://runtime/first_strike.gd")
+const Combat := preload("res://runtime/combat.gd")
+var combat: Combat
+var briefing := ""
 var mission: Mission
 var melee := false
 var ai_enabled := true
@@ -34,7 +37,7 @@ func _init(draft: Dictionary={},scenario=null,art=null,race:=Rules.TERRAN,picks:
 			for n in 3:
 				a.larva_tick=LARVA_PERIOD
 				hatch(a)
-		if a.data.worker:
+		if a.data.worker and not (generated_start and combat!=null and a.team==player):
 			auto_mine(a)
 	for team in participants:
 		if team!=player and not allied(team,player):
@@ -137,6 +140,11 @@ func setup_base(team: int,race: int,at: int) -> void:
 		start=at
 
 func load_scenario(m,art,race: int) -> void:
+	if art!=null and art.tile_pixels==32 and art.native!=null:
+		if Combat.load_runtime():
+			combat=Combat.new(art.native)
+		else:
+			start_error="Failed to load the native PC combat runtime."
 	label=m.title
 	types=Rules.from_tables(art) if art!=null else Rules.basic()
 	Rules.overrides(types,m.game_sections)
@@ -274,11 +282,15 @@ func load_scenario(m,art,race: int) -> void:
 		if not profiles.has(player) and first>=0 and (not starts.has(player) or distance_from_start(first)>14):
 			start=first
 		note="Skirmish only   /   No mission scripts or objectives."
+		if combat!=null and start_error.is_empty() and profiles.is_empty() and m.game_sections.has("opening_records") and not m.objects.has("mission") and m.digest!=FirstStrike.DIGEST:
+			briefing=Combat.opening(self,m.game_sections)
+			if not briefing.is_empty():
+				note="Campaign opening   /   O toggles the briefing. Skirmish victory rules apply."
 		# A campaign may normally hand over the human force via a cutscene.
 		# Preserve the human slot, never silently take control of the enemy.
 		if first<0 and starts.has(player) and not profiles.has(player):
 			var faction: int=factions[player] if factions.size()==12 and factions[player]<3 else race
-			var rally := nearby(start,false,12)
+			var rally := reserve_start() if combat!=null else nearby(start,false,12)
 			if rally>=0:
 				start=rally
 				generated_start=true
@@ -290,6 +302,39 @@ func load_scenario(m,art,race: int) -> void:
 		note+="   %d records skipped."%ignored
 	if art==null:
 		note+="   Basic roster and open ground."
+
+# A scripted landing may put the camera in an occupied base. Only relocate
+# the generated squad. Authored starts, original units and CHK bytes stay put.
+func reserve_start() -> int:
+	var usual := nearby(start,false,12)
+	var threats := []
+	for a in actors:
+		if a.hp<=0 or not enemy(a.team,player) or a.data.ground.is_empty():
+			continue
+		var radius := 4+maxi(maxi(a.data.acquire,a.data.sight),ceili(mini(a.data.ground.range,1024)/32.0))
+		threats.append([point(a.cell),radius*radius])
+	var center := point(start)
+	for n in 25:
+		for dy in range(-n,n+1):
+			for dx in range(-n,n+1):
+				if absi(dx)!=n and absi(dy)!=n:
+					continue
+				var candidate := center+Vector2i(dx,dy)
+				if not free_cell(candidate):
+					continue
+				var safe := true
+				for t in threats:
+					if candidate.distance_squared_to(t[0])<=t[1]:
+						safe=false
+						break
+				if safe:
+					for offset in DIR:
+						if not free_cell(candidate+offset):
+							safe=false
+							break
+				if safe:
+					return cell(candidate)
+	return usual
 
 func distance_from_start(at: int) -> int:
 	return roundi(point(start).distance_to(point(at)))
@@ -417,6 +462,10 @@ func shoot(a: Dictionary,b: Dictionary,gun: Dictionary) -> void:
 	a.facing=point(b.cell)-point(a.cell)
 	a.fired=tick
 	a.weapon_fx=gun.get("weapon",-1)
+	if combat!=null and gun.has("mode"):
+		a.flash=0
+		combat.schedule(self,a,b,gun)
+		return
 	if a.weapon_fx>=0:
 		if visible(a):
 			effect.emit(a.weapon_fx,"muzzle",a.cell,a.facing)
@@ -639,7 +688,9 @@ func ai_step(team: int) -> void:
 					break
 		else:
 			produce(team,Rules.SOLDIER[race])
-	if profiles.has(team) and tick<HZ*45:
+	# A stand-in has no command center. Give it the same deployment window
+	# as a custom faction before the generic AI sends a map-wide attack.
+	if (profiles.has(team) or (generated_start and combat!=null)) and tick<HZ*45:
 		return
 	if objective>=0 and (troops.size()>=4 or tick>=HZ*120):
 		for a in troops:
@@ -693,6 +744,8 @@ func step() -> void:
 		a.flash=maxi(0,a.flash-1)
 		a.move=maxi(0,a.move-1)
 		upkeep(a)
+	if combat!=null:
+		combat.step(self)
 	if mission!=null:
 		mission.evaluate(self)
 		if winner>=0 or mission.scripted:

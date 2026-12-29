@@ -29,6 +29,7 @@ var scenario
 var art
 const Native := preload("res://pc_animation.gd")
 var native: Native
+var voices: Array[AudioStreamPlayer]=[]
 var race := 1
 var carry := {}
 var campaign := false
@@ -77,6 +78,10 @@ func open(p: Dictionary,m,atlas,choice: int,game: bool,picks: Array=[]) -> void:
 
 func restart() -> void:
 	sim=Battle.new(source,scenario,art,race,assignments,carry)
+	for voice in voices:
+		voice.stop()
+	if sim.combat!=null:
+		sim.combat.sound.connect(play_weapon)
 	effects.clear()
 	states_started.clear()
 	sprites.load_book(source if scenario==null else scenario.objects)
@@ -431,6 +436,14 @@ func _draw() -> void:
 		draw_arc(pos_at(mark_at),6+mark_age*25,0,TAU,24,CYAN,2)
 	if sim.mission!=null:
 		draw_mission()
+	elif not sim.briefing.is_empty():
+		button(Rect2(14,74,202,28),"Mission briefing     O","objectives",-1,show_objectives)
+		if show_objectives:
+			var font := ThemeDB.fallback_font
+			var h := ceili(font.get_multiline_string_size(sim.briefing,HORIZONTAL_ALIGNMENT_LEFT,350,14).y)+22
+			box(14,102,382,mini(h,334),Color(INK,0.95))
+			box(14,102,3,mini(h,334),GOLD)
+			draw_multiline_string(font,Vector2(28,125),sim.briefing,HORIZONTAL_ALIGNMENT_LEFT,350,14,16,FG)
 	if sim.winner>=0 or paused:
 		box(468,267,344,80,INK)
 		text_at("PAUSED" if sim.winner<0 else "VICTORY" if sim.winner==sim.player else "DEFEAT",503,313,26,CYAN)
@@ -509,7 +522,42 @@ func on_effect(id: int,state: String,at: int,direction: Vector2i) -> void:
 		effects.pop_front()
 	effects.append({"clip":c,"at":at,"direction":direction,"start":sim.tick,"end":sim.tick+(Sprites.duration(c) if not c.is_empty() else 9)})
 
+func play_weapon(id: int,at: Vector2i) -> void:
+	var location: int=sim.cell(at/Battle.Combat.TILE)
+	if location<0 or not sim.vision[location] or not FIELD.has_point(pos_at(location)):
+		return
+	var available: AudioStreamPlayer
+	for voice in voices:
+		if not voice.playing:
+			available=voice
+			break
+	if available==null:
+		if voices.size()>=12:
+			return
+		available=AudioStreamPlayer.new()
+		add_child(available)
+		voices.append(available)
+	available.volume_db=-10.0
+	available.stream=native.sounds[id]
+	available.play()
+
+func draw_round(artwork: Dictionary,state: String,age: int,heading: int,at: Vector2i) -> void:
+	var cell: int=sim.cell(at/Battle.Combat.TILE)
+	if cell<0 or not sim.vision[cell]:
+		return
+	var p := FIELD.position+(Vector2(at)/Battle.Combat.TILE-Vector2(offset))*scale_px
+	if FIELD.grow(128).has_point(p):
+		native.draw_projectile(self,artwork,state,age,heading,p,scale_px,FIELD)
+
 func draw_effects() -> void:
+	if sim.combat!=null:
+		for shot in sim.combat.shots:
+			var v: PackedInt32Array=shot.values
+			if v[Battle.Combat.PHASE]==Battle.Combat.TRAVEL and not shot.art.is_empty():
+				draw_round(shot.art,"idle",v[Battle.Combat.TICKS],shot.heading,Vector2i(v[Battle.Combat.X],v[Battle.Combat.Y]))
+		for fx in sim.combat.impacts:
+			if sim.tick<fx.end:
+				draw_round(fx.art,fx.state,sim.tick-fx.start,fx.heading,fx.at)
 	for i in range(effects.size()-1,-1,-1):
 		var fx: Dictionary=effects[i]
 		if sim.tick>=fx.end:

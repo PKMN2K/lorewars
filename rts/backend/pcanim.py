@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compile local PC IScript visuals to bounded, data-only playback tracks."""
+import io
 import struct
+import wave
 
 import graphics as gfx
 
@@ -54,13 +56,13 @@ def track(code, pc, era, action, initial=0, count=1024):
     No script or command reaches the player. Visual variation is deterministic.
     Weapons, AI, speed and other game state stay under simulation control.
     """
-    frames, layers, stack = [], [], []
+    frames, layers, stack, fire, damage, sounds = [], [], [], [], [], []
     seen, choices = {}, set()
     x = y = time = 0
     frame, fixed, loop = initial, False, -1
     one_shot = action not in ("idle", "move", "active", "special", "special2")
     for _ in range(1024):
-        if not 0 < pc < len(code) or len(frames) >= 128 or len(layers) >= 32:
+        if not 0 < pc < len(code) or len(frames) >= 128 or len(layers) >= 32 or len(fire) >= 16 or len(damage) >= 16:
             break
         at = pc
         op = code[pc]
@@ -74,6 +76,16 @@ def track(code, pc, era, action, initial=0, count=1024):
             raise ValueError("Truncated PC animation.")
         data = code[pc:pc+size]
         pc += size
+        if op in (0x18, 0x19, 0x1a, 0x1c) and len(sounds) < 16:
+            if op == 0x18:
+                choices_sfx = [word(data)]
+            elif op == 0x1a:
+                lo, hi = struct.unpack("<HH", data)
+                choices_sfx = list(range(lo, min(hi+1, lo+8)))
+            else:
+                choices_sfx = [word(data, 1+2*j) for j in range(min(data[0], 8))]
+            if choices_sfx:
+                sounds.append([time, choices_sfx])
         if op in (0, 1):
             # Some expansion shadows still have only the base terrain variants.
             index = word(data) + (era if op else 0)
@@ -102,6 +114,12 @@ def track(code, pc, era, action, initial=0, count=1024):
         elif op in (8, 9, 10, 13, 14):
             dx, dy = (signed(data[2]), signed(data[3])) if op in (8, 9) else (0, 0)
             layers.append([time, word(data), dx, dy, int(op in (9, 14))])
+        elif op in (0x1c, 0x25, 0x26, 0x28, 0x31) and action in ("attack", "air", "repeat", "air_repeat"):
+            # Only timings and muzzle distances enter the project. Never expose
+            # script opcodes or allow a track to select a different weapon.
+            fire.append([time, data[0] if op == 0x31 else -1])
+        elif op in (0x1b, 0x44):
+            damage.append(time)
         elif op == 0x3d:
             layers.append([time, -1, signed(data[0]), signed(data[1]), 1])
         elif op == 0x1e:
@@ -126,7 +144,14 @@ def track(code, pc, era, action, initial=0, count=1024):
             frame = data[0]
     if not frames or (layers and layers[-1][0] >= time):
         frames.append([time+1, frame, x, y, int(fixed)])
-    return dict(keys=frames, loop=loop, layers=layers)
+    clip = dict(keys=frames, loop=loop, layers=layers)
+    if sounds:
+        clip["sounds"] = sounds
+    if fire:
+        clip["fire"] = fire
+    if damage:
+        clip["damage"] = damage
+    return clip
 
 
 def sheet(data, palette):
@@ -168,13 +193,18 @@ def sheet(data, palette):
 
 
 class Images:
-    def __init__(self, fetch, motion, units):
+    def __init__(self, fetch, motion, units, weapons=None):
         self.fetch = fetch
         self.images, sprites, self.names = (fetch("arr/" + n) for n in ("images.dat", "sprites.dat", "images.tbl"))
         self.count = len(self.images) // 38
         if self.count not in (755, 999):
             raise ValueError("Unknown PC image table.")
         self.pictures = [word(sprites, 2*word(motion, 2*units[k])) for k in range(228)]
+        self.missiles = []
+        if weapons:
+            for i in range(130):
+                fly = dword(weapons, 260+4*i)
+                self.missiles.append(word(sprites, 2*word(motion, 2*fly)) if 0 < fly < 209 else -1)
         self.turrets = [word(units, 228+2*k) for k in range(228)]
 
     def path(self, pic, column=0):
@@ -200,11 +230,56 @@ class Images:
         return gfx.encoded(b"".join(struct.pack("bb", *struct.unpack_from("bb", lo, dword(lo, 8+4*i)))
                                     for i in range(count)))
 
+    def weapon_sounds(self, records):
+        """Resolve only sound cues used by attacks, missiles and their impacts."""
+        try:
+            table = self.fetch("arr/sfxdata.tbl")
+            rows = self.fetch("arr/sfxdata.dat")
+        except KeyError:
+            table = rows = b""
+        clips = {}
+        missing = set()
+        for key, rec in records.items():
+            for action, track_data in rec["clips"].items():
+                cues = track_data.pop("sounds", [])
+                if int(key) not in self.missiles and action not in ("attack", "air", "repeat", "air_repeat"):
+                    continue
+                for tick, ids in cues:
+                    for index in ids:
+                        if index in missing or str(index) in clips:
+                            continue
+                        missing.add(index)
+                        if not 0 < index < len(rows)//9:
+                            continue
+                        entry = dword(rows, index*4)
+                        if not 0 < entry <= word(table):
+                            continue
+                        start = word(table, 2*entry)
+                        end = table.find(b"\0", start)
+                        if end <= start:
+                            continue
+                        path = table[start:end].decode("latin1").replace("\\", "/").lower()
+                        try:
+                            with wave.open(io.BytesIO(self.fetch("sound/" + path)), "rb") as sound:
+                                if (sound.getnchannels(), sound.getsampwidth(), sound.getframerate()) != (1, 2, 22050):
+                                    continue
+                                if not 0 < sound.getnframes() <= 110250:
+                                    continue
+                                pcm = sound.readframes(sound.getnframes())
+                                if len(pcm) == 2*sound.getnframes():
+                                    clips[str(index)] = gfx.encoded(pcm)
+                        except (KeyError, ValueError, EOFError, wave.Error, struct.error):
+                            continue
+                    valid = [i for i in ids if str(i) in clips]
+                    if valid:
+                        track_data.setdefault("sounds", []).append([tick, valid])
+        return clips
+
     def compile(self, era, palette):
         code = self.fetch("scripts/iscript.bin")
         directory = headers(code)
         records, assets, ids, counts = {}, [], {}, {}
-        mains = set(self.pictures)
+        mains = set(self.pictures) | (set(self.missiles) - {-1})
         mounted = {pic for pic, sub in zip(self.pictures, self.turrets) if sub < 228}
         extra = set()
         for level in (0, 1):
@@ -250,4 +325,6 @@ class Images:
         for rec in records.values():
             for clip in rec["clips"].values():
                 clip["layers"] = [row for row in clip["layers"] if str(row[1]) in records]
-        return dict(version=1, pictures=self.pictures, images=records, sheets=assets)
+        return dict(version=1, pictures=self.pictures, images=records, sheets=assets,
+                    sounds=self.weapon_sounds(records),
+                    missiles=[pic if str(pic) in records else -1 for pic in self.missiles])

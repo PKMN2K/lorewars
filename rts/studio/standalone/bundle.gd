@@ -7,6 +7,9 @@ const Model := preload("res://model.gd")
 const PC := preload("res://standalone/pc_map.gd")
 const MANIFEST := "res://game/manifest.json"
 const MAX_MAPS := 16
+# Read-only local catalog, with at most one shared bank per disc and terrain.
+const MAX_CATALOG_MAPS := 320
+const MAX_CATALOG_BYTES := 320*1024*1024
 const MAX_BYTES := 64*1024*1024
 const NOTICES := ["LICENSE.txt","COPYRIGHT.txt","AUTHORS.md","MappingCoreLib-LICENSE.txt"]
 const PALETTE := [Color("73edc7"),Color("ffbf6e"),Color("91baff")]
@@ -49,9 +52,12 @@ static func manifest() -> Dictionary:
 	if file==null or file.get_length()>131072:
 		return {}
 	var data: Variant=JSON.parse_string(file.get_as_text())
-	if not data is Dictionary or not Model.integer(data.get("format"),1,3) or not valid_settings(data):
+	if not data is Dictionary or not Model.integer(data.get("format"),1,4) or not valid_settings(data):
 		return {}
-	if not data.get("maps") is Array or data.maps.is_empty() or data.maps.size()>MAX_MAPS:
+	var catalog: bool=data.format==4
+	if catalog and (data.has("campaign") or data.quick_start):
+		return {}
+	if not data.get("maps") is Array or data.maps.is_empty() or data.maps.size()>(MAX_CATALOG_MAPS if catalog else MAX_MAPS):
 		return {}
 	if data.format<3 and (data.format==2)!=data.has("campaign"):
 		return {}
@@ -60,8 +66,10 @@ static func manifest() -> Dictionary:
 		if data.campaign.is_empty():
 			return {}
 	var total := 0
-	if data.format==3:
+	if data.format>=3:
 		if not data.get("atlases") is Array or data.atlases.is_empty() or data.atlases.size()>data.maps.size():
+			return {}
+		if catalog and data.atlases.size()>13:
 			return {}
 		for a in data.atlases:
 			if not valid_record(a,PC.LIMIT):
@@ -70,12 +78,14 @@ static func manifest() -> Dictionary:
 	for m in data.maps:
 		if not m is Dictionary or not valid_text(m.get("name"),40):
 			return {}
-		if m.has("atlas") and (data.format!=3 or not Model.integer(m.atlas,0,data.atlases.size()-1)):
+		if catalog and (not m.has("atlas") or not Model.integer(m.get("group"),0,3)):
+			return {}
+		if m.has("atlas") and (data.format<3 or not Model.integer(m.atlas,0,data.atlases.size()-1)):
 			return {}
 		if not valid_record(m,PC.LIMIT if m.has("atlas") else Model.Catalog.LIMIT):
 			return {}
 		total+=int(m.bytes)
-	return data if total<=MAX_BYTES else {}
+	return data if total<=(MAX_CATALOG_BYTES if catalog else MAX_BYTES) else {}
 
 static func read_record(path: String,meta: Dictionary) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)

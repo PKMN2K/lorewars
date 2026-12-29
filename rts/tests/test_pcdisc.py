@@ -29,6 +29,13 @@ class PCTests(unittest.TestCase):
                 self.assertEqual((row.block, row.size, row.locale), (488, 17902, 1033))
         self.assertEqual(_Found.block.offset, 276 if sys.platform == "win32" else 1036)
 
+    def test_scenario_title_is_not_always_string_one(self):
+        table = struct.pack("<HHH", 2, 6, 16) + b"voice.wav\0Orbit\0"
+        data = struct.pack("<4sI", b"STR ", len(table)) + table
+        self.assertEqual(pcdisc.scenario_title(data + struct.pack("<4sIHH", b"SPRP", 4, 2, 0), ""), "Orbit")
+        self.assertEqual(pcdisc.scenario_title(data + struct.pack("<4sIHH", b"SPRP", 4, 1, 0), ""), "")
+        self.assertEqual(pcdisc.scenario_title(data + struct.pack("<4sIHH", b"SPRP", 4, 9, 0), "Map"), "Map")
+
     def test_map_ids_are_source_bound(self):
         items = [Item("campaign/team/tutorial/staredit/scenario.chk", 123, 10),
                  Item("multimaps/addon/test.scx", 50, 20),

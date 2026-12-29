@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT
+# Local integration build for a complete pair of PC sources. The catalog is
+# deliberately distinct from editable projects and branching campaigns.
+extends SceneTree
+
+const Export := preload("res://standalone/exporter.gd")
+const Bundle := Export.Bundle
+const PC := Export.PC
+const GROUPS := ["SC-C","SC-M","BW-C","BW-M"]
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size()!=3:
+		quit(1)
+		return
+	var error := build(args[0],args[1],args[2])
+	if error!="":
+		push_error(error)
+	quit(0 if error.is_empty() else 1)
+
+func build(folder: String,template: String,output: String) -> String:
+	var windows := template.get_extension().to_lower()=="exe"
+	var error := Export.template_error(template,0 if windows else 1)
+	if error!="":
+		return error
+	if Export.exists(output):
+		return "Choose a new destination."
+	var info := Bundle.settings("LoreWars • PC Playtest")
+	info.tagline="Campaign layouts use skirmish rules except where mission logic is available."
+	info.format=4
+	info.atlases=[]
+	info.maps=[]
+	var atlases := []
+	var ids := {}
+	var records := []
+	var rows: Variant=JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("maps.json")))
+	if not rows is Array or rows.is_empty() or rows.size()>Bundle.MAX_CATALOG_MAPS:
+		return "Invalid scenario index."
+	var total := 0
+	for row in rows:
+		var uid: String=row.entry
+		var group := GROUPS.find(uid.left(4))
+		if not PC.is_pc(uid) or group<0 or not Bundle.valid_text(row.name,40):
+			return "Invalid scenario entry."
+		var m := PC.Scenario.new()
+		var chk := FileAccess.get_file_as_bytes(folder.path_join(uid+".chk"))
+		error=m.load_data(chk,row.name,uid)
+		if error!="":
+			return uid+" "+error
+		var key := uid.left(2)+str(m.tileset)
+		if not ids.has(key):
+			var bytes := FileAccess.get_file_as_bytes(folder.path_join(key+".json"))
+			var art := PC.Atlas.new()
+			if bytes.size()>PC.LIMIT or not art.decode(JSON.parse_string(bytes.get_string_from_utf8())) or art.native==null:
+				return "Invalid artwork for "+key
+			ids[key]=atlases.size()
+			atlases.append(bytes)
+			info.atlases.append({"bytes":bytes.size(),"sha256":Bundle.digest(bytes)})
+			total+=bytes.size()
+		var doc := {"pc_version":1,"entry":uid,"name":row.name,"race":1,
+			"chk":Marshalls.raw_to_base64(chk),"patch":m.changes()}
+		var raw := JSON.stringify(doc).to_utf8_buffer()
+		total+=raw.size()
+		if raw.size()>PC.LIMIT or total>Bundle.MAX_CATALOG_BYTES:
+			return "The catalog exceeds the player limit."
+		records.append(raw)
+		info.maps.append({"name":row.name,"bytes":raw.size(),"sha256":Bundle.digest(raw),"atlas":ids[key],"group":group})
+	var pck := folder.path_join("catalog.pck")
+	error=Export.make_pack(pck,{"info":info,"data":records,"atlases":atlases})
+	var stage := folder.path_join("catalog.tmp")
+	if error=="":
+		error=Export.embed(stage,template,pck)
+	DirAccess.remove_absolute(pck)
+	if error=="" and not windows and FileAccess.set_unix_permissions(stage,0x1ed)!=OK:
+		error="Could not mark the game executable."
+	if error=="" and (Export.exists(output) or DirAccess.rename_absolute(stage,output)!=OK):
+		error="Could not publish the game."
+	if error!="":
+		DirAccess.remove_absolute(stage)
+		return error
+	print("Private catalog built with %d maps and %d atlases"%[records.size(),atlases.size()])
+	return ""

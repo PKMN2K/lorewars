@@ -44,10 +44,17 @@ const SIEGED := [25,30]
 
 # Units.dat, weapons.dat and flingy.dat consist of columns, not packed rows.
 # Field offsets correspond to the verified 228, 130 and 209 entry layouts.
-static func weapon(w: PackedByteArray, i: int, repeats: int) -> Dictionary:
+static func weapon(w: PackedByteArray, i: int, repeats: int, motion:=PackedByteArray()) -> Dictionary:
 	if i>=130:
 		return {}
-	return {"index":i,"damage":w.decode_u16(3640+2*i),"min":w.decode_u32(1170+4*i),
+	var fly := w.decode_u32(260+4*i)
+	var speed := 0
+	var accel := 0
+	if fly>0 and fly<209 and motion.size()==3135:
+		speed=mini(65536,motion.decode_u32(418+4*fly))
+		accel=motion.decode_u16(1254+2*fly)
+	return {"index":i,"mode":w[2470+i],"life":w[2600+i],"speed":speed,"accel":accel,
+		"forward":w[4680+i],"up":w[4810+i],"count":clampi(w[4290+i],1,2),"damage":w.decode_u16(3640+2*i),"min":w.decode_u32(1170+4*i),
 		"range":w.decode_u32(1690+4*i),"kind":w[2340+i],"delay":maxi(1,w[4160+i]),
 		"hits":maxi(1,w[4290+i])*maxi(1,repeats),"effect":w[2730+i],
 		"radii":[w.decode_u16(2860+2*i),w.decode_u16(3120+2*i),w.decode_u16(3380+2*i)]}
@@ -65,8 +72,8 @@ static func from_tables(art) -> Dictionary:
 		var race := ZERG if fac&1 else TERRAN if fac&2 else PROTOSS if fac&4 else -1
 		var t := unit(art.labels[i],race,maxi(1,u.decode_u32(3156+4*i)/256),u.decode_u16(14860+2*i),
 			u.decode_u16(15316+2*i),u.decode_u16(15772+2*i),u[17140+i],u[16912+i])
-		t.ground = weapon(w,u[5892+turret],u[6120+turret])
-		t.air = weapon(w,u[6348+turret],u[6576+turret])
+		t.ground = weapon(w,u[5892+turret],u[6120+turret],f)
+		t.air = weapon(w,u[6348+turret],u[6576+turret],f)
 		t.shield = u.decode_u16(2700+2*i) if u[2472+i] else 0
 		t.armor = u[8856+i]
 		t.size = u[8628+i]

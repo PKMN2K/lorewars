@@ -27,6 +27,12 @@ func check_animation(editor,expansion: bool) -> void:
 	check(bank!=null and bank.pictures.size()==228,"PC animations available in editor")
 	if bank==null:
 		return
+	check(bank.missiles.size()==130 and bank.sounds.size()>=50,"PC project embeds missiles and PCM cues")
+	check(bank.attack_track(0,false,false).fire[0][0]==3 and bank.attack_track(0,false,true).fire[0][0]==1,"first and repeat release ticks")
+	check(bank.attack_track(65,false,false).fire.size()==2,"two melee strikes")
+	check(bank.attack_track(32,false,false).fire[2][1]==80,"flame forward offsets")
+	check(bank.projectile(0).clips.idle.damage[0]==2 and bank.projectile(66).clips.death.damage[0]==0,"instant and moving impact events")
+	check(bank.sounds.has(69) and bank.sounds[69].mix_rate==22050 and bank.sounds[69].data.size()>1000,"rifle PCM is decoded")
 	var walk=bank.poses(0,"move",1,8)
 	var mirrored=bank.poses(0,"move",1,24)
 	check(walk.size()==2 and walk[0].shadow and not walk[1].shadow,"Marine casts a separate moving shadow")
@@ -65,8 +71,32 @@ func check_animation(editor,expansion: bool) -> void:
 func check_combat(game) -> void:
 	var sim=game.sim
 	var bank=game.native
+	check(sim.combat!=null and ClassDB.class_exists("LoreWarsCombat"),"native PC C++ extension")
 	var a=sim.actors[sim.spawn(0,0,sim.cell(Vector2i(18,20)))]
 	var target=sim.actors[sim.spawn(0,1,sim.cell(Vector2i(19,20)))]
+	var before: int=target.hp
+	var releases := []
+	sim.combat.sound.connect(func(id,_at): releases.append(id))
+	sim.shoot(a,target,sim.gun_for(a,target))
+	check(target.hp==before and a.flash==0,"damage waits for IScript instead of a generic tracer")
+	for frame in 6:
+		sim.combat.step(sim)
+		check((target.hp==before)==(frame<5),"rifle impact tick "+str(frame))
+		check(releases.has(69)==(frame>=3),"rifle cue tick "+str(frame))
+		sim.tick+=1
+	check(sim.combat.launched==1 and sim.combat.hits==1 and not sim.combat.impacts.is_empty(),"one projectile and one hit")
+	var gunner=sim.actors[sim.spawn(66,0,sim.cell(Vector2i(14,18)))]
+	var old: int=target.hp
+	sim.shoot(gunner,target,sim.gun_for(gunner,target))
+	for frame in 9:
+		sim.combat.step(sim)
+		sim.tick+=1
+	check(sim.combat.shots.size()==1 and sim.combat.shots[0].values[0]==1 and target.hp==old,"Dragoon launch is delayed and enters flight")
+	sim.remove_actor(gunner)
+	for frame in 48:
+		sim.combat.step(sim)
+		sim.tick+=1
+	check(target.hp<old and sim.combat.shots.is_empty(),"released projectile outlives its shooter")
 	sim.shoot(a,target,sim.gun_for(a,target))
 	check(bank.actor_pose(a,sim.tick).state=="attack" and bank.actor_pose(a,sim.tick+9).state=="recover","combat switches to attack and recovery")
 	var flyer=sim.actors[sim.spawn(42,1,sim.cell(Vector2i(20,20)))]
@@ -208,6 +238,13 @@ func run() -> void:
 		var record=bad.art.animations
 		record.images[str(int(record.pictures[0]))].clips.idle.keys[0][1]=99999
 		check(PC.unpack(bad).is_empty(),"reject invalid animation frame")
+		var clip=record.images[str(int(record.pictures[0]))].clips.attack
+		var count: int=editor.art.native.image_for(0).sheet.count
+		clip.fire=[[9999,-1]]
+		check(not editor.art.native.valid_track(clip,count,record.images,editor.art.native.sounds),"reject events after the track")
+		clip.fire=[[3,-1]]
+		clip.sounds=[[0,[99999]]]
+		check(not editor.art.native.valid_track(clip,count,record.images,editor.art.native.sounds),"reject invalid cue ID")
 		editor.request_pc_map({"entry":m.member,"width":32,"height":48,"starts":false,"name":"Blank","local":true,"reuse":true})
 		check(editor.map.units.is_empty() and editor.map.objects.units.is_empty() and not editor.map.objects.has("mission") and editor.map.objects.has("sprites"),"reuse assets without placements or triggers")
 		editor.dirty=false

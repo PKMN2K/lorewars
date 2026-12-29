@@ -30,7 +30,7 @@ static func capture(m: Scenario,art: Atlas,race: int) -> Dictionary:
 	return {"pc_version":1,"name":m.title.strip_edges().left(40),"race":race,
 		"entry":m.member,"chk":Marshalls.raw_to_base64(m.source),"patch":m.changes(),"art":art.packet}
 
-static func unpack(doc: Variant) -> Dictionary:
+static func unpack(doc: Variant,validated: Atlas=null) -> Dictionary:
 	if not doc is Dictionary or doc.get("pc_version")!=1 or not valid_title(doc.get("name")):
 		return {}
 	if not Model.integer(doc.get("race"),0,2) or not doc.get("entry") is String or not is_pc(doc.entry):
@@ -42,8 +42,8 @@ static func unpack(doc: Variant) -> Dictionary:
 		return {}
 	if doc.entry[3]=="T" and int(doc.entry[4])!=m.tileset:
 		return {}
-	var art := Atlas.new()
-	if not art.decode(doc.art) or art.tile_pixels!=32 or art.frames.size()!=228:
+	var art := validated if validated!=null else Atlas.new()
+	if (validated==null and not art.decode(doc.art)) or art.tile_pixels!=32 or art.frames.size()!=228:
 		return {}
 	return {"map":m,"art":art,"race":int(doc.race)}
 

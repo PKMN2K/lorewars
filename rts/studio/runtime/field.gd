@@ -32,6 +32,7 @@ var winner := -1
 var player := 0
 var races := {}
 var sides := {}
+var relations := {}
 var passive := {}
 var participants := {}
 var cpu := {}
@@ -67,6 +68,8 @@ func live(id: int) -> bool:
 	return id>=0 and id<actors.size() and actors[id].hp>0
 
 func allied(a: int,b: int) -> bool:
+	if a>=0 and b>=0 and a<8 and b<8 and relations.has(a*8+b):
+		return relations[a*8+b]
 	return a==b or (sides.has(a) and sides[a]==sides.get(b,-1))
 
 func enemy(a: int,b: int) -> bool:
